@@ -56,7 +56,33 @@
           </a>
         </section>
 
-        <section class="recorder-panel" id="recorder" aria-labelledby="recorder-title">
+        <div class="mode-switcher" role="tablist" aria-label="Audio acquisition mode">
+          <button
+            class="mode-button is-active"
+            id="recordModeButton"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="recorder"
+            data-mode="record"
+          >
+            <span>01</span> Record tab
+          </button>
+          <button
+            class="mode-button"
+            id="sourceModeButton"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="sourceLibrary"
+            tabindex="-1"
+            data-mode="source"
+          >
+            <span>02</span> Original files
+          </button>
+        </div>
+
+        <section class="recorder-panel" id="recorder" role="tabpanel" aria-labelledby="recordModeButton recorder-title">
           <h2 class="sr-only" id="recorder-title">Audio recorder</h2>
 
           <div class="signal-head">
@@ -118,6 +144,96 @@
           </p>
         </section>
 
+        <section
+          class="source-library"
+          id="sourceLibrary"
+          role="tabpanel"
+          aria-labelledby="sourceModeButton source-library-title"
+          hidden
+        >
+          <header class="library-header">
+            <div>
+              <span class="micro-label">Direct source / untouched AAC</span>
+              <h2 id="source-library-title">Original soundtrack files</h2>
+              <p>Download the exact files Landsväg plays—without tab capture, volume reduction, or another lossy encode.</p>
+            </div>
+            <div class="library-actions">
+              <span><strong>6 tracks</strong> · 22.30 MB total</span>
+              <a class="download-all-button" id="downloadAllButton" href="/download/all" download="landsvag-original-soundtrack.zip">
+                Download all · ZIP
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+              </a>
+            </div>
+          </header>
+
+          <ol class="track-list">
+            <li class="track-row" data-file="the-fiddles-last-bow.m4a">
+              <span class="track-number">01</span>
+              <div class="track-title"><strong>The Fiddle’s Last Bow</strong><span>the-fiddles-last-bow.m4a</span></div>
+              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow.m4a" aria-label="Preview The Fiddle’s Last Bow"></audio>
+              <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
+              <div class="track-stat"><span>File size</span><strong title="3,870,365 bytes">3.87 MB</strong></div>
+              <a class="track-download" href="/download/track/the-fiddles-last-bow.m4a" download aria-label="Download The Fiddle’s Last Bow">
+                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+              </a>
+            </li>
+            <li class="track-row" data-file="the-fiddles-last-bow-2.m4a">
+              <span class="track-number">02</span>
+              <div class="track-title"><strong>The Fiddle’s Last Bow 2</strong><span>the-fiddles-last-bow-2.m4a</span></div>
+              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow-2.m4a" aria-label="Preview The Fiddle’s Last Bow 2"></audio>
+              <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
+              <div class="track-stat"><span>File size</span><strong title="3,892,287 bytes">3.89 MB</strong></div>
+              <a class="track-download" href="/download/track/the-fiddles-last-bow-2.m4a" download aria-label="Download The Fiddle’s Last Bow 2">
+                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+              </a>
+            </li>
+            <li class="track-row" data-file="hargalaten.m4a">
+              <span class="track-number">03</span>
+              <div class="track-title"><strong>Hargalåten</strong><span>hargalaten.m4a</span></div>
+              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/hargalaten.m4a" aria-label="Preview Hargalåten"></audio>
+              <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
+              <div class="track-stat"><span>File size</span><strong title="3,607,484 bytes">3.61 MB</strong></div>
+              <a class="track-download" href="/download/track/hargalaten.m4a" download aria-label="Download Hargalåten">
+                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+              </a>
+            </li>
+            <li class="track-row" data-file="nattens-kall.m4a">
+              <span class="track-number">04</span>
+              <div class="track-title"><strong>Nattens Kall</strong><span>nattens-kall.m4a</span></div>
+              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/nattens-kall.m4a" aria-label="Preview Nattens Kall"></audio>
+              <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
+              <div class="track-stat"><span>File size</span><strong title="3,624,841 bytes">3.62 MB</strong></div>
+              <a class="track-download" href="/download/track/nattens-kall.m4a" download aria-label="Download Nattens Kall">
+                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+              </a>
+            </li>
+            <li class="track-row" data-file="nattens-sang-dalarna.m4a">
+              <span class="track-number">05</span>
+              <div class="track-title"><strong>Nattens Sång Dalarna</strong><span>nattens-sang-dalarna.m4a</span></div>
+              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/nattens-sang-dalarna.m4a" aria-label="Preview Nattens Sång Dalarna"></audio>
+              <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
+              <div class="track-stat"><span>File size</span><strong title="3,749,383 bytes">3.75 MB</strong></div>
+              <a class="track-download" href="/download/track/nattens-sang-dalarna.m4a" download aria-label="Download Nattens Sång Dalarna">
+                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+              </a>
+            </li>
+            <li class="track-row" data-file="frost-on-the-wire.m4a">
+              <span class="track-number">06</span>
+              <div class="track-title"><strong>Frost on the Wire</strong><span>frost-on-the-wire.m4a</span></div>
+              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/frost-on-the-wire.m4a" aria-label="Preview Frost on the Wire"></audio>
+              <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
+              <div class="track-stat"><span>File size</span><strong title="3,556,097 bytes">3.56 MB</strong></div>
+              <a class="track-download" href="/download/track/frost-on-the-wire.m4a" download aria-label="Download Frost on the Wire">
+                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+              </a>
+            </li>
+          </ol>
+
+          <p class="library-note" id="libraryNote">
+            Original files are served by Landsväg. The local server packages them into a ZIP without recompression.
+          </p>
+        </section>
+
         <section class="take-panel" id="takePanel" aria-labelledby="take-title" hidden>
           <div class="take-heading">
             <div>
@@ -136,7 +252,7 @@
           </div>
         </section>
 
-        <section class="instructions" aria-labelledby="instructions-title">
+        <section class="instructions" id="recorderInstructions" aria-labelledby="instructions-title">
           <div class="instructions-heading">
             <h2 id="instructions-title">Three moves.<br />One clean take.</h2>
           </div>

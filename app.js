@@ -18,6 +18,11 @@ const elements = {
   preview: document.querySelector("#audioPreview"),
   download: document.querySelector("#downloadButton"),
   toast: document.querySelector("#toast"),
+  modeButtons: [...document.querySelectorAll(".mode-button")],
+  sourceLibrary: document.querySelector("#sourceLibrary"),
+  instructions: document.querySelector("#recorderInstructions"),
+  downloadAll: document.querySelector("#downloadAllButton"),
+  libraryNote: document.querySelector("#libraryNote"),
 };
 
 let displayStream = null;
@@ -83,6 +88,59 @@ function updateStorageDisplay() {
 
 function setStartLabel(label) {
   elements.start.querySelector("span:last-child").innerHTML = `<small>01</small> ${label}`;
+}
+
+function formatTrackDuration(seconds) {
+  if (!Number.isFinite(seconds)) return "Unavailable";
+  const wholeSeconds = Math.floor(seconds);
+  const minutes = Math.floor(wholeSeconds / 60);
+  return `${minutes}:${String(wholeSeconds % 60).padStart(2, "0")}`;
+}
+
+function configureSourceLibrary() {
+  const serverBase = window.location.protocol === "file:" ? "http://localhost:4173" : "";
+  elements.downloadAll.href = `${serverBase}/download/all`;
+  document.querySelectorAll(".track-row").forEach((row) => {
+    const audio = row.querySelector("audio");
+    const duration = row.querySelector(".track-duration");
+    const download = row.querySelector(".track-download");
+    download.href = `${serverBase}/download/track/${encodeURIComponent(row.dataset.file)}`;
+    audio.addEventListener("loadedmetadata", () => {
+      duration.textContent = formatTrackDuration(audio.duration);
+    }, { once: true });
+    audio.addEventListener("error", () => {
+      duration.textContent = "Unavailable";
+    }, { once: true });
+    audio.addEventListener("play", () => {
+      document.querySelectorAll(".track-row audio").forEach((otherAudio) => {
+        if (otherAudio !== audio) otherAudio.pause();
+      });
+    });
+  });
+
+  if (window.location.protocol === "file:") {
+    elements.libraryNote.textContent = "Preview works directly. Start the local server with npm start for forced downloads and the Download all ZIP.";
+  }
+}
+
+function switchMode(mode) {
+  if (mode === "source" && mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
+    showToast("Stop the current recording before switching to the original files.");
+    return;
+  }
+
+  const sourceMode = mode === "source";
+  elements.panel.hidden = sourceMode;
+  elements.sourceLibrary.hidden = !sourceMode;
+  elements.instructions.hidden = sourceMode;
+  elements.takePanel.hidden = sourceMode || !elements.preview.getAttribute("src");
+
+  elements.modeButtons.forEach((button) => {
+    const active = button.dataset.mode === mode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
 }
 
 function formatDuration(milliseconds) {
@@ -463,6 +521,14 @@ async function finishRecording() {
 elements.start.addEventListener("click", startRecording);
 elements.pause.addEventListener("click", togglePause);
 elements.stop.addEventListener("click", stopRecording);
+elements.modeButtons.forEach((button) => button.addEventListener("click", () => switchMode(button.dataset.mode)));
+elements.modeButtons.forEach((button) => button.addEventListener("keydown", (event) => {
+  if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  const nextMode = button.dataset.mode === "record" ? "source" : "record";
+  switchMode(nextMode);
+  elements.modeButtons.find((candidate) => candidate.dataset.mode === nextMode)?.focus();
+}));
 window.addEventListener("resize", () => { resizeCanvas(); if (!analyser) drawIdleWave(); });
 window.addEventListener("beforeunload", (event) => {
   if (mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
@@ -477,3 +543,4 @@ resizeCanvas();
 drawIdleWave();
 setState("idle");
 setStartLabel("showSaveFilePicker" in window ? "Choose output file" : "Start capture");
+configureSourceLibrary();

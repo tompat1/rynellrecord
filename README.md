@@ -2,6 +2,8 @@
 
 A small, dependency-free browser app for recording the audio from another browser tab. It includes live waveform and level displays, pause/resume, duration, a live file-size counter, direct-to-disk chunk writing, local preview, and file export.
 
+It also includes an **Original files** mode for Landsväg. That mode previews all six untouched `.m4a` soundtrack files, displays their duration and file size, provides individual downloads, and packages all originals into one store-only ZIP without recompression.
+
 ## Run it
 
 ```sh
