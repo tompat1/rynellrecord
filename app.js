@@ -1,0 +1,479 @@
+const elements = {
+  panel: document.querySelector(".recorder-panel"),
+  scope: document.querySelector(".scope"),
+  canvas: document.querySelector("#waveform"),
+  timer: document.querySelector("#timer"),
+  status: document.querySelector("#statusText"),
+  source: document.querySelector("#sourceText"),
+  bytes: document.querySelector("#bytesText"),
+  storageMode: document.querySelector("#storageMode"),
+  format: document.querySelector("#formatText"),
+  level: document.querySelector("#levelBar"),
+  note: document.querySelector("#recorderNote"),
+  start: document.querySelector("#startButton"),
+  pause: document.querySelector("#pauseButton"),
+  stop: document.querySelector("#stopButton"),
+  takePanel: document.querySelector("#takePanel"),
+  takeDuration: document.querySelector("#takeDuration"),
+  preview: document.querySelector("#audioPreview"),
+  download: document.querySelector("#downloadButton"),
+  toast: document.querySelector("#toast"),
+};
+
+let displayStream = null;
+let audioStream = null;
+let mediaRecorder = null;
+let audioContext = null;
+let analyser = null;
+let recordedChunks = [];
+let fileHandle = null;
+let fileWriter = null;
+let writeQueue = Promise.resolve();
+let diskWriteError = null;
+let outputPrepared = false;
+let recordedBytes = 0;
+let animationFrame = null;
+let timerFrame = null;
+let recordingStartedAt = 0;
+let accumulatedTime = 0;
+let pauseStartedAt = 0;
+let previewUrl = null;
+let toastTimer = null;
+
+const canvasContext = elements.canvas.getContext("2d");
+
+function bestMimeType() {
+  if (!window.MediaRecorder) return "";
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/ogg;codecs=opus",
+    "audio/mp4",
+    "audio/webm",
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+}
+
+function extensionFor(type) {
+  if (type.includes("ogg")) return "ogg";
+  if (type.includes("mp4")) return "m4a";
+  return "webm";
+}
+
+function recordingFilename(type) {
+  const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+  return `landsvag-LAND-ONUDY2-${stamp}.${extensionFor(type)}`;
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = units[0];
+  for (let index = 1; index < units.length && value >= 1024; index += 1) {
+    value /= 1024;
+    unit = units[index];
+  }
+  const precision = value >= 100 ? 0 : value >= 10 ? 1 : 2;
+  return `${value.toFixed(precision)} ${unit}`;
+}
+
+function updateStorageDisplay() {
+  elements.bytes.textContent = formatBytes(recordedBytes);
+}
+
+function setStartLabel(label) {
+  elements.start.querySelector("span:last-child").innerHTML = `<small>01</small> ${label}`;
+}
+
+function formatDuration(milliseconds) {
+  const totalTenths = Math.floor(milliseconds / 100);
+  const minutes = Math.floor(totalTenths / 600);
+  const seconds = Math.floor((totalTenths % 600) / 10);
+  const tenths = totalTenths % 10;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}<span>.${tenths}</span>`;
+}
+
+function plainDuration(milliseconds) {
+  return formatDuration(milliseconds).replace("<span>", "").replace("</span>", "");
+}
+
+function elapsedTime() {
+  if (!recordingStartedAt) return accumulatedTime;
+  if (mediaRecorder?.state === "paused") return accumulatedTime + (pauseStartedAt - recordingStartedAt);
+  return accumulatedTime + (performance.now() - recordingStartedAt);
+}
+
+function updateTimer() {
+  elements.timer.innerHTML = formatDuration(elapsedTime());
+  timerFrame = requestAnimationFrame(updateTimer);
+}
+
+function setState(state) {
+  elements.panel.dataset.state = state;
+  elements.scope.dataset.state = state;
+
+  const states = {
+    idle: ["Ready to capture", false, true, true],
+    preparing: ["Choose output file", true, true, true],
+    prepared: ["Output file ready", false, true, true],
+    selecting: ["Waiting for a tab", true, true, true],
+    recording: ["Recording live", true, false, false],
+    paused: ["Recording paused", true, false, false],
+    finishing: ["Finalizing file", true, true, true],
+    finished: ["Take complete", false, true, true],
+  };
+
+  const [label, startDisabled, pauseDisabled, stopDisabled] = states[state];
+  elements.status.textContent = label;
+  elements.start.disabled = startDisabled;
+  elements.pause.disabled = pauseDisabled;
+  elements.stop.disabled = stopDisabled;
+  elements.pause.querySelector("span:last-child").innerHTML = state === "paused"
+    ? "<small>02</small> Resume"
+    : "<small>02</small> Pause";
+}
+
+function showToast(message) {
+  window.clearTimeout(toastTimer);
+  elements.toast.textContent = message;
+  elements.toast.hidden = false;
+  toastTimer = window.setTimeout(() => { elements.toast.hidden = true; }, 6500);
+}
+
+function resizeCanvas() {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const bounds = elements.canvas.getBoundingClientRect();
+  elements.canvas.width = Math.round(bounds.width * ratio);
+  elements.canvas.height = Math.round(bounds.height * ratio);
+  canvasContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+}
+
+function drawIdleWave() {
+  const width = elements.canvas.clientWidth;
+  const height = elements.canvas.clientHeight;
+  canvasContext.clearRect(0, 0, width, height);
+  canvasContext.beginPath();
+  canvasContext.moveTo(0, height / 2);
+  canvasContext.lineTo(width, height / 2);
+  canvasContext.strokeStyle = "rgba(240, 236, 223, 0.2)";
+  canvasContext.lineWidth = 1;
+  canvasContext.stroke();
+}
+
+function drawWaveform() {
+  if (!analyser) return;
+  const width = elements.canvas.clientWidth;
+  const height = elements.canvas.clientHeight;
+  const samples = new Uint8Array(analyser.fftSize);
+  analyser.getByteTimeDomainData(samples);
+
+  canvasContext.clearRect(0, 0, width, height);
+  canvasContext.beginPath();
+  const slice = width / (samples.length - 1);
+  let sum = 0;
+
+  for (let index = 0; index < samples.length; index += 1) {
+    const normalized = (samples[index] - 128) / 128;
+    const x = index * slice;
+    const y = height / 2 + normalized * height * 0.38;
+    sum += normalized * normalized;
+    if (index === 0) canvasContext.moveTo(x, y);
+    else canvasContext.lineTo(x, y);
+  }
+
+  canvasContext.strokeStyle = mediaRecorder?.state === "paused" ? "#d9ff47" : "#ed5b35";
+  canvasContext.lineWidth = 2;
+  canvasContext.shadowColor = canvasContext.strokeStyle;
+  canvasContext.shadowBlur = 8;
+  canvasContext.stroke();
+  canvasContext.shadowBlur = 0;
+
+  const rms = Math.sqrt(sum / samples.length);
+  const level = Math.min(100, Math.max(0, rms * 260));
+  elements.level.style.transform = `scaleX(${level / 100})`;
+  animationFrame = requestAnimationFrame(drawWaveform);
+}
+
+function stopTracks() {
+  displayStream?.getTracks().forEach((track) => track.stop());
+  audioStream?.getTracks().forEach((track) => track.stop());
+  displayStream = null;
+  audioStream = null;
+}
+
+function resetVisuals() {
+  cancelAnimationFrame(animationFrame);
+  cancelAnimationFrame(timerFrame);
+  elements.level.style.transform = "scaleX(0)";
+  analyser = null;
+  if (audioContext && audioContext.state !== "closed") audioContext.close();
+  audioContext = null;
+  drawIdleWave();
+}
+
+function handleCaptureEnded() {
+  if (mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
+    stopRecording();
+  }
+}
+
+async function prepareOutputFile() {
+  if (!("showSaveFilePicker" in window)) {
+    outputPrepared = true;
+    recordedBytes = 0;
+    updateStorageDisplay();
+    elements.storageMode.textContent = "Memory fallback · download after stop";
+    showToast("Direct-to-disk saving is unavailable in this browser. This take will stay in memory until you download it.");
+    return true;
+  }
+
+  const mimeType = bestMimeType() || "audio/webm";
+  const extension = extensionFor(mimeType);
+  setState("preparing");
+
+  try {
+    fileHandle = await window.showSaveFilePicker({
+      id: "rynell-tab-recordings",
+      startIn: "downloads",
+      suggestedName: recordingFilename(mimeType),
+      types: [{
+        description: "Audio recording",
+        accept: { [mimeType.split(";")[0]]: [`.${extension}`] },
+      }],
+    });
+    outputPrepared = true;
+    recordedBytes = 0;
+    updateStorageDisplay();
+    elements.storageMode.textContent = `Ready · ${fileHandle.name}`;
+    elements.note.innerHTML = "Output file ready. Click <strong>Select tab &amp; record</strong>, choose Landsväg, and turn on <strong>Share tab audio</strong>.";
+    setStartLabel("Select tab & record");
+    setState("prepared");
+    elements.start.focus();
+    return false;
+  } catch (error) {
+    setState("idle");
+    setStartLabel("Choose output file");
+    if (error.name !== "AbortError") {
+      showToast(`The output file could not be prepared: ${error.message || "unknown browser error"}`);
+    }
+    return false;
+  }
+}
+
+function queueChunk(chunk) {
+  recordedBytes += chunk.size;
+  updateStorageDisplay();
+
+  if (!fileWriter) {
+    recordedChunks.push(chunk);
+    return;
+  }
+
+  writeQueue = writeQueue.then(async () => {
+    if (diskWriteError) return;
+    try {
+      await fileWriter.write(chunk);
+    } catch (error) {
+      diskWriteError = error;
+      showToast("Writing to disk failed. The recording will stop so the file can be finalized safely.");
+      window.setTimeout(stopRecording, 0);
+    }
+  });
+}
+
+async function startRecording() {
+  if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
+    showToast("This browser cannot record a shared tab. Open the recorder in a current version of Chrome or Edge.");
+    return;
+  }
+
+  if (!outputPrepared) {
+    const continueImmediately = await prepareOutputFile();
+    if (!continueImmediately) return;
+  }
+
+  setState("selecting");
+  elements.note.innerHTML = "In the picker, choose <strong>Landsväg</strong> and switch on <strong>Share tab audio</strong>.";
+
+  try {
+    displayStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: "browser" },
+      audio: { suppressLocalAudioPlayback: false },
+      selfBrowserSurface: "exclude",
+      surfaceSwitching: "exclude",
+    });
+
+    const audioTracks = displayStream.getAudioTracks();
+    if (!audioTracks.length) {
+      stopTracks();
+      throw new Error("NO_AUDIO_TRACK");
+    }
+
+    audioStream = new MediaStream(audioTracks);
+    const mimeType = bestMimeType();
+    if (fileHandle) fileWriter = await fileHandle.createWritable();
+    mediaRecorder = new MediaRecorder(audioStream, mimeType ? { mimeType, audioBitsPerSecond: 192000 } : undefined);
+    recordedChunks = [];
+    recordedBytes = 0;
+    writeQueue = Promise.resolve();
+    diskWriteError = null;
+    updateStorageDisplay();
+    accumulatedTime = 0;
+    recordingStartedAt = performance.now();
+    pauseStartedAt = 0;
+
+    mediaRecorder.addEventListener("dataavailable", (event) => {
+      if (event.data.size > 0) queueChunk(event.data);
+    });
+    mediaRecorder.addEventListener("stop", finishRecording, { once: true });
+    audioTracks[0].addEventListener("ended", handleCaptureEnded, { once: true });
+
+    audioContext = new AudioContext();
+    if (audioContext.state === "suspended") await audioContext.resume();
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.72;
+    audioContext.createMediaStreamSource(audioStream).connect(analyser);
+
+    mediaRecorder.start(1000);
+    elements.source.textContent = audioTracks[0].label || "Shared browser tab";
+    elements.format.textContent = (mediaRecorder.mimeType || "Browser default").replace(";codecs=", " / ");
+    elements.storageMode.textContent = fileHandle
+      ? `Buffering to disk · ${fileHandle.name}`
+      : "Memory fallback · download after stop";
+    elements.note.innerHTML = fileHandle
+      ? "Capture is live and chunks are buffering to disk. Stop the take to commit the final file."
+      : "Capture is live in memory. Stop the take, then download the finished file.";
+    elements.takePanel.hidden = true;
+    setState("recording");
+    updateTimer();
+    drawWaveform();
+  } catch (error) {
+    if (fileWriter) {
+      try { await fileWriter.abort(); } catch { /* The browser already closed it. */ }
+      fileWriter = null;
+    }
+    stopTracks();
+    resetVisuals();
+    setState(outputPrepared ? "prepared" : "idle");
+    elements.note.innerHTML = outputPrepared
+      ? "Output file ready. Click <strong>Select tab &amp; record</strong> to try choosing the Landsväg tab again."
+      : "Choose an output file, then select the <strong>Landsväg tab</strong> with <strong>Share tab audio</strong> on.";
+
+    if (error.message === "NO_AUDIO_TRACK") {
+      showToast("No audio track was shared. Start again, choose the Landsväg tab, and turn on “Share tab audio.”");
+    } else if (error.name !== "NotAllowedError") {
+      showToast(`Capture could not start: ${error.message || "unknown browser error"}`);
+    }
+  }
+}
+
+function togglePause() {
+  if (!mediaRecorder) return;
+
+  if (mediaRecorder.state === "recording") {
+    mediaRecorder.pause();
+    pauseStartedAt = performance.now();
+    setState("paused");
+    elements.note.textContent = "The take is paused. The shared tab can keep playing; press Resume when you want to continue recording.";
+  } else if (mediaRecorder.state === "paused") {
+    mediaRecorder.resume();
+    accumulatedTime += pauseStartedAt - recordingStartedAt;
+    recordingStartedAt = performance.now();
+    pauseStartedAt = 0;
+    setState("recording");
+    elements.note.textContent = "Capture is live again. Return here when you want to pause or finish.";
+  }
+}
+
+function stopRecording() {
+  if (!mediaRecorder || !["recording", "paused"].includes(mediaRecorder.state)) return;
+
+  if (mediaRecorder.state === "recording") accumulatedTime += performance.now() - recordingStartedAt;
+  else accumulatedTime += pauseStartedAt - recordingStartedAt;
+  recordingStartedAt = 0;
+  pauseStartedAt = 0;
+  mediaRecorder.stop();
+  stopTracks();
+  resetVisuals();
+  setState("finishing");
+}
+
+async function finishRecording() {
+  stopTracks();
+  resetVisuals();
+  const type = mediaRecorder?.mimeType || recordedChunks[0]?.type || "audio/webm";
+  let blob;
+  let filename;
+  let savedDirectly = false;
+
+  await writeQueue;
+  if (fileWriter) {
+    try {
+      if (diskWriteError) throw diskWriteError;
+      await fileWriter.close();
+      blob = await fileHandle.getFile();
+      filename = fileHandle.name;
+      savedDirectly = true;
+    } catch (error) {
+      showToast(`The file could not be finalized: ${error.message || "unknown disk error"}`);
+      setState("idle");
+      fileWriter = null;
+      fileHandle = null;
+      outputPrepared = false;
+      setStartLabel("Choose output file");
+      return;
+    }
+  } else {
+    blob = new Blob(recordedChunks, { type });
+    filename = recordingFilename(type);
+  }
+
+  if (!blob.size) {
+    showToast("The recording ended without audio data. Try again and confirm that tab audio is being shared.");
+    fileWriter = null;
+    fileHandle = null;
+    outputPrepared = false;
+    setState("idle");
+    setStartLabel("Choose output file");
+    return;
+  }
+
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+
+  elements.preview.src = previewUrl;
+  elements.download.href = previewUrl;
+  elements.download.download = filename;
+  elements.download.firstChild.textContent = savedDirectly ? "Save another copy " : "Download recording ";
+  elements.takeDuration.textContent = plainDuration(accumulatedTime);
+  elements.takePanel.hidden = false;
+  elements.takePanel.scrollIntoView({ behavior: "smooth", block: "center" });
+  elements.storageMode.textContent = savedDirectly ? `Saved · ${filename}` : "Held in memory · download below";
+  elements.note.textContent = savedDirectly
+    ? `Take complete. ${filename} has been finalized on disk.`
+    : "Take complete. Preview it below, then download the file before closing this tab.";
+  fileWriter = null;
+  fileHandle = null;
+  outputPrepared = false;
+  setState("finished");
+  setStartLabel("New capture");
+}
+
+elements.start.addEventListener("click", startRecording);
+elements.pause.addEventListener("click", togglePause);
+elements.stop.addEventListener("click", stopRecording);
+window.addEventListener("resize", () => { resizeCanvas(); if (!analyser) drawIdleWave(); });
+window.addEventListener("beforeunload", (event) => {
+  if (mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+  stopTracks();
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+});
+
+resizeCanvas();
+drawIdleWave();
+setState("idle");
+setStartLabel("showSaveFilePicker" in window ? "Choose output file" : "Start capture");

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-26T22:07:15.614Z",
+        "reason": "Agent: the oscilloscope is an intentional full-bleed canvas; all readable overlays already have explicit 16px or larger insets"
+      }
+    ]
+  }
+}

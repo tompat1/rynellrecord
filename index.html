@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#bd341e" />
+    <meta
+      name="description"
+      content="Record the audio from any browser tab, locally and privately."
+    />
+    <title>Rynell — Tab Audio Recorder</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#recorder">Skip to recorder</a>
+
+    <div class="page-shell">
+      <header class="site-header">
+        <a class="brand" href="#" aria-label="Rynell Recorder home">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M5 33V7h13c7 0 11 3.5 11 9 0 4-2 7-6 8l10 9h-9l-9-9h-3v9H5Zm7-15h6c2.7 0 4-1 4-3s-1.3-3-4-3h-6v6Z" />
+          </svg>
+          <span>Rynell<br />Recorder</span>
+        </a>
+
+        <div class="header-meta" aria-label="Application details">
+          <span>Browser instrument</span>
+          <span>Local signal only</span>
+          <span>REC–001</span>
+        </div>
+      </header>
+
+      <main>
+        <section class="intro" aria-labelledby="page-title">
+          <h1 id="page-title">Keep the<br /><em>passing sound.</em></h1>
+          <p>
+            Capture music from a browser tab in real time. Nothing is uploaded;
+            the signal stays on this machine from first note to final file.
+          </p>
+        </section>
+
+        <section class="target-strip" aria-labelledby="source-label">
+          <div>
+            <span class="micro-label" id="source-label">Prepared source / 01</span>
+            <strong>Landsväg · LAND–ONUDY2</strong>
+          </div>
+          <a
+            class="source-link"
+            href="https://landsvag.magnusengstrom.com/?seed=LAND-ONUDY2"
+            target="_blank"
+            rel="noopener"
+          >
+            Open music tab
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" /></svg>
+          </a>
+        </section>
+
+        <section class="recorder-panel" id="recorder" aria-labelledby="recorder-title">
+          <h2 class="sr-only" id="recorder-title">Audio recorder</h2>
+
+          <div class="signal-head">
+            <div class="status-block">
+              <span class="status-dot" aria-hidden="true"></span>
+              <div>
+                <span class="micro-label">Signal state</span>
+                <strong id="statusText" role="status" aria-live="polite">Ready to capture</strong>
+              </div>
+            </div>
+            <div class="format-block">
+              <span class="micro-label">Source</span>
+              <strong id="sourceText">No tab selected</strong>
+            </div>
+            <div class="format-block storage-block">
+              <span class="micro-label">File size</span>
+              <strong id="bytesText" aria-live="polite">0 B</strong>
+              <span class="storage-mode" id="storageMode">Choose an output file</span>
+            </div>
+            <div class="format-block align-right">
+              <span class="micro-label">Format</span>
+              <strong id="formatText">Auto / best available</strong>
+            </div>
+          </div>
+
+          <div class="scope" data-state="idle">
+            <canvas id="waveform" aria-label="Live audio waveform"></canvas>
+            <div class="scope-grid" aria-hidden="true"></div>
+            <div class="scope-id" aria-hidden="true">L / R</div>
+            <div class="timer" id="timer" aria-label="Recording duration">00:00<span>.0</span></div>
+          </div>
+
+          <div class="transport">
+            <button class="transport-button record-button" id="startButton" type="button">
+              <span class="record-icon" aria-hidden="true"></span>
+              <span><small>01</small> Start capture</span>
+            </button>
+
+            <button class="transport-button" id="pauseButton" type="button" disabled>
+              <span class="pause-icon" aria-hidden="true"><i></i><i></i></span>
+              <span><small>02</small> Pause</span>
+            </button>
+
+            <button class="transport-button" id="stopButton" type="button" disabled>
+              <span class="stop-icon" aria-hidden="true"></span>
+              <span><small>03</small> Stop &amp; finish</span>
+            </button>
+
+            <div class="level-meter" aria-hidden="true">
+              <span class="micro-label">Level</span>
+              <div class="meter-track"><i id="levelBar"></i></div>
+              <div class="meter-scale"><span>−48</span><span>−24</span><span>0 dB</span></div>
+            </div>
+          </div>
+
+          <p class="recorder-note" id="recorderNote">
+            First choose an output file in Downloads. Then select the
+            <strong>Landsväg tab</strong> with <strong>Share tab audio</strong> on.
+          </p>
+        </section>
+
+        <section class="take-panel" id="takePanel" aria-labelledby="take-title" hidden>
+          <div class="take-heading">
+            <div>
+              <span class="micro-label">Latest take</span>
+              <h2 id="take-title">The recording is ready.</h2>
+            </div>
+            <span class="take-duration" id="takeDuration">00:00.0</span>
+          </div>
+
+          <div class="take-player">
+            <audio id="audioPreview" controls preload="metadata"></audio>
+            <a class="download-button" id="downloadButton" href="#" download>
+              Download recording
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
+            </a>
+          </div>
+        </section>
+
+        <section class="instructions" aria-labelledby="instructions-title">
+          <div class="instructions-heading">
+            <h2 id="instructions-title">Three moves.<br />One clean take.</h2>
+          </div>
+
+          <ol>
+            <li>
+              <span>01</span>
+              <div><strong>Open the source</strong><p>Launch the prepared Landsväg seed in its own browser tab.</p></div>
+            </li>
+            <li>
+              <span>02</span>
+              <div><strong>Choose file, then tab</strong><p>Pick the output file first. On the next click, select Landsväg and enable tab audio.</p></div>
+            </li>
+            <li>
+              <span>03</span>
+              <div><strong>Drive, then finish</strong><p>Audio is buffered to disk as you travel. Stop the take to finalize the saved file.</p></div>
+            </li>
+          </ol>
+        </section>
+      </main>
+
+      <footer>
+        <span>Private by construction</span>
+        <p>No server. No upload. No copy left behind.</p>
+        <span>Built for long roads</span>
+      </footer>
+    </div>
+
+    <div class="toast" id="toast" role="alert" aria-live="assertive" hidden></div>
+  </body>
+</html>
