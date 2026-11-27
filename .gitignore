@@ -2,6 +2,8 @@
 .impeccable/config.local.json
 .impeccable/hook.cache.json
 .env
+.dev.vars
+.wrangler/
 node_modules/
 *.webm
 *.ogg

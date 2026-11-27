@@ -1,0 +1,766 @@
+const ELEVENLABS_ORIGIN = "https://api.elevenlabs.io/v1";
+const MUSIC_ORIGIN = "https://landsvag.magnusengstrom.com/assets/music";
+const LANDSVAG_TRACKS = [
+  "the-fiddles-last-bow.m4a",
+  "the-fiddles-last-bow-2.m4a",
+  "hargalaten.m4a",
+  "nattens-kall.m4a",
+  "nattens-sang-dalarna.m4a",
+  "frost-on-the-wire.m4a",
+];
+const CHUNK_SIZE = 256 * 1024; // 256 KB per D1 BLOB row (well under 1 MB limit)
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB per audio file
+
+const CRC_TABLE = new Uint32Array(256);
+for (let index = 0; index < 256; index += 1) {
+  let value = index;
+  for (let bit = 0; bit < 8; bit += 1) {
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  }
+  CRC_TABLE[index] = value >>> 0;
+}
+
+function crc32(bytes) {
+  let value = 0xffffffff;
+  for (let index = 0; index < bytes.length; index += 1) {
+    value = CRC_TABLE[(value ^ bytes[index]) & 0xff] ^ (value >>> 8);
+  }
+  return (value ^ 0xffffffff) >>> 0;
+}
+
+function zipDateTime(date = new Date()) {
+  const year = Math.max(1980, date.getFullYear());
+  const time = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
+  const day = ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  return { time, day };
+}
+
+function concatBytes(parts) {
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+function createStoreZip(files) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  const { time, day } = zipDateTime();
+  let offset = 0;
+
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const checksum = crc32(file.data);
+    const local = new Uint8Array(30);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint16(10, time, true);
+    lv.setUint16(12, day, true);
+    lv.setUint32(14, checksum, true);
+    lv.setUint32(18, file.data.byteLength, true);
+    lv.setUint32(22, file.data.byteLength, true);
+    lv.setUint16(26, name.byteLength, true);
+    lv.setUint16(28, 0, true);
+    localParts.push(local, name, file.data);
+
+    const central = new Uint8Array(46);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, time, true);
+    cv.setUint16(14, day, true);
+    cv.setUint32(16, checksum, true);
+    cv.setUint32(20, file.data.byteLength, true);
+    cv.setUint32(24, file.data.byteLength, true);
+    cv.setUint16(28, name.byteLength, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    centralParts.push(central, name);
+    offset += local.byteLength + name.byteLength + file.data.byteLength;
+  }
+
+  const centralSize = centralParts.reduce((sum, part) => sum + part.byteLength, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+  return concatBytes([...localParts, ...centralParts, end]);
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  const step = 0x8000;
+  for (let index = 0; index < bytes.length; index += step) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + step));
+  }
+  return btoa(binary);
+}
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function safeJsonParse(raw, fallback) {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function sanitizeCompositionPlan(rawPlan) {
+  if (!rawPlan || typeof rawPlan !== "object") return null;
+  const rawChunks = Array.isArray(rawPlan.chunks) ? rawPlan.chunks : [];
+  if (!rawChunks.length) return null;
+  const chunks = [];
+  let totalMs = 0;
+
+  for (const item of rawChunks.slice(0, 30)) {
+    if (!item || typeof item !== "object") continue;
+    const durationMs = Math.max(3000, Math.min(120000, Math.round(Number(item.duration_ms) || 15000)));
+    if (totalMs + durationMs > 600000) break;
+    totalMs += durationMs;
+    const positiveStyles = Array.isArray(item.positive_styles)
+      ? item.positive_styles.map((tag) => String(tag || "").trim()).filter(Boolean).slice(0, 50)
+      : [];
+    const negativeStyles = Array.isArray(item.negative_styles)
+      ? item.negative_styles.map((tag) => String(tag || "").trim()).filter(Boolean).slice(0, 50)
+      : [];
+    const adherence = ["low", "medium", "high"].includes(item.context_adherence) ? item.context_adherence : "high";
+    chunks.push({
+      text: typeof item.text === "string" ? item.text.trim() : "",
+      duration_ms: durationMs,
+      positive_styles: positiveStyles,
+      negative_styles: negativeStyles,
+      context_adherence: adherence,
+    });
+  }
+
+  return chunks.length ? { chunks } : null;
+}
+
+function extractLyricsFromPlan(plan) {
+  if (!plan || typeof plan !== "object") return "";
+  const chunks = Array.isArray(plan.chunks) ? plan.chunks : Array.isArray(plan.sections) ? plan.sections : [];
+  const parts = [];
+  for (const chunk of chunks) {
+    if (!chunk || typeof chunk !== "object") continue;
+    if (typeof chunk.text === "string" && chunk.text.trim()) {
+      parts.push(chunk.text.trim());
+      continue;
+    }
+    if (Array.isArray(chunk.lines) && chunk.lines.length) {
+      const heading = chunk.section_name ? `[${chunk.section_name}]\n` : "";
+      parts.push(`${heading}${chunk.lines.join("\n").trim()}`);
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
+async function elevenLabsError(upstream) {
+  const type = upstream.headers.get("content-type") || "";
+  if (type.includes("application/json")) {
+    const payload = await upstream.json().catch(() => ({}));
+    return payload.detail?.message || payload.detail || payload.message || payload.error || `ElevenLabs returned ${upstream.status}`;
+  }
+  return (await upstream.text().catch(() => "")) || `ElevenLabs returned ${upstream.status}`;
+}
+
+async function storeMediaBytes(db, bytes, filename, mimeType) {
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) {
+    const error = new Error(`Audio file exceeds the ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB storage limit.`);
+    error.status = 413;
+    throw error;
+  }
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  const safeName = String(filename || "audio.bin").replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 140) || "audio.bin";
+  const safeMime = String(mimeType || "application/octet-stream").slice(0, 120);
+  const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / CHUNK_SIZE));
+
+  await db.prepare(
+    "INSERT INTO media_files (id, filename, mime_type, size_bytes, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(id, safeName, safeMime, bytes.byteLength, chunkCount, createdAt).run();
+
+  const statements = [];
+  for (let index = 0; index < chunkCount; index += 1) {
+    const slice = bytes.subarray(index * CHUNK_SIZE, Math.min(bytes.byteLength, (index + 1) * CHUNK_SIZE));
+    statements.push(
+      db.prepare("INSERT INTO media_chunks (media_id, chunk_index, data) VALUES (?, ?, ?)").bind(id, index, slice)
+    );
+  }
+  // Batch in groups of 16 statements to stay well within D1 request size limits.
+  for (let offset = 0; offset < statements.length; offset += 16) {
+    await db.batch(statements.slice(offset, offset + 16));
+  }
+
+  return {
+    id,
+    filename: safeName,
+    mimeType: safeMime,
+    sizeBytes: bytes.byteLength,
+    url: `/api/media/${id}`,
+    createdAt,
+  };
+}
+
+async function loadMediaResponse(db, mediaId, request) {
+  const meta = await db.prepare(
+    "SELECT id, filename, mime_type, size_bytes, chunk_count FROM media_files WHERE id = ?"
+  ).bind(mediaId).first();
+  if (!meta) return new Response("Media not found", { status: 404 });
+
+  const { results } = await db.prepare(
+    "SELECT data FROM media_chunks WHERE media_id = ? ORDER BY chunk_index ASC"
+  ).bind(mediaId).all();
+
+  const parts = (results || []).map((row) => {
+    if (row.data instanceof Uint8Array) return row.data;
+    if (row.data instanceof ArrayBuffer) return new Uint8Array(row.data);
+    if (Array.isArray(row.data)) return new Uint8Array(row.data);
+    return new Uint8Array(0);
+  });
+  const body = concatBytes(parts);
+  const url = new URL(request.url);
+  const disposition = url.searchParams.get("download") === "1"
+    ? `attachment; filename="${meta.filename}"`
+    : `inline; filename="${meta.filename}"`;
+
+  const rangeHeader = request.headers.get("Range");
+  if (rangeHeader && rangeHeader.startsWith("bytes=")) {
+    const [startRaw, endRaw] = rangeHeader.slice(6).split("-");
+    const start = Math.max(0, Number(startRaw) || 0);
+    const end = endRaw ? Math.min(body.byteLength - 1, Number(endRaw)) : body.byteLength - 1;
+    if (start <= end && start < body.byteLength) {
+      const slice = body.subarray(start, end + 1);
+      return new Response(slice, {
+        status: 206,
+        headers: {
+          "Content-Type": meta.mime_type,
+          "Content-Length": String(slice.byteLength),
+          "Content-Range": `bytes ${start}-${end}/${body.byteLength}`,
+          "Accept-Ranges": "bytes",
+          "Content-Disposition": disposition,
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    }
+  }
+
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": meta.mime_type,
+      "Content-Length": String(body.byteLength),
+      "Accept-Ranges": "bytes",
+      "Content-Disposition": disposition,
+      "Cache-Control": "private, max-age=3600",
+    },
+  });
+}
+
+function serializeProjectRow(row) {
+  const sections = safeJsonParse(row.sections_json, []);
+  return {
+    id: row.id,
+    title: row.title,
+    sourceName: row.source_name || "",
+    sourceMediaId: row.source_media_id || null,
+    sourceMediaUrl: row.source_media_id ? `/api/media/${row.source_media_id}` : null,
+    selectionStart: Number(row.selection_start) || 0,
+    selectionEnd: Number(row.selection_end) || 0,
+    preserveMode: row.preserve_mode || "",
+    theme: row.theme || "",
+    vocalMode: row.vocal_mode || "instrumental",
+    vocalistGender: row.vocalist_gender || "any",
+    lyricLanguage: row.lyric_language || "English",
+    lyrics: row.lyrics || "",
+    durationSec: Number(row.duration_sec) || 60,
+    instruments: safeJsonParse(row.instruments_json, []),
+    sections,
+    localAnalysis: safeJsonParse(row.local_analysis_json, null),
+    compositionPlan: safeJsonParse(row.composition_plan_json, null),
+    latestMediaId: row.latest_media_id || null,
+    latestMediaUrl: row.latest_media_id ? `/api/media/${row.latest_media_id}` : null,
+    latestProvider: row.latest_provider || "",
+    latestSummary: row.latest_summary || "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (pathname === "/api/status" && request.method === "GET") {
+      return jsonResponse({
+        elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
+        database: Boolean(env.DB),
+        model: "music_v2_5",
+        local_analysis: true,
+        max_duration_ms: 600000,
+      });
+    }
+
+    // --- Media Storage (D1 chunked BLOBs) ---
+    if (pathname === "/api/media" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      try {
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        if (!bytes.byteLength) return jsonResponse({ error: "No audio bytes received." }, 400);
+        const filename = decodeURIComponent(request.headers.get("X-Filename") || "audio.bin");
+        const mimeType = request.headers.get("Content-Type") || "application/octet-stream";
+        const stored = await storeMediaBytes(env.DB, bytes, filename, mimeType);
+        return jsonResponse(stored, 201);
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not save audio file." }, error.status || 500);
+      }
+    }
+
+    if (pathname.startsWith("/api/media/")) {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const mediaId = pathname.slice("/api/media/".length);
+      if (!mediaId) return jsonResponse({ error: "Missing media id." }, 400);
+      if (request.method === "GET") {
+        return loadMediaResponse(env.DB, mediaId, request);
+      }
+      if (request.method === "DELETE") {
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(mediaId),
+          env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(mediaId),
+        ]);
+        return jsonResponse({ deleted: true, id: mediaId });
+      }
+    }
+
+    // --- Persistent Library Tracks ---
+    if (pathname === "/api/library" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ tracks: [] });
+      const { results } = await env.DB.prepare(
+        "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, project_id, created_at FROM library_tracks ORDER BY created_at DESC LIMIT 200"
+      ).all();
+      return jsonResponse({
+        tracks: (results || []).map((row) => ({
+          id: row.id,
+          title: row.title,
+          filename: row.filename,
+          mimeType: row.mime_type,
+          sizeBytes: row.size_bytes,
+          durationSec: row.duration_sec,
+          sourceKind: row.source_kind,
+          mediaId: row.media_id,
+          projectId: row.project_id,
+          url: `/api/media/${row.media_id}`,
+          downloadUrl: `/api/media/${row.media_id}?download=1`,
+          createdAt: row.created_at,
+        })),
+      });
+    }
+
+    if (pathname === "/api/library" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      try {
+        const contentType = request.headers.get("Content-Type") || "";
+        let media;
+        let title;
+        let sourceKind = "uploaded";
+        let durationSec = null;
+        let projectId = null;
+
+        if (contentType.includes("multipart/form-data")) {
+          const form = await request.formData();
+          const file = form.get("file");
+          if (!(file instanceof File)) return jsonResponse({ error: "An audio file is required." }, 400);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          media = await storeMediaBytes(env.DB, bytes, file.name, file.type || "audio/mpeg");
+          title = String(form.get("title") || file.name.replace(/\.[^.]+$/, "")).trim().slice(0, 140) || file.name;
+          sourceKind = String(form.get("sourceKind") || "uploaded").slice(0, 32);
+          durationSec = Number(form.get("durationSec")) || null;
+          projectId = form.get("projectId") ? String(form.get("projectId")) : null;
+        } else {
+          const input = await request.json();
+          if (!input.mediaId) return jsonResponse({ error: "mediaId is required." }, 400);
+          const meta = await env.DB.prepare(
+            "SELECT id, filename, mime_type, size_bytes, created_at FROM media_files WHERE id = ?"
+          ).bind(input.mediaId).first();
+          if (!meta) return jsonResponse({ error: "Referenced media file was not found." }, 404);
+          media = {
+            id: meta.id,
+            filename: meta.filename,
+            mimeType: meta.mime_type,
+            sizeBytes: meta.size_bytes,
+          };
+          title = String(input.title || meta.filename.replace(/\.[^.]+$/, "")).trim().slice(0, 140);
+          sourceKind = String(input.sourceKind || "generated").slice(0, 32);
+          durationSec = Number(input.durationSec) || null;
+          projectId = input.projectId ? String(input.projectId) : null;
+        }
+
+        const id = crypto.randomUUID();
+        const createdAt = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT INTO library_tracks (id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, project_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(id, title, media.filename, media.mimeType, media.sizeBytes, durationSec, sourceKind, media.id, projectId, createdAt).run();
+
+        return jsonResponse({
+          id,
+          title,
+          filename: media.filename,
+          mimeType: media.mimeType,
+          sizeBytes: media.sizeBytes,
+          durationSec,
+          sourceKind,
+          mediaId: media.id,
+          projectId,
+          url: `/api/media/${media.id}`,
+          downloadUrl: `/api/media/${media.id}?download=1`,
+          createdAt,
+        }, 201);
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not save library track." }, error.status || 500);
+      }
+    }
+
+    if (pathname.startsWith("/api/library/") && request.method === "DELETE") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const trackId = pathname.slice("/api/library/".length);
+      const existing = await env.DB.prepare("SELECT media_id FROM library_tracks WHERE id = ?").bind(trackId).first();
+      if (!existing) return jsonResponse({ error: "Library track not found." }, 404);
+      await env.DB.prepare("DELETE FROM library_tracks WHERE id = ?").bind(trackId).run();
+      return jsonResponse({ deleted: true, id: trackId });
+    }
+
+    // --- Persistent Music Projects ---
+    if (pathname === "/api/projects" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ projects: [] });
+      const { results } = await env.DB.prepare(
+        "SELECT id, title, source_name, duration_sec, vocal_mode, vocalist_gender, sections_json, latest_media_id, latest_provider, updated_at, created_at FROM projects ORDER BY updated_at DESC LIMIT 100"
+      ).all();
+      return jsonResponse({
+        projects: (results || []).map((row) => ({
+          id: row.id,
+          title: row.title,
+          sourceName: row.source_name || "",
+          durationSec: Number(row.duration_sec) || 60,
+          vocalMode: row.vocal_mode || "instrumental",
+          vocalistGender: row.vocalist_gender || "any",
+          sectionCount: safeJsonParse(row.sections_json, []).length,
+          latestMediaId: row.latest_media_id || null,
+          latestMediaUrl: row.latest_media_id ? `/api/media/${row.latest_media_id}` : null,
+          latestProvider: row.latest_provider || "",
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        })),
+      });
+    }
+
+    if (pathname === "/api/projects" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      try {
+        const input = await request.json();
+        const now = new Date().toISOString();
+        const id = typeof input.id === "string" && input.id.trim() ? input.id.trim() : crypto.randomUUID();
+        const existing = await env.DB.prepare("SELECT created_at FROM projects WHERE id = ?").bind(id).first();
+        const createdAt = existing?.created_at || now;
+        const title = String(input.title || input.theme || input.sourceName || "Untitled project").trim().slice(0, 120) || "Untitled project";
+
+        await env.DB.prepare(`
+          INSERT INTO projects (
+            id, title, source_name, source_media_id, selection_start, selection_end,
+            preserve_mode, theme, vocal_mode, vocalist_gender, lyric_language, lyrics,
+            duration_sec, instruments_json, sections_json, local_analysis_json,
+            composition_plan_json, latest_media_id, latest_provider, latest_summary,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            source_name = excluded.source_name,
+            source_media_id = excluded.source_media_id,
+            selection_start = excluded.selection_start,
+            selection_end = excluded.selection_end,
+            preserve_mode = excluded.preserve_mode,
+            theme = excluded.theme,
+            vocal_mode = excluded.vocal_mode,
+            vocalist_gender = excluded.vocalist_gender,
+            lyric_language = excluded.lyric_language,
+            lyrics = excluded.lyrics,
+            duration_sec = excluded.duration_sec,
+            instruments_json = excluded.instruments_json,
+            sections_json = excluded.sections_json,
+            local_analysis_json = excluded.local_analysis_json,
+            composition_plan_json = excluded.composition_plan_json,
+            latest_media_id = excluded.latest_media_id,
+            latest_provider = excluded.latest_provider,
+            latest_summary = excluded.latest_summary,
+            updated_at = excluded.updated_at
+        `).bind(
+          id,
+          title,
+          String(input.sourceName || ""),
+          input.sourceMediaId || null,
+          Number(input.selectionStart) || 0,
+          Number(input.selectionEnd) || 0,
+          String(input.preserveMode || ""),
+          String(input.theme || ""),
+          String(input.vocalMode || "instrumental"),
+          String(input.vocalistGender || "any"),
+          String(input.lyricLanguage || "English"),
+          String(input.lyrics || ""),
+          Math.max(15, Math.min(600, Math.round(Number(input.durationSec) || 60))),
+          JSON.stringify(Array.isArray(input.instruments) ? input.instruments : []),
+          JSON.stringify(Array.isArray(input.sections) ? input.sections : []),
+          input.localAnalysis ? JSON.stringify(input.localAnalysis) : null,
+          input.compositionPlan ? JSON.stringify(input.compositionPlan) : null,
+          input.latestMediaId || null,
+          String(input.latestProvider || ""),
+          String(input.latestSummary || ""),
+          createdAt,
+          now,
+        ).run();
+
+        const saved = await env.DB.prepare("SELECT * FROM projects WHERE id = ?").bind(id).first();
+        return jsonResponse(serializeProjectRow(saved), existing ? 200 : 201);
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not save project." }, 500);
+      }
+    }
+
+    if (pathname.startsWith("/api/projects/")) {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const projectId = pathname.slice("/api/projects/".length);
+      if (request.method === "GET") {
+        const row = await env.DB.prepare("SELECT * FROM projects WHERE id = ?").bind(projectId).first();
+        if (!row) return jsonResponse({ error: "Project not found." }, 404);
+        return jsonResponse(serializeProjectRow(row));
+      }
+      if (request.method === "DELETE") {
+        await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(projectId).run();
+        return jsonResponse({ deleted: true, id: projectId });
+      }
+    }
+
+    // --- ElevenLabs Analysis, Planning & Generation ---
+    if (pathname === "/api/analyze" && request.method === "POST") {
+      if (!env.ELEVENLABS_API_KEY) {
+        return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured in Wrangler secrets or .dev.vars." }, 503);
+      }
+      try {
+        const audio = await request.arrayBuffer();
+        if (!audio.byteLength) return jsonResponse({ error: "No marked audio fragment was received." }, 400);
+        const form = new FormData();
+        form.append("file", new Blob([audio], { type: request.headers.get("content-type") || "audio/wav" }), "rynell-reference.wav");
+        form.append("extract_composition_plan", "music_v2_5");
+        form.append("with_timestamps", "true");
+        form.append("with_waveform_visual", "true");
+        const upstream = await fetch(`${ELEVENLABS_ORIGIN}/music/upload`, {
+          method: "POST",
+          headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
+          body: form,
+        });
+        if (!upstream.ok) throw new Error(await elevenLabsError(upstream));
+        const result = await upstream.json();
+        return jsonResponse({
+          song_id: result.song_id,
+          composition_plan: result.composition_plan || null,
+          words_timestamps: result.words_timestamps || null,
+          waveform_visual: result.waveform_visual || null,
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "The cloud listening pass failed." }, 502);
+      }
+    }
+
+    if (pathname === "/api/plan" && request.method === "POST") {
+      if (!env.ELEVENLABS_API_KEY) {
+        return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured in Wrangler secrets or .dev.vars." }, 503);
+      }
+      try {
+        const input = await request.json();
+        const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
+        const durationMs = Math.max(15000, Math.min(600000, Number(input.durationMs) || 60000));
+        if (!prompt) return jsonResponse({ error: "A composition instruction is required." }, 400);
+        const planRequest = {
+          prompt,
+          music_length_ms: durationMs,
+          model_id: "music_v2_5",
+        };
+        if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
+          planRequest.source_composition_plan = input.sourceCompositionPlan;
+        }
+        const planResponse = await fetch(`${ELEVENLABS_ORIGIN}/music/plan`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "xi-api-key": env.ELEVENLABS_API_KEY,
+          },
+          body: JSON.stringify(planRequest),
+        });
+        if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
+        const compositionPlan = await planResponse.json();
+        return jsonResponse({
+          compositionPlan,
+          lyrics: extractLyricsFromPlan(compositionPlan),
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not draft a composition plan." }, 502);
+      }
+    }
+
+    if (pathname === "/api/generate" && request.method === "POST") {
+      if (!env.ELEVENLABS_API_KEY) {
+        return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured in Wrangler secrets or .dev.vars." }, 503);
+      }
+      try {
+        const input = await request.json();
+        let compositionPlan = sanitizeCompositionPlan(input.compositionPlan);
+
+        if (!compositionPlan) {
+          const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
+          const durationMs = Math.max(15000, Math.min(600000, Number(input.durationMs) || 60000));
+          if (!prompt) return jsonResponse({ error: "A composition instruction or arrangement plan is required." }, 400);
+          const planRequest = {
+            prompt,
+            music_length_ms: durationMs,
+            model_id: "music_v2_5",
+          };
+          if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
+            planRequest.source_composition_plan = input.sourceCompositionPlan;
+          }
+          const planResponse = await fetch(`${ELEVENLABS_ORIGIN}/music/plan`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "xi-api-key": env.ELEVENLABS_API_KEY,
+            },
+            body: JSON.stringify(planRequest),
+          });
+          if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
+          compositionPlan = await planResponse.json();
+        }
+
+        const musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "xi-api-key": env.ELEVENLABS_API_KEY,
+          },
+          body: JSON.stringify({
+            composition_plan: compositionPlan,
+            model_id: "music_v2_5",
+            store_for_inpainting: false,
+            sign_with_c2pa: true,
+          }),
+        });
+        if (!musicResponse.ok) throw new Error(await elevenLabsError(musicResponse));
+        const audioBytes = new Uint8Array(await musicResponse.arrayBuffer());
+        const mimeType = musicResponse.headers.get("content-type") || "audio/mpeg";
+        const songId = musicResponse.headers.get("song-id") || "";
+
+        let media = null;
+        if (env.DB && audioBytes.byteLength <= MAX_UPLOAD_BYTES) {
+          media = await storeMediaBytes(env.DB, audioBytes, `rynell-eleven-${Date.now()}.mp3`, mimeType);
+        }
+
+        if ((request.headers.get("accept") || "").includes("application/json")) {
+          return jsonResponse({
+            audioBase64: bytesToBase64(audioBytes),
+            mimeType,
+            songId,
+            mediaId: media?.id || null,
+            mediaUrl: media?.url || null,
+            compositionPlan,
+            lyrics: extractLyricsFromPlan(compositionPlan),
+          });
+        }
+
+        return new Response(audioBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": mimeType,
+            "Content-Length": String(audioBytes.byteLength),
+            "Content-Disposition": 'attachment; filename="rynell-new-composition.mp3"',
+            "Cache-Control": "no-store",
+            "X-Song-Id": songId,
+          },
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Music generation failed." }, 502);
+      }
+    }
+
+    // --- Original Landsväg Tracks & Store-Only ZIP ---
+    if (pathname.startsWith("/download/track/")) {
+      const name = decodeURIComponent(pathname.slice("/download/track/".length));
+      if (!LANDSVAG_TRACKS.includes(name)) return new Response("Unknown track", { status: 404 });
+      const upstream = await fetch(`${MUSIC_ORIGIN}/${encodeURIComponent(name)}`);
+      if (!upstream.ok) return new Response(`Could not fetch source audio: ${upstream.status}`, { status: 502 });
+      const data = await upstream.arrayBuffer();
+      return new Response(data, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/mp4",
+          "Content-Length": String(data.byteLength),
+          "Content-Disposition": `attachment; filename="${name}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (pathname === "/download/all") {
+      try {
+        const files = await Promise.all(LANDSVAG_TRACKS.map(async (name) => {
+          const upstream = await fetch(`${MUSIC_ORIGIN}/${encodeURIComponent(name)}`);
+          if (!upstream.ok) throw new Error(`Source returned ${upstream.status} for ${name}`);
+          return { name, data: new Uint8Array(await upstream.arrayBuffer()) };
+        }));
+        const zip = createStoreZip(files);
+        return new Response(zip, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/zip",
+            "Content-Length": String(zip.byteLength),
+            "Content-Disposition": 'attachment; filename="landsvag-original-soundtrack.zip"',
+            "Cache-Control": "no-store",
+          },
+        });
+      } catch (error) {
+        return new Response(`Could not package source audio: ${error.message}`, { status: 502 });
+      }
+    }
+
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+    return new Response("Not found", { status: 404 });
+  },
+};

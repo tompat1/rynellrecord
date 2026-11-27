@@ -249,8 +249,25 @@
             </li>
           </ol>
 
+          <section class="saved-library-section" id="savedLibraryPanel" aria-labelledby="saved-library-title">
+            <header class="saved-library-header">
+              <div>
+                <span class="micro-label">Persistent storage · Cloudflare D1</span>
+                <h3 id="saved-library-title">Saved library &amp; added files</h3>
+              </div>
+              <label class="add-library-button" for="libraryUploadInput">
+                <input id="libraryUploadInput" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
+                <span>+ Add audio to library</span>
+              </label>
+            </header>
+            <ol class="track-list" id="savedTrackList"></ol>
+            <p class="saved-library-empty" id="savedLibraryEmpty">
+              No saved files yet. Add an audio file here, upload one in Analyze &amp; create, or save a generated track to keep it in your library.
+            </p>
+          </section>
+
           <p class="library-note" id="libraryNote">
-            Original files are served by Landsväg. The local server packages them into a ZIP without recompression.
+            Original files are served by Landsväg. Added files and projects persist in your Cloudflare D1 database.
           </p>
         </section>
 
@@ -279,20 +296,44 @@
             <span data-studio-step="compose"><b>04</b> Compose</span>
           </div>
 
+          <section class="project-bar" id="projectBar" aria-label="Music project persistence">
+            <div class="project-bar-main">
+              <label class="field-label" for="projectTitleInput">
+                <span>Project title</span>
+                <input id="projectTitleInput" type="text" placeholder="Untitled composition…" autocomplete="off" />
+              </label>
+              <label class="field-label" for="savedProjectsSelect">
+                <span>Saved projects</span>
+                <select id="savedProjectsSelect">
+                  <option value="">Load a saved project…</option>
+                </select>
+              </label>
+            </div>
+            <div class="project-bar-actions">
+              <span class="db-status" id="dbConnectionStatus">Checking D1…</span>
+              <button class="field-action-button is-accent" id="saveProjectButton" type="button">Save project</button>
+              <button class="field-action-button" id="newProjectButton" type="button">New</button>
+              <button class="field-action-button is-danger" id="deleteProjectButton" type="button" disabled>Delete</button>
+            </div>
+          </section>
+
           <div class="studio-grid">
             <section class="source-desk" aria-labelledby="source-desk-title">
               <div class="panel-kicker"><h3 id="source-desk-title">Choose the source</h3></div>
               <div class="source-choices">
                 <label class="field-label" for="studioLibrarySelect">
-                  <span>From the recovered library</span>
+                  <span>From the library</span>
                   <select id="studioLibrarySelect">
                     <option value="">Select a track…</option>
-                    <option value="the-fiddles-last-bow.m4a">The Fiddle’s Last Bow</option>
-                    <option value="the-fiddles-last-bow-2.m4a">The Fiddle’s Last Bow 2</option>
-                    <option value="hargalaten.m4a">Hargalåten</option>
-                    <option value="nattens-kall.m4a">Nattens Kall</option>
-                    <option value="nattens-sang-dalarna.m4a">Nattens Sång Dalarna</option>
-                    <option value="frost-on-the-wire.m4a">Frost on the Wire</option>
+                    <optgroup label="Original Landsväg">
+                      <option value="the-fiddles-last-bow.m4a">The Fiddle’s Last Bow</option>
+                      <option value="the-fiddles-last-bow-2.m4a">The Fiddle’s Last Bow 2</option>
+                      <option value="hargalaten.m4a">Hargalåten</option>
+                      <option value="nattens-kall.m4a">Nattens Kall</option>
+                      <option value="nattens-sang-dalarna.m4a">Nattens Sång Dalarna</option>
+                      <option value="frost-on-the-wire.m4a">Frost on the Wire</option>
+                    </optgroup>
+                    <optgroup id="savedLibraryOptgroup" label="Saved library (D1)"></optgroup>
                   </select>
                 </label>
 
@@ -637,7 +678,10 @@
             </div>
             <div class="generated-player">
               <audio id="generatedAudio" controls preload="metadata"></audio>
-              <a class="download-button" id="downloadGenerated" href="#" download="rynell-new-composition.mp3">Download new track</a>
+              <div class="generated-actions">
+                <a class="download-button" id="downloadGenerated" href="#" download="rynell-new-composition.mp3">Download new track</a>
+                <button class="secondary-action" id="saveGeneratedToLibraryButton" type="button">Save to library</button>
+              </div>
             </div>
           </section>
 

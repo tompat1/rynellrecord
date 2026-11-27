@@ -448,6 +448,104 @@ a { color: inherit; }
 }
 
 .track-analyze:hover { background: var(--acid); }
+.track-delete {
+  min-height: 2.9rem;
+  padding: 0.55rem 0.75rem;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--ink);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.track-delete:hover { color: var(--paper-bright); background: var(--signal-dark); }
+.saved-library-section { border-top: 2px solid var(--ink); background: var(--paper-bright); }
+.saved-library-header {
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 1.5rem 2rem;
+  border-bottom: 1px solid var(--ink);
+}
+.saved-library-header h3 {
+  margin: 0.35rem 0 0;
+  font-family: var(--display);
+  font-size: 1.85rem;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+}
+.add-library-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0.6rem 1rem;
+  color: var(--ink);
+  background: var(--acid);
+  border: 1px solid var(--ink);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.add-library-button:hover { color: var(--paper-bright); background: var(--ink); }
+.add-library-button input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+.saved-library-empty { margin: 0; padding: 1.5rem 2rem; font-size: 0.82rem; color: rgba(23, 23, 19, 0.72); border-bottom: 1px solid var(--ink); }
+.saved-library-empty[hidden] { display: none; }
+.track-kind-badge {
+  display: inline-block;
+  width: max-content;
+  margin-top: 0.15rem;
+  padding: 0.12rem 0.38rem;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+}
+.track-row.is-saved {
+  grid-template-columns: 2.5rem minmax(10rem, 1fr) minmax(11rem, 0.9fr) 5rem auto auto auto;
+}
+
+.project-bar {
+  display: flex;
+  gap: 1.25rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 1.2rem 2rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--ink);
+}
+.project-bar-main {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1.2fr) minmax(14rem, 1fr);
+  gap: 1rem;
+  flex: 1 1 28rem;
+}
+.project-bar-actions {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.db-status {
+  padding: 0.35rem 0.6rem;
+  background: var(--paper-bright);
+  border: 1px solid var(--ink);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+.db-status.is-connected { background: var(--acid); }
+.generated-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.generated-actions .download-button { flex: 1 1 auto; }
 .library-note { margin: 0; padding: 1rem 1.5rem; font-size: 0.78rem; line-height: 1.45; text-align: center; }
 
 /* Analysis and composition desk */

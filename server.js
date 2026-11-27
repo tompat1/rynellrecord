@@ -420,9 +420,10 @@ const server = http.createServer(async (request, response) => {
   }
 
   const requestedPath = pathname === "/" ? "/index.html" : pathname;
-  const filePath = path.resolve(root, `.${requestedPath}`);
+  const publicRoot = path.join(root, "public");
+  const filePath = path.resolve(publicRoot, `.${requestedPath}`);
 
-  if (!filePath.startsWith(`${root}${path.sep}`)) {
+  if (!filePath.startsWith(`${publicRoot}${path.sep}`)) {
     response.writeHead(403).end("Forbidden");
     return;
   }

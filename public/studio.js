@@ -76,6 +76,17 @@ const studio = {
   generatedProvider: document.querySelector("#generatedProvider"),
   generatedSummary: document.querySelector("#generatedSummary"),
   generatedDownload: document.querySelector("#downloadGenerated"),
+  saveGeneratedToLibrary: document.querySelector("#saveGeneratedToLibraryButton"),
+  savedLibraryOptgroup: document.querySelector("#savedLibraryOptgroup"),
+  savedTrackList: document.querySelector("#savedTrackList"),
+  savedLibraryEmpty: document.querySelector("#savedLibraryEmpty"),
+  libraryUploadInput: document.querySelector("#libraryUploadInput"),
+  projectTitleInput: document.querySelector("#projectTitleInput"),
+  savedProjectsSelect: document.querySelector("#savedProjectsSelect"),
+  saveProjectButton: document.querySelector("#saveProjectButton"),
+  newProjectButton: document.querySelector("#newProjectButton"),
+  deleteProjectButton: document.querySelector("#deleteProjectButton"),
+  dbStatus: document.querySelector("#dbConnectionStatus"),
   toast: document.querySelector("#toast"),
   steps: [...document.querySelectorAll("[data-studio-step]")],
 };
@@ -84,6 +95,7 @@ const studioState = {
   audioBuffer: null,
   audioContext: null,
   sourceName: "",
+  sourceMediaId: null,
   sourceBytes: 0,
   selectionStart: 0,
   selectionEnd: 0,
@@ -92,7 +104,16 @@ const studioState = {
   localAnalysis: null,
   compositionPlan: null,
   aiAvailable: false,
+  dbAvailable: false,
+  currentProjectId: null,
+  savedProjects: [],
+  savedLibraryTracks: [],
   generatedUrl: null,
+  latestBlob: null,
+  latestMediaId: null,
+  latestProvider: "",
+  latestSummary: "",
+  latestExtension: "mp3",
   toastTimer: null,
   sections: [],
   selectedSectionId: null,
@@ -1357,6 +1378,319 @@ function publishGeneratedAudio(audio, options) {
   studio.generatedTake.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+async function uploadMediaBlob(blob, filename) {
+  if (!studioState.dbAvailable || !blob) return null;
+  const response = await fetch("/api/media", {
+    method: "POST",
+    headers: {
+      "Content-Type": blob.type || "application/octet-stream",
+      "X-Filename": encodeURIComponent(filename || "audio.bin"),
+    },
+    body: blob,
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || `Media upload returned ${response.status}`);
+  return payload;
+}
+
+async function refreshSavedLibrary() {
+  if (!studioState.dbAvailable) return;
+  try {
+    const response = await fetch("/api/library");
+    if (!response.ok) return;
+    const payload = await response.json();
+    studioState.savedLibraryTracks = Array.isArray(payload.tracks) ? payload.tracks : [];
+    renderSavedLibrary();
+  } catch {
+    // Keep existing UI state if offline.
+  }
+}
+
+function renderSavedLibrary() {
+  const tracks = studioState.savedLibraryTracks;
+  studio.savedLibraryEmpty.hidden = tracks.length > 0;
+
+  studio.savedLibraryOptgroup.replaceChildren(...tracks.map((track) => {
+    const option = document.createElement("option");
+    option.value = `saved:${track.mediaId}`;
+    option.textContent = `${track.title} (${track.sourceKind})`;
+    return option;
+  }));
+
+  studio.savedTrackList.replaceChildren(...tracks.map((track, index) => {
+    const item = document.createElement("li");
+    item.className = "track-row is-saved";
+    const num = document.createElement("span");
+    num.className = "track-number";
+    num.textContent = String(index + 1).padStart(2, "0");
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "track-title";
+    const title = document.createElement("strong");
+    title.textContent = track.title;
+    const file = document.createElement("span");
+    file.textContent = track.filename;
+    const badge = document.createElement("span");
+    badge.className = "track-kind-badge";
+    badge.textContent = track.sourceKind || "saved";
+    titleWrap.append(title, file, badge);
+
+    const audio = document.createElement("audio");
+    audio.controls = true;
+    audio.preload = "metadata";
+    audio.src = track.url;
+    audio.setAttribute("aria-label", `Preview ${track.title}`);
+
+    const sizeStat = document.createElement("div");
+    sizeStat.className = "track-stat";
+    const sizeLabel = document.createElement("span");
+    sizeLabel.textContent = "File size";
+    const sizeVal = document.createElement("strong");
+    sizeVal.textContent = humanFileSize(track.sizeBytes || 0);
+    sizeStat.append(sizeLabel, sizeVal);
+
+    const download = document.createElement("a");
+    download.className = "track-download";
+    download.href = track.downloadUrl;
+    download.download = track.filename;
+    download.textContent = "Download";
+
+    const analyzeBtn = document.createElement("button");
+    analyzeBtn.className = "track-analyze";
+    analyzeBtn.type = "button";
+    analyzeBtn.innerHTML = 'Analyze <span aria-hidden="true">→</span>';
+    analyzeBtn.addEventListener("click", async () => {
+      studio.modeButton.click();
+      await loadSavedMediaSource(track.mediaId, track.filename);
+      studio.librarySelect.value = `saved:${track.mediaId}`;
+      studio.panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.className = "track-delete";
+    deleteBtn.type = "button";
+    deleteBtn.textContent = "Delete";
+    deleteBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch(`/api/library/${encodeURIComponent(track.id)}`, { method: "DELETE" });
+        if (!res.ok) throw new Error("Delete failed");
+        await refreshSavedLibrary();
+        studioToast(`Removed "${track.title}" from saved library.`);
+      } catch (error) {
+        studioToast(`Could not remove track: ${error.message}`);
+      }
+    });
+
+    item.append(num, titleWrap, audio, sizeStat, download, analyzeBtn, deleteBtn);
+    return item;
+  }));
+}
+
+async function loadSavedMediaSource(mediaId, name) {
+  if (!mediaId) return;
+  studio.sourceStatus.querySelector("small").textContent = "Loading from Cloudflare D1";
+  studio.sourceStatus.querySelector("strong").textContent = name || mediaId;
+  try {
+    const response = await fetch(`/api/media/${encodeURIComponent(mediaId)}`);
+    if (!response.ok) throw new Error(`Media returned ${response.status}`);
+    const blob = await response.blob();
+    studioState.sourceMediaId = mediaId;
+    await loadAudioBlob(blob, name || "saved-audio");
+  } catch (error) {
+    studioToast(`Could not load saved audio: ${error.message}`);
+  }
+}
+
+async function addFileToSavedLibrary(file, sourceKind = "uploaded") {
+  if (!studioState.dbAvailable) {
+    studioToast("Start with `npm run dev` (Cloudflare Wrangler) to persist files in D1.");
+    return null;
+  }
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("title", file.name.replace(/\.[^.]+$/, ""));
+  form.append("sourceKind", sourceKind);
+  if (studioState.currentProjectId) form.append("projectId", studioState.currentProjectId);
+  const response = await fetch("/api/library", { method: "POST", body: form });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || `Library upload returned ${response.status}`);
+  await refreshSavedLibrary();
+  return payload;
+}
+
+async function refreshSavedProjects() {
+  if (!studioState.dbAvailable) return;
+  try {
+    const response = await fetch("/api/projects");
+    if (!response.ok) return;
+    const payload = await response.json();
+    studioState.savedProjects = Array.isArray(payload.projects) ? payload.projects : [];
+    const current = studioState.currentProjectId || "";
+    studio.savedProjectsSelect.replaceChildren(
+      Object.assign(document.createElement("option"), { value: "", textContent: "Load a saved project…" }),
+      ...studioState.savedProjects.map((project) => {
+        const option = document.createElement("option");
+        option.value = project.id;
+        option.textContent = `${project.title} (${formatSongLength(project.durationSec)} · ${project.sectionCount} blocks)`;
+        return option;
+      }),
+    );
+    studio.savedProjectsSelect.value = current;
+    studio.deleteProjectButton.disabled = !studioState.currentProjectId;
+  } catch {
+    // Ignore transient errors.
+  }
+}
+
+async function saveCurrentProject(silent = false) {
+  if (!studioState.dbAvailable) {
+    if (!silent) studioToast("Start with `npm run dev` (Wrangler + D1) to save projects.");
+    return null;
+  }
+  const title = studio.projectTitleInput.value.trim()
+    || studio.theme.value.trim().slice(0, 60)
+    || studioState.sourceName
+    || "Untitled project";
+  studio.projectTitleInput.value = title;
+  studio.dbStatus.textContent = "Saving to D1…";
+
+  try {
+    const response = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: studioState.currentProjectId,
+        title,
+        sourceName: studioState.sourceName,
+        sourceMediaId: studioState.sourceMediaId,
+        selectionStart: studioState.selectionStart,
+        selectionEnd: studioState.selectionEnd,
+        preserveMode: studio.preserve.value,
+        theme: studio.theme.value,
+        vocalMode: studio.vocalMode.value,
+        vocalistGender: studio.vocalistGender.value,
+        lyricLanguage: studio.language.value,
+        lyrics: studio.lyrics.value,
+        durationSec: totalArrangementSeconds() || Number(studio.duration.value),
+        instruments: selectedInstruments(),
+        sections: studioState.sections,
+        localAnalysis: studioState.localAnalysis,
+        compositionPlan: studioState.compositionPlan,
+        latestMediaId: studioState.latestMediaId,
+        latestProvider: studioState.latestProvider,
+        latestSummary: studioState.latestSummary,
+      }),
+    });
+    const saved = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(saved.error || `Save returned ${response.status}`);
+    studioState.currentProjectId = saved.id;
+    studio.dbStatus.textContent = "D1 connected · saved";
+    studio.dbStatus.classList.add("is-connected");
+    await refreshSavedProjects();
+    if (!silent) studioToast(`Project "${saved.title}" saved to Cloudflare D1.`);
+    return saved;
+  } catch (error) {
+    studio.dbStatus.textContent = "D1 save failed";
+    if (!silent) studioToast(`Could not save project: ${error.message}`);
+    return null;
+  }
+}
+
+async function loadSavedProject(projectId) {
+  if (!projectId) return;
+  try {
+    const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`);
+    const project = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(project.error || `Load returned ${response.status}`);
+
+    studioState.currentProjectId = project.id;
+    studio.projectTitleInput.value = project.title || "";
+    studio.preserve.value = project.preserveMode || studio.preserve.options[0].value;
+    studio.theme.value = project.theme || "";
+    studio.vocalMode.value = project.vocalMode || "instrumental";
+    studio.vocalistGender.value = project.vocalistGender || "any";
+    studio.language.value = project.lyricLanguage || "English";
+    studio.lyrics.value = project.lyrics || "";
+
+    const activeSet = new Set(Array.isArray(project.instruments) ? project.instruments : []);
+    studio.form.querySelectorAll('input[name="instrument"]').forEach((input) => {
+      input.checked = activeSet.size ? activeSet.has(input.value) : input.value === "expressive solo fiddle";
+    });
+
+    if (Array.isArray(project.sections) && project.sections.length) {
+      studioState.sections = project.sections.map((section) => createSection(section.role || inferRoleFromName(section.name), section));
+      studioState.selectedSectionId = studioState.sections[0].id;
+      syncDurationFromArrangement();
+      renderArrangementSuite();
+    } else {
+      buildDefaultArrangement(project.durationSec || 60);
+    }
+
+    studioState.localAnalysis = project.localAnalysis || null;
+    studioState.compositionPlan = project.compositionPlan || null;
+    if (studioState.localAnalysis) {
+      renderAnalysis(studioState.localAnalysis, studioState.compositionPlan);
+    } else {
+      studio.sheet.hidden = true;
+    }
+
+    studioState.sourceMediaId = project.sourceMediaId || null;
+    if (project.sourceMediaId) {
+      await loadSavedMediaSource(project.sourceMediaId, project.sourceName);
+      if (project.selectionEnd > project.selectionStart) {
+        setSelection(project.selectionStart, project.selectionEnd);
+      }
+    } else if (project.sourceName && !project.sourceName.includes("/")) {
+      const hasLandsvag = [...studio.librarySelect.options].some((opt) => opt.value === project.sourceName);
+      if (hasLandsvag) {
+        await loadLibraryTrack(project.sourceName);
+        if (project.selectionEnd > project.selectionStart) {
+          setSelection(project.selectionStart, project.selectionEnd);
+        }
+      }
+    }
+
+    studioState.latestMediaId = project.latestMediaId || null;
+    studioState.latestProvider = project.latestProvider || "";
+    studioState.latestSummary = project.latestSummary || "";
+    if (project.latestMediaUrl) {
+      studio.generatedAudio.src = project.latestMediaUrl;
+      studio.generatedDownload.href = `${project.latestMediaUrl}?download=1`;
+      studio.generatedDownload.download = `${(project.title || "rynell-track").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.mp3`;
+      studio.generatedDownload.textContent = "Download saved track";
+      studio.generatedProvider.textContent = project.latestProvider || "Saved render";
+      studio.generatedSummary.textContent = project.latestSummary || "";
+      studio.generatedTake.hidden = false;
+    } else {
+      studio.generatedTake.hidden = true;
+    }
+
+    studio.deleteProjectButton.disabled = false;
+    studio.dbStatus.textContent = "D1 connected · loaded";
+    updatePromptPreview();
+    studioToast(`Loaded project "${project.title}".`);
+  } catch (error) {
+    studioToast(`Could not load project: ${error.message}`);
+  }
+}
+
+function resetNewProject() {
+  studioState.currentProjectId = null;
+  studioState.latestMediaId = null;
+  studioState.latestBlob = null;
+  studioState.latestProvider = "";
+  studioState.latestSummary = "";
+  studio.projectTitleInput.value = "";
+  studio.savedProjectsSelect.value = "";
+  studio.deleteProjectButton.disabled = true;
+  studio.theme.value = "";
+  studio.lyrics.value = "";
+  studio.generatedTake.hidden = true;
+  buildDefaultArrangement(60);
+  updatePromptPreview();
+  studioToast("Started a new unsaved project.");
+}
+
 async function generateLocalTrack() {
   const duration = totalArrangementSeconds() || Number(studio.duration.value);
   const analysis = studioState.localAnalysis;
@@ -1373,17 +1707,31 @@ async function generateLocalTrack() {
     theme: studio.theme.value.trim(),
     sourceName: studioState.sourceName,
   });
+  const summary = `${formatSongLength(duration)} · ${studioState.sections.length} sections · ${result.metadata.key} · ${result.metadata.tempo} BPM · instrumental sketch`;
+  studioState.latestBlob = result.blob;
+  studioState.latestExtension = "wav";
+  studioState.latestProvider = "Rynell Local · browser render";
+  studioState.latestSummary = summary;
+  if (studioState.dbAvailable) {
+    try {
+      const savedMedia = await uploadMediaBlob(result.blob, `rynell-local-${Date.now()}.wav`);
+      studioState.latestMediaId = savedMedia?.id || null;
+      await saveCurrentProject(true);
+    } catch {
+      // Keep local playback working even if WAV exceeds DB upload limit.
+    }
+  }
   publishGeneratedAudio(result.blob, {
     extension: "wav",
-    provider: "Rynell Local · browser render",
-    summary: `${formatSongLength(duration)} · ${studioState.sections.length} sections · ${result.metadata.key} · ${result.metadata.tempo} BPM · instrumental sketch`,
+    provider: studioState.latestProvider,
+    summary,
   });
-  setGenerationState("ready", "The local WAV is ready. It never left this browser.");
+  setGenerationState("ready", "The local WAV is ready and persisted to your project.");
 }
 
 async function generateElevenTrack() {
   if (!studioState.aiAvailable) {
-    throw new Error("Add ELEVENLABS_API_KEY to the local .env file and restart the server first.");
+    throw new Error("Add ELEVENLABS_API_KEY to .dev.vars (or Wrangler secrets) and restart the server first.");
   }
   const hasSectionLyrics = studioState.sections.some((section) => section.lyrics.trim());
   if (studio.vocalMode.value === "provided" && !studio.lyrics.value.trim() && !hasSectionLyrics) {
@@ -1419,9 +1767,11 @@ async function generateElevenTrack() {
   }
   const contentType = response.headers.get("content-type") || "";
   let audio;
+  let mediaId = null;
   if (contentType.includes("application/json")) {
     const payload = await response.json();
     audio = base64ToBlob(payload.audioBase64, payload.mimeType);
+    mediaId = payload.mediaId || null;
     if (payload.compositionPlan && !useDirectTimelinePlan) {
       importPlanToArrangement(payload.compositionPlan);
     }
@@ -1436,12 +1786,21 @@ async function generateElevenTrack() {
   const singerSummary = studio.vocalMode.value !== "instrumental" && studio.vocalistGender.value !== "any"
     ? ` · ${studio.vocalistGender.options[studio.vocalistGender.selectedIndex].text}`
     : "";
+  const summary = `${formatSongLength(totalArrangementSeconds() || Number(studio.duration.value))} · ${studioState.sections.length} sections · ${selectedInstruments().join(", ") || "folk ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`;
+  studioState.latestBlob = audio;
+  studioState.latestExtension = "mp3";
+  studioState.latestMediaId = mediaId;
+  studioState.latestProvider = "Eleven Music v2.5";
+  studioState.latestSummary = summary;
+  if (studioState.dbAvailable) {
+    await saveCurrentProject(true);
+  }
   publishGeneratedAudio(audio, {
     extension: "mp3",
-    provider: "Eleven Music v2.5",
-    summary: `${formatSongLength(totalArrangementSeconds() || Number(studio.duration.value))} · ${studioState.sections.length} sections · ${selectedInstruments().join(", ") || "folk ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`,
+    provider: studioState.latestProvider,
+    summary,
   });
-  setGenerationState("ready", "The Eleven Music track is ready to hear and download.");
+  setGenerationState("ready", "The Eleven Music track is ready and saved to your project.");
 }
 
 async function generateTrack(event) {
@@ -1467,8 +1826,10 @@ async function checkStudioApi() {
     const response = await fetch("/api/status");
     const status = await response.json();
     studioState.aiAvailable = Boolean(status.elevenlabs);
+    studioState.dbAvailable = Boolean(status.database);
   } catch {
     studioState.aiAvailable = false;
+    studioState.dbAvailable = false;
   }
 
   if (studioState.aiAvailable) {
@@ -1478,15 +1839,115 @@ async function checkStudioApi() {
     studio.aiStatus.textContent = "Local analysis only";
     studio.aiStatus.classList.remove("is-connected");
   }
+
+  if (studioState.dbAvailable) {
+    studio.dbStatus.textContent = "D1 connected";
+    studio.dbStatus.classList.add("is-connected");
+    await Promise.all([refreshSavedProjects(), refreshSavedLibrary()]);
+  } else {
+    studio.dbStatus.textContent = "D1 offline (run npm run dev)";
+    studio.dbStatus.classList.remove("is-connected");
+  }
   updateRendererInterface();
 }
 
-studio.librarySelect.addEventListener("change", () => loadLibraryTrack(studio.librarySelect.value));
-studio.upload.addEventListener("change", () => {
+studio.librarySelect.addEventListener("change", () => {
+  const value = studio.librarySelect.value;
+  if (!value) return;
+  if (value.startsWith("saved:")) {
+    const mediaId = value.slice("saved:".length);
+    const track = studioState.savedLibraryTracks.find((item) => item.mediaId === mediaId);
+    loadSavedMediaSource(mediaId, track?.filename || "saved-track");
+  } else {
+    studioState.sourceMediaId = null;
+    loadLibraryTrack(value);
+  }
+});
+studio.upload.addEventListener("change", async () => {
   const file = studio.upload.files?.[0];
   if (!file) return;
   studio.librarySelect.value = "";
-  loadAudioBlob(file, file.name);
+  studioState.sourceMediaId = null;
+  await loadAudioBlob(file, file.name);
+  if (studioState.dbAvailable) {
+    try {
+      const saved = await addFileToSavedLibrary(file, "uploaded");
+      if (saved) {
+        studioState.sourceMediaId = saved.mediaId;
+        studio.librarySelect.value = `saved:${saved.mediaId}`;
+        studioToast(`Saved "${saved.title}" to your Cloudflare D1 library.`);
+      }
+    } catch (error) {
+      studioToast(`Loaded locally, but could not persist to D1: ${error.message}`);
+    }
+  }
+});
+
+studio.libraryUploadInput.addEventListener("change", async () => {
+  const file = studio.libraryUploadInput.files?.[0];
+  if (!file) return;
+  try {
+    const saved = await addFileToSavedLibrary(file, "uploaded");
+    if (saved) studioToast(`Added "${saved.title}" to your persistent library.`);
+  } catch (error) {
+    studioToast(`Could not add file to library: ${error.message}`);
+  } finally {
+    studio.libraryUploadInput.value = "";
+  }
+});
+
+studio.saveProjectButton.addEventListener("click", () => saveCurrentProject(false));
+studio.newProjectButton.addEventListener("click", resetNewProject);
+studio.savedProjectsSelect.addEventListener("change", () => {
+  if (studio.savedProjectsSelect.value) loadSavedProject(studio.savedProjectsSelect.value);
+});
+studio.deleteProjectButton.addEventListener("click", async () => {
+  if (!studioState.currentProjectId || !studioState.dbAvailable) return;
+  try {
+    const res = await fetch(`/api/projects/${encodeURIComponent(studioState.currentProjectId)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error("Delete failed");
+    resetNewProject();
+    await refreshSavedProjects();
+    studioToast("Deleted project from Cloudflare D1.");
+  } catch (error) {
+    studioToast(`Could not delete project: ${error.message}`);
+  }
+});
+studio.saveGeneratedToLibrary.addEventListener("click", async () => {
+  if (!studioState.dbAvailable) {
+    studioToast("Start with `npm run dev` (Cloudflare Wrangler) to save to the D1 library.");
+    return;
+  }
+  try {
+    let mediaId = studioState.latestMediaId;
+    const title = studio.projectTitleInput.value.trim() || studio.theme.value.trim().slice(0, 60) || "Generated composition";
+    if (!mediaId && studioState.latestBlob) {
+      const stored = await uploadMediaBlob(studioState.latestBlob, `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.${studioState.latestExtension}`);
+      mediaId = stored?.id || null;
+      studioState.latestMediaId = mediaId;
+    }
+    if (!mediaId) {
+      studioToast("Generate a track first before saving to the library.");
+      return;
+    }
+    const res = await fetch("/api/library", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mediaId,
+        title,
+        sourceKind: "generated",
+        durationSec: totalArrangementSeconds() || Number(studio.duration.value),
+        projectId: studioState.currentProjectId,
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.error || `Save returned ${res.status}`);
+    await refreshSavedLibrary();
+    studioToast(`Saved "${payload.title}" to your persistent library.`);
+  } catch (error) {
+    studioToast(`Could not save track to library: ${error.message}`);
+  }
 });
 
 document.querySelectorAll(".track-analyze").forEach((button) => {
