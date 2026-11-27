@@ -3,6 +3,16 @@
   "name": "rynellrecord",
   "main": "worker.js",
   "compatibility_date": "2026-11-27",
+  "routes": [
+    {
+      "pattern": "record.rynell.app",
+      "custom_domain": true
+    },
+    {
+      "pattern": "record.rynell.org",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"
