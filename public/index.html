@@ -9,9 +9,11 @@
       content="Capture a sound, study a fragment, and direct an original composition."
     />
     <title>Recorder — Keep the passing sound.</title>
-    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
-    <link rel="icon" href="/assets/favicon.ico" sizes="any" />
-    <link rel="apple-touch-icon" href="/assets/app-icon-180.png" />
+    <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
+    <link rel="icon" href="/assets/app-icon-32.png?v=2" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/assets/app-icon-16.png?v=2" type="image/png" sizes="16x16" />
+    <link rel="shortcut icon" href="/favicon.ico?v=2" />
+    <link rel="apple-touch-icon" href="/assets/app-icon-180.png?v=2" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
     <script src="app.js" defer></script>
@@ -21,11 +23,48 @@
   <body>
     <a class="skip-link" href="#mainWorkspace">Skip to workspace</a>
 
-    <aside class="sidebar" aria-label="Primary navigation">
-      <a class="brand" href="#capture" aria-label="Recorder home">
-        <img src="/assets/recorder-logo-dark.svg" alt="Recorder" width="172" height="36" />
-      </a>
+    <header class="picker-header" aria-label="Recorder header">
+      <div class="picker-header-brand">
+        <a class="brand-lockup" href="#capture" aria-label="Recorder home">
+          <img src="/assets/recorder-logo-light.svg" alt="Recorder" width="152" height="32" />
+        </a>
+        <div class="picker-tagline">
+          <strong>Capture. Study. Create.</strong>
+          <span>Keep the passing sound.</span>
+        </div>
+      </div>
 
+      <div class="picker-header-right">
+        <div class="picker-status" role="status" aria-live="polite">
+          <span class="picker-status-dot" aria-hidden="true"></span>
+          <span id="topbarStatus">Ready to capture.</span>
+        </div>
+
+        <div class="theme-switcher" id="themeSwitcher" role="group" aria-label="Color theme">
+          <button class="theme-pill" type="button" data-theme-choice="studio" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            Studio
+          </button>
+          <button class="theme-pill is-active" type="button" data-theme-choice="daylight" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            Daylight
+          </button>
+        </div>
+
+        <button class="picker-icon-button" id="headerSearchButton" type="button" aria-label="Search library" title="Search library">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.8-3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+
+        <button class="picker-count-button" id="headerBagButton" type="button" aria-label="Open merch store and bag" title="Recorder Merch & Bag">
+          <svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span id="headerBagCount">( 0 )</span>
+        </button>
+
+        <button class="picker-cta-button" id="headerPrimaryCta" type="button">Record tab</button>
+      </div>
+    </header>
+
+    <aside class="sidebar" aria-label="Primary navigation">
       <span class="eyebrow">Your sound workspace</span>
       <nav class="sidebar-nav" aria-label="Workspace destinations">
         <button
@@ -69,6 +108,16 @@
           <span>Compose</span>
           <small>04</small>
         </button>
+        <button
+          class="mode-button"
+          id="merchModeButton"
+          type="button"
+          data-mode="merch"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span>Merch</span>
+          <small>05</small>
+        </button>
       </nav>
 
       <div class="side-projects">
@@ -90,11 +139,6 @@
     </aside>
 
     <div class="app-shell">
-      <header class="topbar">
-        <span class="topbar-crumb">Workspace / <b id="crumbText">Capture</b></span>
-        <span class="topbar-meta" id="topbarStatus">Ready</span>
-      </header>
-
       <main class="workspace-main" id="mainWorkspace" tabindex="-1">
         <!-- 01 CAPTURE -->
         <section class="view-panel" id="captureView" aria-labelledby="page-title">
@@ -843,7 +887,44 @@
             </p>
           </div>
         </section>
+
+        <!-- 05 MERCH STORE -->
+        <section class="view-panel" id="merchView" aria-labelledby="merch-title" hidden>
+          <div class="page-head">
+            <div>
+              <span class="eyebrow">05 / Recorder Merch · Picker Family</span>
+              <h2 id="merch-title">Wear the <em>passing sound.</em></h2>
+              <p>Small-batch studio essentials crafted for long sessions, late-night listening, and field recording.</p>
+            </div>
+            <button class="btn btn-dark" id="openBagDrawerButton" type="button">
+              View bag <span id="merchBagButtonCount">(0)</span>
+            </button>
+          </div>
+
+          <div class="merch-grid" id="merchGrid"></div>
+        </section>
       </main>
+
+      <dialog class="merch-bag-dialog" id="merchBagDialog" aria-labelledby="merchBagTitle">
+        <div class="bag-head">
+          <div>
+            <span class="eyebrow">Recorder Merch</span>
+            <h2 id="merchBagTitle">Your studio bag</h2>
+          </div>
+          <button class="field-action-button" id="closeBagDialogButton" type="button">Close</button>
+        </div>
+        <div class="bag-items" id="merchBagItems"></div>
+        <div class="bag-footer">
+          <div class="bag-total">
+            <span>Estimated total</span>
+            <strong id="merchBagTotal">€0</strong>
+          </div>
+          <div class="bag-actions">
+            <button class="secondary-action" id="clearBagButton" type="button">Clear bag</button>
+            <button class="btn btn-primary" id="checkoutBagButton" type="button">Copy order summary</button>
+          </div>
+        </div>
+      </dialog>
 
       <footer class="app-footer">
         <span>Keep the passing sound.</span>

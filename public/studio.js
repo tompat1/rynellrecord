@@ -1775,6 +1775,7 @@ function renderSavedLibrary() {
     bindTrackRowPlayback(item);
     return item;
   }));
+  syncHeaderTrackCount();
 }
 
 async function loadSavedMediaSource(mediaId, name) {
@@ -2168,6 +2169,288 @@ const sidebarProjectTitle = document.querySelector("#sidebarProjectTitle");
 const useInCompositionButton = document.querySelector("#useInCompositionButton");
 const pickUpStudyButton = document.querySelector("#pickUpStudyButton");
 const librarySearchInput = document.querySelector("#librarySearchInput");
+const headerSearchButton = document.querySelector("#headerSearchButton");
+const headerBagButton = document.querySelector("#headerBagButton");
+const headerBagCount = document.querySelector("#headerBagCount");
+const headerPrimaryCta = document.querySelector("#headerPrimaryCta");
+const themePills = [...document.querySelectorAll("[data-theme-choice]")];
+const merchGrid = document.querySelector("#merchGrid");
+const merchBagDialog = document.querySelector("#merchBagDialog");
+const merchBagItems = document.querySelector("#merchBagItems");
+const merchBagTotal = document.querySelector("#merchBagTotal");
+const merchBagButtonCount = document.querySelector("#merchBagButtonCount");
+const openBagDrawerButton = document.querySelector("#openBagDrawerButton");
+const closeBagDialogButton = document.querySelector("#closeBagDialogButton");
+const clearBagButton = document.querySelector("#clearBagButton");
+const checkoutBagButton = document.querySelector("#checkoutBagButton");
+
+function syncHeaderTrackCount() {
+  // Bag count is handled by renderMerchBag().
+}
+
+// --- Picker-style Theme Switcher (Studio / Daylight) ---
+function applyTheme(choice) {
+  const theme = choice === "studio" ? "studio" : "daylight";
+  document.documentElement.dataset.theme = theme;
+  themePills.forEach((pill) => {
+    const active = pill.dataset.themeChoice === theme;
+    pill.classList.toggle("is-active", active);
+    pill.setAttribute("aria-pressed", String(active));
+  });
+  try {
+    window.localStorage.setItem("rynell.theme", theme);
+  } catch {
+    // Ignore storage restrictions.
+  }
+}
+
+themePills.forEach((pill) => {
+  pill.addEventListener("click", () => applyTheme(pill.dataset.themeChoice));
+});
+try {
+  applyTheme(window.localStorage.getItem("rynell.theme") || "daylight");
+} catch {
+  applyTheme("daylight");
+}
+
+// --- Recorder Merch Store & Persistent Bag ---
+const MERCH_CATALOG = [
+  {
+    id: "recorder-tee",
+    name: "Recorder Heavyweight Tee",
+    edition: "240 GSM · Espresso",
+    price: 38,
+    desc: "Organic heavyweight cotton tee in deep espresso with the orange R/play mark on chest and “Keep the passing sound.” back print.",
+    sizes: ["S", "M", "L", "XL"],
+    stageBg: "#281B16",
+    art: "/assets/recorder-mark-orange.svg",
+    lightStage: false,
+  },
+  {
+    id: "studio-hoodie",
+    name: "Late-Night Studio Hoodie",
+    edition: "420 GSM · Fleece",
+    price: 74,
+    desc: "Brushed cotton fleece pullover built for long mixing sessions, finished with the embroidered Recorder lockup.",
+    sizes: ["S", "M", "L", "XL"],
+    stageBg: "#1E1510",
+    art: "/assets/recorder-logo-light.svg",
+    lightStage: false,
+  },
+  {
+    id: "analog-tote",
+    name: "Analog Tape Canvas Tote",
+    edition: "Heavy Duck · Cream",
+    price: 24,
+    desc: "Reinforced natural cream tote sized for 12-inch records, field mics, and cables with dark espresso Recorder print.",
+    sizes: ["One Size"],
+    stageBg: "#EFE7DB",
+    art: "/assets/recorder-logo-dark.svg",
+    lightStage: true,
+  },
+  {
+    id: "field-cap",
+    name: "Field Recorder Cap",
+    edition: "Washed Twill",
+    price: 32,
+    desc: "Unstructured six-panel cap with tonal brass buckle and orange R/play embroidery on the front panel.",
+    sizes: ["Adjustable"],
+    stageBg: "#352720",
+    art: "/assets/recorder-mark-orange.svg",
+    lightStage: false,
+  },
+  {
+    id: "studio-mug",
+    name: "Enamel Studio Mug",
+    edition: "350 ml · Cream",
+    price: 22,
+    desc: "Speckled cream camp enamel mug with dark espresso rim and debossed R/play mark for cabin or desk sessions.",
+    sizes: ["350 ml"],
+    stageBg: "#F5F0E8",
+    art: "/assets/recorder-mark-espresso.svg",
+    lightStage: true,
+  },
+  {
+    id: "vinyl-slipmat",
+    name: "Felt Turntable Slipmat Pair",
+    edition: "12\" · Anti-Static",
+    price: 26,
+    desc: "Dense espresso wool-blend slipmats screen-printed in studio orange for smooth cueing and low noise.",
+    sizes: ["12\" Pair"],
+    stageBg: "#211611",
+    art: "/assets/recorder-mark-cream.svg",
+    lightStage: false,
+  },
+];
+
+let merchBag = [];
+try {
+  const savedBag = JSON.parse(window.localStorage.getItem("rynell.merchBag") || "[]");
+  if (Array.isArray(savedBag)) merchBag = savedBag;
+} catch {
+  merchBag = [];
+}
+
+function saveMerchBag() {
+  try {
+    window.localStorage.setItem("rynell.merchBag", JSON.stringify(merchBag));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function renderMerchBag() {
+  const totalItems = merchBag.reduce((sum, item) => sum + item.qty, 0);
+  const totalPrice = merchBag.reduce((sum, item) => sum + item.price * item.qty, 0);
+  if (headerBagCount) headerBagCount.textContent = `( ${totalItems} )`;
+  if (merchBagButtonCount) merchBagButtonCount.textContent = `(${totalItems})`;
+  if (merchBagTotal) merchBagTotal.textContent = `€${totalPrice}`;
+
+  if (!merchBagItems) return;
+  if (!merchBag.length) {
+    merchBagItems.innerHTML = '<p class="bag-empty">Your studio bag is empty. Add any item from the merch shelf.</p>';
+    return;
+  }
+
+  merchBagItems.replaceChildren(...merchBag.map((entry, index) => {
+    const row = document.createElement("div");
+    row.className = "bag-row";
+    const info = document.createElement("div");
+    info.innerHTML = `<strong>${entry.name}</strong><small>${entry.size} · €${entry.price} each</small>`;
+    const qtyWrap = document.createElement("div");
+    qtyWrap.className = "bag-qty";
+    const dec = document.createElement("button");
+    dec.type = "button";
+    dec.setAttribute("aria-label", `Decrease quantity of ${entry.name}`);
+    dec.textContent = "−";
+    dec.addEventListener("click", () => {
+      entry.qty -= 1;
+      if (entry.qty <= 0) merchBag.splice(index, 1);
+      saveMerchBag();
+      renderMerchBag();
+    });
+    const count = document.createElement("span");
+    count.textContent = String(entry.qty);
+    const inc = document.createElement("button");
+    inc.type = "button";
+    inc.setAttribute("aria-label", `Increase quantity of ${entry.name}`);
+    inc.textContent = "+";
+    inc.addEventListener("click", () => {
+      entry.qty += 1;
+      saveMerchBag();
+      renderMerchBag();
+    });
+    qtyWrap.append(dec, count, inc);
+
+    const subtotal = document.createElement("strong");
+    subtotal.textContent = `€${entry.price * entry.qty}`;
+    row.append(info, qtyWrap, subtotal);
+    return row;
+  }));
+}
+
+function renderMerchStore() {
+  if (!merchGrid) return;
+  merchGrid.replaceChildren(...MERCH_CATALOG.map((item) => {
+    let selectedSize = item.sizes[0];
+    const card = document.createElement("article");
+    card.className = "merch-card";
+
+    const stage = document.createElement("div");
+    stage.className = `merch-stage${item.lightStage ? " is-light" : ""}`;
+    stage.style.setProperty("--stage-bg", item.stageBg);
+    const badge = document.createElement("span");
+    badge.className = "merch-edition";
+    badge.textContent = item.edition;
+    const img = document.createElement("img");
+    img.src = item.art;
+    img.alt = item.name;
+    stage.append(badge, img);
+
+    const body = document.createElement("div");
+    body.className = "merch-body";
+    const titleRow = document.createElement("div");
+    titleRow.className = "merch-title-row";
+    titleRow.innerHTML = `<h3>${item.name}</h3><span class="merch-price">€${item.price}</span>`;
+    const desc = document.createElement("p");
+    desc.className = "merch-desc";
+    desc.textContent = item.desc;
+
+    const sizeGroup = document.createElement("div");
+    sizeGroup.className = "merch-sizes";
+    item.sizes.forEach((size, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `merch-size-chip${idx === 0 ? " is-active" : ""}`;
+      btn.textContent = size;
+      btn.addEventListener("click", () => {
+        selectedSize = size;
+        sizeGroup.querySelectorAll(".merch-size-chip").forEach((el) => el.classList.toggle("is-active", el === btn));
+      });
+      sizeGroup.append(btn);
+    });
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "btn btn-primary";
+    addBtn.textContent = "Add to bag";
+    addBtn.addEventListener("click", () => {
+      const existing = merchBag.find((entry) => entry.id === item.id && entry.size === selectedSize);
+      if (existing) existing.qty += 1;
+      else merchBag.push({ id: item.id, name: item.name, size: selectedSize, price: item.price, qty: 1 });
+      saveMerchBag();
+      renderMerchBag();
+      studioToast(`Added ${item.name} (${selectedSize}) to your bag.`);
+    });
+
+    body.append(titleRow, desc, sizeGroup, addBtn);
+    card.append(stage, body);
+    return card;
+  }));
+}
+
+headerSearchButton?.addEventListener("click", () => {
+  window.recorderSwitchMode?.("library");
+  window.requestAnimationFrame(() => librarySearchInput?.focus());
+});
+headerBagButton?.addEventListener("click", () => {
+  if (merchBag.length && merchBagDialog && !document.querySelector("#merchView")?.hidden) {
+    merchBagDialog.showModal();
+  } else {
+    window.recorderSwitchMode?.("merch");
+  }
+});
+openBagDrawerButton?.addEventListener("click", () => merchBagDialog?.showModal());
+closeBagDialogButton?.addEventListener("click", () => merchBagDialog?.close());
+clearBagButton?.addEventListener("click", () => {
+  merchBag = [];
+  saveMerchBag();
+  renderMerchBag();
+  studioToast("Cleared your studio bag.");
+});
+checkoutBagButton?.addEventListener("click", async () => {
+  if (!merchBag.length) {
+    studioToast("Your bag is empty.");
+    return;
+  }
+  const summary = [
+    "Recorder Merch Order Summary",
+    ...merchBag.map((entry) => `- ${entry.qty}x ${entry.name} (${entry.size}) — €${entry.price * entry.qty}`),
+    `Total: €${merchBag.reduce((sum, item) => sum + item.price * item.qty, 0)}`,
+  ].join("\n");
+  try {
+    await navigator.clipboard.writeText(summary);
+    studioToast("Order summary copied to clipboard.");
+  } catch {
+    studioToast("Could not copy order summary.");
+  }
+});
+headerPrimaryCta?.addEventListener("click", () => {
+  window.recorderSwitchMode?.("capture");
+  studio.startCaptureButton?.click();
+});
+renderMerchStore();
+renderMerchBag();
 
 function syncSidebarProjectTitle() {
   if (!sidebarProjectTitle) return;

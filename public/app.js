@@ -24,6 +24,7 @@ const elements = {
   musicStudio: document.querySelector("#musicStudio"),
   studySection: document.querySelector("#studySection"),
   composeSection: document.querySelector("#composeSection"),
+  merchView: document.querySelector("#merchView"),
   crumbText: document.querySelector("#crumbText"),
   instructions: document.querySelector("#recorderInstructions"),
   downloadAll: document.querySelector("#downloadAllButton"),
@@ -137,7 +138,7 @@ function configureSourceLibrary() {
 
 function switchMode(rawMode) {
   const aliases = { record: "capture", source: "library", create: "study" };
-  const mode = aliases[rawMode] || (["capture", "library", "study", "compose"].includes(rawMode) ? rawMode : "capture");
+  const mode = aliases[rawMode] || (["capture", "library", "study", "compose", "merch"].includes(rawMode) ? rawMode : "capture");
 
   if (mode !== "capture" && mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
     showToast("Stop the current recording before leaving Capture.");
@@ -148,15 +149,17 @@ function switchMode(rawMode) {
   const isLibrary = mode === "library";
   const isStudy = mode === "study";
   const isCompose = mode === "compose";
+  const isMerch = mode === "merch";
 
   if (elements.captureView) elements.captureView.hidden = !isCapture;
   elements.sourceLibrary.hidden = !isLibrary;
   elements.musicStudio.hidden = !(isStudy || isCompose);
   if (elements.studySection) elements.studySection.hidden = !isStudy;
   if (elements.composeSection) elements.composeSection.hidden = !isCompose;
+  if (elements.merchView) elements.merchView.hidden = !isMerch;
   elements.takePanel.hidden = !isCapture || !elements.preview.getAttribute("src");
 
-  const labels = { capture: "Capture", library: "Library", study: "Study", compose: "Compose" };
+  const labels = { capture: "Capture", library: "Library", study: "Study", compose: "Compose", merch: "Merch" };
   if (elements.crumbText) elements.crumbText.textContent = labels[mode];
 
   elements.modeButtons.forEach((button) => {
@@ -580,10 +583,10 @@ setState("idle");
 setStartLabel("showSaveFilePicker" in window ? "Choose output file" : "Start capture");
 configureSourceLibrary();
 const initialHash = window.location.hash.replace(/^#/, "");
-if (["capture", "library", "study", "compose"].includes(initialHash)) {
+if (["capture", "library", "study", "compose", "merch"].includes(initialHash)) {
   switchMode(initialHash);
 }
 window.addEventListener("hashchange", () => {
   const next = window.location.hash.replace(/^#/, "");
-  if (["capture", "library", "study", "compose"].includes(next)) switchMode(next);
+  if (["capture", "library", "study", "compose", "merch"].includes(next)) switchMode(next);
 });
