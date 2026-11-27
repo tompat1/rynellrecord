@@ -82,11 +82,14 @@ const studio = {
   savedLibraryEmpty: document.querySelector("#savedLibraryEmpty"),
   libraryUploadInput: document.querySelector("#libraryUploadInput"),
   libraryMasterPlayer: document.querySelector("#libraryMasterPlayer"),
+  libraryCrossfadePlayer: document.querySelector("#libraryCrossfadePlayer"),
   deckThumb: document.querySelector("#deckThumb"),
   deckCounter: document.querySelector("#deckCounter"),
   deckTitle: document.querySelector("#deckTitle"),
   deckPrevButton: document.querySelector("#deckPrevButton"),
   deckNextButton: document.querySelector("#deckNextButton"),
+  deckTransitionButton: document.querySelector("#deckTransitionButton"),
+  libraryTransitionButton: document.querySelector("#libraryTransitionButton"),
   deckLoopButton: document.querySelector("#deckLoopButton"),
   libraryLoopButton: document.querySelector("#libraryLoopButton"),
   libraryOutputButton: document.querySelector("#libraryOutputButton"),
@@ -150,6 +153,8 @@ const studioState = {
   selectedOutputSinkId: "",
   selectedOutputLabel: "",
   libraryLoop: false,
+  libraryTransition: "dissolve",
+  activeDeckSlot: "a",
   deckBaseVolume: 1,
   deckFadeFrame: null,
   deckDissolving: false,
@@ -1473,8 +1478,17 @@ function updateLibraryRowButton(row, isPlaying) {
   if (label) label.textContent = isPlaying ? "Pause" : "Play";
 }
 
+function getDeckPlayers() {
+  const deckA = studio.libraryMasterPlayer;
+  const deckB = studio.libraryCrossfadePlayer;
+  if (studioState.activeDeckSlot === "b" && deckB) {
+    return { active: deckB, standby: deckA };
+  }
+  return { active: deckA, standby: deckB };
+}
+
 function syncActiveLibraryVisuals() {
-  const player = studio.libraryMasterPlayer;
+  const { active: player } = getDeckPlayers();
   const isPlaying = Boolean(player && !player.paused && !player.ended && studioState.activeLibraryRow);
   const rows = libraryTrackRows();
   rows.forEach((row) => {
@@ -1515,8 +1529,8 @@ function cancelDeckFade() {
   }
 }
 
-function fadeDeckVolume(fromVol, toVol, durationMs) {
-  const player = studio.libraryMasterPlayer;
+function fadeDeckVolume(targetPlayer, fromVol, toVol, durationMs) {
+  const player = targetPlayer || getDeckPlayers().active;
   if (!player) return Promise.resolve();
   cancelDeckFade();
   const start = performance.now();
@@ -1526,6 +1540,30 @@ function fadeDeckVolume(fromVol, toVol, durationMs) {
       // Smooth sine ease-in-out dissolve curve
       const eased = 0.5 - 0.5 * Math.cos(progress * Math.PI);
       player.volume = Math.max(0, Math.min(1, fromVol + (toVol - fromVol) * eased));
+      if (progress < 1) {
+        studioState.deckFadeFrame = window.requestAnimationFrame(step);
+      } else {
+        studioState.deckFadeFrame = null;
+        resolve();
+      }
+    };
+    studioState.deckFadeFrame = window.requestAnimationFrame(step);
+  });
+}
+
+function crossfadeDeckVolumes(outPlayer, inPlayer, durationMs) {
+  if (!outPlayer || !inPlayer) return Promise.resolve();
+  cancelDeckFade();
+  const outStart = outPlayer.volume;
+  const targetVol = studioState.deckBaseVolume;
+  const start = performance.now();
+  return new Promise((resolve) => {
+    const step = (now) => {
+      const progress = Math.min(1, (now - start) / Math.max(1, durationMs));
+      // Equal-power sine/cosine crossfade keeps perceived loudness steady through the overlap
+      const angle = progress * (Math.PI / 2);
+      outPlayer.volume = Math.max(0, Math.min(1, outStart * Math.cos(angle)));
+      inPlayer.volume = Math.max(0, Math.min(1, targetVol * Math.sin(angle)));
       if (progress < 1) {
         studioState.deckFadeFrame = window.requestAnimationFrame(step);
       } else {
@@ -1550,61 +1588,105 @@ function nextLibraryRowAfter(currentRow, delta = 1) {
   return null;
 }
 
-async function playLibraryRow(row, { restart = false, dissolve = true } = {}) {
-  const player = studio.libraryMasterPlayer;
-  if (!player || !row?.dataset.src) return;
+async function playLibraryRow(row, { restart = false, auto = false } = {}) {
+  const { active: currentPlayer, standby: standbyPlayer } = getDeckPlayers();
+  if (!currentPlayer || !row?.dataset.src) return;
   const src = row.dataset.src;
   const sameRow = studioState.activeLibraryRow === row;
+  const mode = studioState.libraryTransition;
 
   if (sameRow && !restart) {
     cancelDeckFade();
     studioState.deckDissolving = false;
     if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
-    player.volume = studioState.deckBaseVolume;
-    if (player.paused) {
-      await player.play().catch(() => {});
+    if (standbyPlayer && !standbyPlayer.paused) standbyPlayer.pause();
+    currentPlayer.volume = studioState.deckBaseVolume;
+    if (currentPlayer.paused) {
+      await currentPlayer.play().catch(() => {});
     } else {
-      player.pause();
+      currentPlayer.pause();
     }
     syncActiveLibraryVisuals();
     return;
   }
 
   const transitionId = ++studioState.deckTransitionId;
-  const wasPlaying = !player.paused && !player.ended && Boolean(studioState.activeLibraryRow);
+  const wasPlaying = !currentPlayer.paused && !currentPlayer.ended && Boolean(studioState.activeLibraryRow);
   studioState.deckDissolving = true;
   if (studio.deckThumb) studio.deckThumb.classList.add("is-dissolving");
 
-  if (dissolve && wasPlaying && player.volume > 0.05) {
-    await fadeDeckVolume(player.volume, 0.02, 420);
+  // True overlapping equal-power crossfade using the dual-deck players
+  if (mode === "crossfade" && wasPlaying && standbyPlayer) {
+    const outgoing = currentPlayer;
+    const incoming = standbyPlayer;
+
+    if (!incoming.paused) incoming.pause();
+    if (incoming.getAttribute("src") !== src) {
+      incoming.src = src;
+    }
+    if (studioState.selectedOutputSinkId && typeof incoming.setSinkId === "function" && incoming.sinkId !== studioState.selectedOutputSinkId) {
+      await incoming.setSinkId(studioState.selectedOutputSinkId).catch(() => {});
+      if (transitionId !== studioState.deckTransitionId) return;
+    }
+    incoming.currentTime = 0;
+    incoming.volume = 0;
+
+    studioState.activeLibraryRow = row;
+    studioState.activeDeckSlot = incoming === studio.libraryCrossfadePlayer ? "b" : "a";
+    outgoing.hidden = true;
+    incoming.hidden = false;
+    row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+    await incoming.play().catch(() => {});
+    if (transitionId !== studioState.deckTransitionId) return;
+    syncActiveLibraryVisuals();
+    if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
+
+    const remainingMs = Number.isFinite(outgoing.duration) && outgoing.duration > 0
+      ? Math.max(600, (outgoing.duration - outgoing.currentTime) * 950)
+      : 2600;
+    const crossfadeMs = auto ? Math.min(2600, remainingMs) : 1200;
+    await crossfadeDeckVolumes(outgoing, incoming, crossfadeMs);
+    if (transitionId !== studioState.deckTransitionId) return;
+
+    outgoing.pause();
+    outgoing.currentTime = 0;
+    outgoing.volume = studioState.deckBaseVolume;
+    studioState.deckDissolving = false;
+    return;
+  }
+
+  // Single-deck Dissolve or Cut (preserves AirPlay / Cast / sinkId routing)
+  const useDissolve = mode === "dissolve";
+  if (standbyPlayer && !standbyPlayer.paused) {
+    standbyPlayer.pause();
+    standbyPlayer.currentTime = 0;
+  }
+  if (useDissolve && wasPlaying && currentPlayer.volume > 0.05) {
+    await fadeDeckVolume(currentPlayer, currentPlayer.volume, 0.02, 420);
     if (transitionId !== studioState.deckTransitionId) return;
   }
 
   studioState.activeLibraryRow = row;
-  // Reusing the single persistent <audio> element preserves AirPlay / Cast / sinkId speaker routing.
-  if (player.getAttribute("src") !== src) {
-    player.src = src;
+  if (currentPlayer.getAttribute("src") !== src) {
+    currentPlayer.src = src;
   }
-  if (studioState.selectedOutputSinkId && typeof player.setSinkId === "function" && player.sinkId !== studioState.selectedOutputSinkId) {
-    await player.setSinkId(studioState.selectedOutputSinkId).catch(() => {});
+  if (studioState.selectedOutputSinkId && typeof currentPlayer.setSinkId === "function" && currentPlayer.sinkId !== studioState.selectedOutputSinkId) {
+    await currentPlayer.setSinkId(studioState.selectedOutputSinkId).catch(() => {});
     if (transitionId !== studioState.deckTransitionId) return;
   }
-  player.currentTime = 0;
+  currentPlayer.currentTime = 0;
   row.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
-  if (dissolve) {
-    player.volume = 0.02;
-  } else {
-    player.volume = studioState.deckBaseVolume;
-  }
+  currentPlayer.volume = useDissolve ? 0.02 : studioState.deckBaseVolume;
 
-  await player.play().catch(() => {});
+  await currentPlayer.play().catch(() => {});
   if (transitionId !== studioState.deckTransitionId) return;
   syncActiveLibraryVisuals();
   if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
 
-  if (dissolve) {
-    await fadeDeckVolume(0.02, studioState.deckBaseVolume, wasPlaying ? 900 : 450);
+  if (useDissolve) {
+    await fadeDeckVolume(currentPlayer, 0.02, studioState.deckBaseVolume, wasPlaying ? 900 : 450);
     if (transitionId !== studioState.deckTransitionId) return;
   }
   studioState.deckDissolving = false;
@@ -1613,7 +1695,7 @@ async function playLibraryRow(row, { restart = false, dissolve = true } = {}) {
 function stepLibraryTrack(delta) {
   const nextRow = nextLibraryRowAfter(studioState.activeLibraryRow, delta);
   if (!nextRow) return;
-  playLibraryRow(nextRow, { restart: true, dissolve: true });
+  playLibraryRow(nextRow, { restart: true });
 }
 
 function loadLikedTracks() {
@@ -1718,69 +1800,139 @@ function bindTrackRowPlayback(row) {
   const progress = row.querySelector(".track-progress");
   if (progress) {
     progress.addEventListener("click", (event) => {
-      const player = studio.libraryMasterPlayer;
       const bounds = progress.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / Math.max(1, bounds.width)));
       if (studioState.activeLibraryRow !== row) {
         playLibraryRow(row, { restart: true }).then(() => {
-          if (Number.isFinite(player.duration) && player.duration > 0) {
+          const { active: player } = getDeckPlayers();
+          if (player && Number.isFinite(player.duration) && player.duration > 0) {
             player.currentTime = ratio * player.duration;
           }
         });
-      } else if (Number.isFinite(player.duration) && player.duration > 0) {
-        player.currentTime = ratio * player.duration;
+      } else {
+        const { active: player } = getDeckPlayers();
+        if (player && Number.isFinite(player.duration) && player.duration > 0) {
+          player.currentTime = ratio * player.duration;
+        }
       }
     });
   }
 }
 
 function initSharedLibraryDeck() {
-  const player = studio.libraryMasterPlayer;
-  if (!player) return;
+  const deckA = studio.libraryMasterPlayer;
+  const deckB = studio.libraryCrossfadePlayer;
+  if (!deckA) return;
+  const decks = [deckA, deckB].filter(Boolean);
 
-  player.addEventListener("volumechange", () => {
-    if (!studioState.deckDissolving && !studioState.deckFadeFrame && player.volume > 0.05) {
-      studioState.deckBaseVolume = player.volume;
-    }
-  });
-  player.addEventListener("play", syncActiveLibraryVisuals);
-  player.addEventListener("pause", syncActiveLibraryVisuals);
-  player.addEventListener("timeupdate", () => {
-    const row = studioState.activeLibraryRow;
-    if (!row || !Number.isFinite(player.duration) || player.duration <= 0) return;
-    const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
-    const fill = row.querySelector(".track-progress-fill");
-    const bar = row.querySelector(".track-progress");
-    if (fill) fill.style.width = `${pct.toFixed(1)}%`;
-    if (bar) bar.setAttribute("aria-valuenow", String(Math.round(pct)));
-
-    // Smoothly dissolve into the next track during the final 1.6 seconds
-    const remaining = player.duration - player.currentTime;
-    if (!studioState.deckDissolving && !player.paused && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
-      const upcoming = nextLibraryRowAfter(row, 1);
-      if (upcoming) {
-        studioState.deckDissolving = true;
-        fadeDeckVolume(player.volume, 0.02, Math.max(300, remaining * 900)).then(() => {
-          if (studioState.activeLibraryRow === row && !player.paused) {
-            playLibraryRow(upcoming, { restart: true, dissolve: true });
-          } else {
-            studioState.deckDissolving = false;
-            player.volume = studioState.deckBaseVolume;
-          }
-        });
+  for (const player of decks) {
+    player.addEventListener("volumechange", () => {
+      if (player !== getDeckPlayers().active) return;
+      if (!studioState.deckDissolving && !studioState.deckFadeFrame && player.volume > 0.05) {
+        studioState.deckBaseVolume = player.volume;
       }
+    });
+    player.addEventListener("play", () => {
+      if (player === getDeckPlayers().active) syncActiveLibraryVisuals();
+    });
+    player.addEventListener("pause", () => {
+      if (player === getDeckPlayers().active) syncActiveLibraryVisuals();
+    });
+    player.addEventListener("timeupdate", () => {
+      if (player !== getDeckPlayers().active) return;
+      const row = studioState.activeLibraryRow;
+      if (!row || !Number.isFinite(player.duration) || player.duration <= 0) return;
+      const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
+      const fill = row.querySelector(".track-progress-fill");
+      const bar = row.querySelector(".track-progress");
+      if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+      if (bar) bar.setAttribute("aria-valuenow", String(Math.round(pct)));
+
+      const remaining = player.duration - player.currentTime;
+      const mode = studioState.libraryTransition;
+      if (studioState.deckDissolving || player.paused) return;
+
+      if (mode === "crossfade" && player.duration > 8 && remaining > 0.2 && remaining <= 2.8) {
+        const upcoming = nextLibraryRowAfter(row, 1);
+        if (upcoming) {
+          playLibraryRow(upcoming, { restart: true, auto: true });
+        }
+      } else if (mode === "dissolve" && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
+        const upcoming = nextLibraryRowAfter(row, 1);
+        if (upcoming) {
+          studioState.deckDissolving = true;
+          fadeDeckVolume(player, player.volume, 0.02, Math.max(300, remaining * 900)).then(() => {
+            if (studioState.activeLibraryRow === row && player === getDeckPlayers().active && !player.paused) {
+              playLibraryRow(upcoming, { restart: true, auto: true });
+            } else {
+              studioState.deckDissolving = false;
+              player.volume = studioState.deckBaseVolume;
+            }
+          });
+        }
+      }
+    });
+    player.addEventListener("ended", () => {
+      if (player !== getDeckPlayers().active || studioState.deckDissolving) return;
+      const nextRow = nextLibraryRowAfter(studioState.activeLibraryRow, 1);
+      if (nextRow) {
+        playLibraryRow(nextRow, { restart: true, auto: true });
+      } else {
+        player.volume = studioState.deckBaseVolume;
+        syncActiveLibraryVisuals();
+      }
+    });
+  }
+
+  // Transition mode selector: Dissolve (fade out -> fade in), Crossfade (overlapping equal-power blend), Cut (off)
+  const transitionMeta = {
+    dissolve: {
+      label: "Dissolve",
+      title: "Track transition: Dissolve (fade out, then fade in — AirPlay safe)",
+      toast: "Transition set to Dissolve — smooth fade between tracks.",
+    },
+    crossfade: {
+      label: "Crossfade",
+      title: "Track transition: Crossfade (overlapping equal-power blend)",
+      toast: "Transition set to Crossfade — overlapping blend between tracks.",
+    },
+    off: {
+      label: "Cut",
+      title: "Track transition: Cut (instant switch, no fade)",
+      toast: "Track transitions turned off (instant cut).",
+    },
+  };
+  const transitionOrder = ["dissolve", "crossfade", "off"];
+  const applyTransitionState = (mode) => {
+    const valid = transitionOrder.includes(mode) ? mode : "dissolve";
+    studioState.libraryTransition = valid;
+    const meta = transitionMeta[valid];
+    for (const button of [studio.deckTransitionButton, studio.libraryTransitionButton]) {
+      if (!button) continue;
+      button.dataset.transition = valid;
+      button.title = meta.title;
+      button.setAttribute("aria-label", `Track transition: ${meta.label}`);
+      const labelEl = button.querySelector("[data-transition-label]");
+      if (labelEl) labelEl.textContent = meta.label;
     }
-  });
-  player.addEventListener("ended", () => {
-    if (studioState.deckDissolving) return;
-    const nextRow = nextLibraryRowAfter(studioState.activeLibraryRow, 1);
-    if (nextRow) {
-      playLibraryRow(nextRow, { restart: true, dissolve: true });
-    } else {
-      player.volume = studioState.deckBaseVolume;
-      syncActiveLibraryVisuals();
+    try {
+      window.localStorage.setItem("rynell.libraryTransition", valid);
+    } catch {
+      // Ignore storage restrictions.
     }
-  });
+  };
+  try {
+    applyTransitionState(window.localStorage.getItem("rynell.libraryTransition") || "dissolve");
+  } catch {
+    applyTransitionState("dissolve");
+  }
+  const cycleTransition = () => {
+    const nextMode = transitionOrder[(transitionOrder.indexOf(studioState.libraryTransition) + 1) % transitionOrder.length];
+    applyTransitionState(nextMode);
+    studioToast(transitionMeta[nextMode].toast);
+  };
+  studio.deckTransitionButton?.addEventListener("click", cycleTransition);
+  studio.libraryTransitionButton?.addEventListener("click", cycleTransition);
 
   // Forever loop toggle (synced across gallery toolbar & sticky deck, persisted in localStorage)
   const applyLoopState = (enabled) => {
@@ -1816,13 +1968,17 @@ function initSharedLibraryDeck() {
   const bindSecondaryAudio = (audioEl, getLabel, getTitle) => {
     if (!audioEl) return;
     audioEl.addEventListener("play", () => {
-      if (!player.paused) player.pause();
+      cancelDeckFade();
+      studioState.deckDissolving = false;
+      for (const d of decks) {
+        if (!d.paused) d.pause();
+      }
       studio.deckCounter.textContent = `Playing · ${getLabel()}`;
       studio.deckTitle.textContent = getTitle();
       if (studio.deckThumb) studio.deckThumb.src = "/assets/recorder-mark-orange.svg";
     });
     audioEl.addEventListener("pause", () => {
-      if (player.paused) studio.deckCounter.textContent = `Paused · ${getLabel()}`;
+      if (decks.every((d) => d.paused)) studio.deckCounter.textContent = `Paused · ${getLabel()}`;
     });
   };
   bindSecondaryAudio(
@@ -1837,20 +1993,21 @@ function initSharedLibraryDeck() {
   );
 
   // Expose native AirPlay (Safari) or selectAudioOutput/setSinkId (Chrome/Edge) picker on the shared player.
-  const supportsAirPlay = typeof player.webkitShowPlaybackTargetPicker === "function";
-  const supportsSelectOutput = Boolean(navigator.mediaDevices?.selectAudioOutput && typeof player.setSinkId === "function");
+  const supportsAirPlay = typeof deckA.webkitShowPlaybackTargetPicker === "function";
+  const supportsSelectOutput = Boolean(navigator.mediaDevices?.selectAudioOutput && typeof deckA.setSinkId === "function");
   if (studio.libraryOutputButton && (supportsAirPlay || supportsSelectOutput)) {
     studio.libraryOutputButton.hidden = false;
     studio.libraryOutputButton.textContent = supportsAirPlay ? "AirPlay / Speakers" : "Speakers";
     studio.libraryOutputButton.addEventListener("click", async () => {
+      const { active } = getDeckPlayers();
       if (supportsAirPlay) {
-        player.webkitShowPlaybackTargetPicker();
+        (active || deckA).webkitShowPlaybackTargetPicker();
         return;
       }
       try {
         const device = await navigator.mediaDevices.selectAudioOutput();
         if (device?.deviceId) {
-          await player.setSinkId(device.deviceId);
+          await Promise.all(decks.map((d) => (typeof d.setSinkId === "function" ? d.setSinkId(device.deviceId).catch(() => {}) : null)));
           studioState.selectedOutputSinkId = device.deviceId;
           studioState.selectedOutputLabel = device.label || "External speakers";
           syncActiveLibraryVisuals();
@@ -1868,8 +2025,10 @@ function initSharedLibraryDeck() {
     try {
       navigator.mediaSession.setActionHandler("previoustrack", () => stepLibraryTrack(-1));
       navigator.mediaSession.setActionHandler("nexttrack", () => stepLibraryTrack(1));
-      navigator.mediaSession.setActionHandler("play", () => player.play().catch(() => {}));
-      navigator.mediaSession.setActionHandler("pause", () => player.pause());
+      navigator.mediaSession.setActionHandler("play", () => getDeckPlayers().active?.play().catch(() => {}));
+      navigator.mediaSession.setActionHandler("pause", () => {
+        for (const d of decks) d.pause();
+      });
     } catch {
       // Ignore unsupported mediaSession actions.
     }

@@ -328,6 +328,10 @@
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span>Loop</span>
             </button>
+            <button class="field-action-button library-transition-button" id="libraryTransitionButton" type="button" data-transition="dissolve" title="Track transition: Dissolve (click to switch to Crossfade or Cut)">
+              <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span data-transition-label>Dissolve</span>
+            </button>
             <span class="library-toolbar-meta" id="sourceLibraryStats"><strong>6 tracks</strong> · Landsväg preset</span>
             <div class="library-toolbar-actions">
               <a class="download-all-button" id="downloadAllButton" href="/download/all" download="landsvag-original-soundtrack.zip">
@@ -1024,7 +1028,12 @@
         <div class="deck-controls">
           <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">Prev</button>
           <audio id="libraryMasterPlayer" controls preload="metadata" x-webkit-airplay="allow"></audio>
+          <audio id="libraryCrossfadePlayer" controls preload="metadata" x-webkit-airplay="allow" hidden></audio>
           <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">Next</button>
+          <button class="deck-transition-button" id="deckTransitionButton" type="button" data-transition="dissolve" aria-label="Track transition: Dissolve" title="Track transition: Dissolve (click to switch to Crossfade or Cut)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span data-transition-label>Dissolve</span>
+          </button>
           <button class="deck-loop-button" id="deckLoopButton" type="button" aria-pressed="false" aria-label="Loop library continuously" title="Loop library continuously">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 11V9a4 4 0 0 1 4-4h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7 22l-4-4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 13v2a4 4 0 0 1-4 4H3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           </button>
