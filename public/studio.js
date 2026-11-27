@@ -149,6 +149,7 @@ const studioState = {
   selectedOutputLabel: "",
   discoveredSource: null,
   defaultTrackListHtml: "",
+  timelinePxPerSec: 5.5,
 };
 
 const PX_PER_SECOND = 5.5;
@@ -1008,11 +1009,17 @@ function syncLyricsBoxFromArrangement() {
 
 function syncDurationFromArrangement() {
   const total = Math.max(15, Math.min(MAX_SONG_SECONDS, totalArrangementSeconds()));
+  const formatted = formatSongLength(total);
+  const countText = `${studioState.sections.length} section${studioState.sections.length === 1 ? "" : "s"}`;
   studio.duration.value = String(total);
-  studio.durationOutput.textContent = formatSongLength(total);
+  studio.durationOutput.textContent = formatted;
   syncDurationPresets(total);
-  studio.arrangementTotalTime.textContent = formatSongLength(total);
-  studio.arrangementCount.textContent = `${studioState.sections.length} section${studioState.sections.length === 1 ? "" : "s"} · max 10:00`;
+  studio.arrangementTotalTime.textContent = formatted;
+  studio.arrangementCount.textContent = `${countText} · max 10:00`;
+  const timelineTotal = document.querySelector("#timelineTotalLength");
+  if (timelineTotal) timelineTotal.textContent = formatted;
+  const renderBadge = document.querySelector("#renderLengthBadge");
+  if (renderBadge) renderBadge.textContent = `${formatted} · ${countText}`;
 }
 
 function getSelectedSection() {
@@ -1107,11 +1114,12 @@ function startBlockResize(event, section, blockElement) {
   blockElement.classList.add("is-resizing");
 
   const onMove = (moveEvent) => {
-    const deltaSeconds = Math.round((moveEvent.clientX - startX) / PX_PER_SECOND);
+    const pxPerSec = studioState.timelinePxPerSec || PX_PER_SECOND;
+    const deltaSeconds = Math.round((moveEvent.clientX - startX) / pxPerSec);
     const nextDuration = Math.max(3, Math.min(maxAllowed, startDuration + deltaSeconds));
     if (nextDuration === section.duration) return;
     section.duration = nextDuration;
-    blockElement.style.width = `${Math.max(120, Math.round(section.duration * PX_PER_SECOND))}px`;
+    blockElement.style.width = `${Math.max(74, Math.round(section.duration * pxPerSec))}px`;
     const durationBadge = blockElement.querySelector(".block-duration");
     if (durationBadge) durationBadge.textContent = formatSongLength(section.duration);
     syncDurationFromArrangement();
@@ -1182,11 +1190,12 @@ function renderArrangementSuite() {
   const rulerNodes = [];
   const blockNodes = [];
 
+  const pxPerSec = studioState.timelinePxPerSec || PX_PER_SECOND;
   studioState.sections.forEach((section) => {
-    const widthPx = Math.max(120, Math.round(section.duration * PX_PER_SECOND));
+    const widthPx = Math.max(74, Math.round(section.duration * pxPerSec));
     const tick = document.createElement("span");
     tick.className = "ruler-tick";
-    tick.style.width = `${widthPx + 7}px`;
+    tick.style.width = `${widthPx + 8}px`;
     tick.textContent = formatSongLength(cursor);
     rulerNodes.push(tick);
     cursor += section.duration;
@@ -2704,6 +2713,30 @@ buildDefaultArrangement(Number(studio.duration.value) || 60);
 studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);
 studio.addBlockButtons.forEach((button) => {
   button.addEventListener("click", () => appendSectionBlock(button.dataset.addRole));
+});
+
+const timelineZoomSlider = document.querySelector("#timelineZoomSlider");
+const timelineZoomOutput = document.querySelector("#timelineZoomOutput");
+const timelineZoomIn = document.querySelector("#timelineZoomIn");
+const timelineZoomOut = document.querySelector("#timelineZoomOut");
+const timelineZoomFit = document.querySelector("#timelineZoomFit");
+const timelineViewport = document.querySelector(".timeline-viewport");
+
+function setTimelineZoom(pxPerSec) {
+  const clamped = Math.max(1.5, Math.min(14, Math.round(pxPerSec * 2) / 2));
+  studioState.timelinePxPerSec = clamped;
+  if (timelineZoomSlider) timelineZoomSlider.value = String(clamped);
+  if (timelineZoomOutput) timelineZoomOutput.textContent = `${Math.round((clamped / PX_PER_SECOND) * 100)}%`;
+  renderArrangementSuite();
+}
+
+timelineZoomSlider?.addEventListener("input", () => setTimelineZoom(Number(timelineZoomSlider.value)));
+timelineZoomOut?.addEventListener("click", () => setTimelineZoom(studioState.timelinePxPerSec - 1));
+timelineZoomIn?.addEventListener("click", () => setTimelineZoom(studioState.timelinePxPerSec + 1));
+timelineZoomFit?.addEventListener("click", () => {
+  const totalSec = Math.max(15, totalArrangementSeconds());
+  const availableWidth = Math.max(320, (timelineViewport?.clientWidth || 900) - 120 - studioState.sections.length * 10);
+  setTimelineZoom(availableWidth / totalSec);
 });
 studio.moveSectionLeft.addEventListener("click", () => moveSectionBy(studioState.selectedSectionId, -1));
 studio.moveSectionRight.addEventListener("click", () => moveSectionBy(studioState.selectedSectionId, 1));

@@ -731,16 +731,25 @@
                     </div>
                   </header>
 
-                  <div class="arrangement-add-bar" role="group" aria-label="Add section block">
-                    <span class="micro-label">Add block</span>
-                    <button class="add-block-chip" type="button" data-add-role="intro">+ Intro</button>
-                    <button class="add-block-chip" type="button" data-add-role="verse">+ Verse</button>
-                    <button class="add-block-chip" type="button" data-add-role="chorus">+ Chorus</button>
-                    <button class="add-block-chip" type="button" data-add-role="buildup">+ Build-up</button>
-                    <button class="add-block-chip" type="button" data-add-role="solo">+ Solo</button>
-                    <button class="add-block-chip" type="button" data-add-role="slower">+ Slower</button>
-                    <button class="add-block-chip" type="button" data-add-role="breakdown">+ Breakdown</button>
-                    <button class="add-block-chip" type="button" data-add-role="outro">+ Outro</button>
+                  <div class="arrangement-add-bar" role="group" aria-label="Add section block and zoom timeline">
+                    <div class="add-block-group">
+                      <span class="micro-label">Add block</span>
+                      <button class="add-block-chip" type="button" data-add-role="intro">+ Intro</button>
+                      <button class="add-block-chip" type="button" data-add-role="verse">+ Verse</button>
+                      <button class="add-block-chip" type="button" data-add-role="chorus">+ Chorus</button>
+                      <button class="add-block-chip" type="button" data-add-role="buildup">+ Build-up</button>
+                      <button class="add-block-chip" type="button" data-add-role="solo">+ Solo</button>
+                      <button class="add-block-chip" type="button" data-add-role="slower">+ Slower</button>
+                      <button class="add-block-chip" type="button" data-add-role="breakdown">+ Breakdown</button>
+                      <button class="add-block-chip" type="button" data-add-role="outro">+ Outro</button>
+                    </div>
+                    <div class="timeline-zoom-control" aria-label="Timeline zoom">
+                      <button class="zoom-button" id="timelineZoomFit" type="button" title="Fit entire song in view">Fit</button>
+                      <button class="zoom-button" id="timelineZoomOut" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+                      <input id="timelineZoomSlider" type="range" min="1.5" max="14" value="5.5" step="0.5" aria-label="Timeline zoom level" />
+                      <button class="zoom-button" id="timelineZoomIn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+                      <output id="timelineZoomOutput">100%</output>
+                    </div>
                   </div>
 
                   <div class="timeline-viewport">
@@ -749,9 +758,15 @@
                       <div class="timeline-track" id="timelineTrack" role="list" aria-label="Song section blocks"></div>
                     </div>
                   </div>
-                  <p class="timeline-hint">
-                    Drag blocks to reorder, or use Earlier / Later below. Drag a block’s right edge to lengthen or shorten it (3s–2:00 per block).
-                  </p>
+                  <div class="timeline-footer">
+                    <p class="timeline-hint">
+                      Drag blocks to reorder, or use Earlier / Later below. Drag a block’s right edge to lengthen or shorten it (3s–2:00 per block).
+                    </p>
+                    <div class="timeline-total-pill" aria-live="polite">
+                      <span>New track length</span>
+                      <strong id="timelineTotalLength">1:00</strong>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="section-inspector" id="sectionInspector" aria-labelledby="inspectorTitle">
@@ -854,9 +869,12 @@
                     <span class="generation-light" id="generationLight" aria-hidden="true"></span>
                     <p id="generationStatus">Rynell Local renders privately in this browser with no credits.</p>
                   </div>
-                  <button class="generate-button" id="generateTrackButton" type="submit">
-                    Render local WAV →
-                  </button>
+                  <div class="generation-cta-group">
+                    <span class="render-length-badge" id="renderLengthBadge">1:00 · 5 sections</span>
+                    <button class="generate-button" id="generateTrackButton" type="submit">
+                      Render local WAV →
+                    </button>
+                  </div>
                 </div>
               </div>
 
