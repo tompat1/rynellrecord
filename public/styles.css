@@ -403,14 +403,47 @@ a { color: inherit; }
   border-bottom: 1px solid var(--ink);
 }
 
-.track-thumb {
+.track-thumb-wrap {
+  position: relative;
   width: 4rem;
   height: 4rem;
+}
+.track-thumb {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
   display: block;
   border: 1px solid var(--ink);
   background: var(--paper-dark);
 }
+.thumb-refresh {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 1.45rem;
+  height: 1.45rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--paper-bright);
+  background: rgba(23, 23, 19, 0.86);
+  border: 1px solid var(--paper);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1;
+  opacity: 0.9;
+  transition: opacity 140ms var(--ease), background 140ms var(--ease), color 140ms var(--ease);
+}
+@media (hover: hover) {
+  .thumb-refresh { opacity: 0; }
+  .track-thumb-wrap:hover .thumb-refresh,
+  .track-thumb-wrap:focus-within .thumb-refresh,
+  .thumb-refresh.is-busy { opacity: 1; }
+}
+.thumb-refresh:hover:not(:disabled) { color: var(--ink); background: var(--acid); border-color: var(--ink); }
+.thumb-refresh.is-busy { cursor: wait; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .track-thumb-button {
   width: 4rem;
   height: 4rem;
@@ -1377,7 +1410,7 @@ footer span:last-child { text-align: right; }
   .library-actions > span { text-align: left; }
   .track-row, .track-row.is-saved { grid-template-columns: 2rem 3.5rem 1fr 5.5rem 5.5rem auto auto; }
   .track-row audio { grid-column: 2 / -1; grid-row: 2; }
-  .track-thumb, .track-thumb-button { width: 3.5rem; height: 3.5rem; }
+  .track-thumb-wrap, .track-thumb-button { width: 3.5rem; height: 3.5rem; }
   .studio-header { grid-template-columns: 1fr; gap: 2rem; }
   .studio-grid { grid-template-columns: 1fr; }
   .source-desk { border-right: 0; border-bottom: 1px solid var(--ink); }

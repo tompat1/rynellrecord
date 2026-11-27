@@ -1426,13 +1426,38 @@ function renderSavedLibrary() {
 
     let thumbNode;
     if (track.thumbUrl) {
-      thumbNode = document.createElement("img");
-      thumbNode.className = "track-thumb";
-      thumbNode.src = track.thumbUrl;
-      thumbNode.alt = `Cover art for ${track.title}`;
-      thumbNode.width = 64;
-      thumbNode.height = 64;
-      thumbNode.loading = "lazy";
+      const wrap = document.createElement("div");
+      wrap.className = "track-thumb-wrap";
+      const img = document.createElement("img");
+      img.className = "track-thumb";
+      img.src = track.thumbUrl;
+      img.alt = `Cover art for ${track.title}`;
+      img.width = 64;
+      img.height = 64;
+      img.loading = "lazy";
+      const refreshBtn = document.createElement("button");
+      refreshBtn.type = "button";
+      refreshBtn.className = "thumb-refresh";
+      refreshBtn.title = `Regenerate cover art for "${track.title}"`;
+      refreshBtn.setAttribute("aria-label", `Regenerate cover art for ${track.title}`);
+      refreshBtn.textContent = "↻";
+      refreshBtn.addEventListener("click", async () => {
+        refreshBtn.disabled = true;
+        refreshBtn.classList.add("is-busy");
+        try {
+          const res = await fetch(`/api/library/${encodeURIComponent(track.id)}/thumb`, { method: "POST" });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(payload.error || `Thumb returned ${res.status}`);
+          await refreshSavedLibrary();
+          studioToast(`Refreshed cover art for "${track.title}".`);
+        } catch (error) {
+          refreshBtn.disabled = false;
+          refreshBtn.classList.remove("is-busy");
+          studioToast(`Could not refresh cover art: ${error.message}`);
+        }
+      });
+      wrap.append(img, refreshBtn);
+      thumbNode = wrap;
     } else {
       thumbNode = document.createElement("button");
       thumbNode.type = "button";
@@ -1853,6 +1878,22 @@ async function generateTrack(event) {
   }
 }
 
+async function refreshOriginalThumbs() {
+  if (!studioState.dbAvailable) return;
+  try {
+    const response = await fetch("/api/thumbs/originals");
+    if (!response.ok) return;
+    const { thumbs } = await response.json();
+    if (!thumbs || typeof thumbs !== "object") return;
+    Object.entries(thumbs).forEach(([file, url]) => {
+      const img = document.querySelector(`.track-row[data-file="${file}"] .track-thumb`);
+      if (img && url) img.src = url;
+    });
+  } catch {
+    // Keep default static covers if offline.
+  }
+}
+
 async function checkStudioApi() {
   try {
     const response = await fetch("/api/status");
@@ -1875,13 +1916,44 @@ async function checkStudioApi() {
   if (studioState.dbAvailable) {
     studio.dbStatus.textContent = "D1 connected";
     studio.dbStatus.classList.add("is-connected");
-    await Promise.all([refreshSavedProjects(), refreshSavedLibrary()]);
+    await Promise.all([refreshSavedProjects(), refreshSavedLibrary(), refreshOriginalThumbs()]);
   } else {
     studio.dbStatus.textContent = "D1 offline (run npm run dev)";
     studio.dbStatus.classList.remove("is-connected");
   }
   updateRendererInterface();
 }
+
+document.querySelectorAll("[data-refresh-original]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const file = button.dataset.refreshOriginal;
+    const row = button.closest(".track-row");
+    const title = row?.querySelector(".track-title strong")?.textContent || file;
+    const img = row?.querySelector(".track-thumb");
+    if (!studioState.dbAvailable) {
+      studioToast("Run with Cloudflare Wrangler (`npm run dev` or deployed site) to regenerate covers with Workers AI.");
+      return;
+    }
+    button.disabled = true;
+    button.classList.add("is-busy");
+    try {
+      const res = await fetch("/api/thumbs/original", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file, title }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Thumb returned ${res.status}`);
+      if (img && payload.thumbUrl) img.src = payload.thumbUrl;
+      studioToast(`Refreshed cover art for "${title}" with Cloudflare Workers AI.`);
+    } catch (error) {
+      studioToast(`Could not refresh cover art: ${error.message}`);
+    } finally {
+      button.disabled = false;
+      button.classList.remove("is-busy");
+    }
+  });
+});
 
 studio.librarySelect.addEventListener("change", () => {
   const value = studio.librarySelect.value;

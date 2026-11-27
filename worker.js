@@ -126,15 +126,28 @@ function base64ToBytes(base64) {
   return bytes;
 }
 
-async function generateTrackThumbnail(env, filenameOrTitle) {
+const THUMB_VARIATIONS = [
+  "soft twilight mist and warm amber highlights",
+  "crisp dawn light and high-contrast analog film grain",
+  "intimate close-up framing with deep charcoal shadows",
+  "wide atmospheric horizon with subtle vermilion accent",
+  "moody Scandinavian woodcut editorial texture",
+  "moonlit nocturnal stillness with silver highlights",
+];
+
+async function generateTrackThumbnail(env, filenameOrTitle, customFilename = null, vary = false) {
   if (!env.AI || !env.DB) return null;
   const cleanName = String(filenameOrTitle || "Nordic folk song")
     .replace(/\.[^.]+$/, "")
     .replace(/[-_]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const prompt = `Square album cover artwork inspired by "${cleanName}". Atmospheric editorial film photography, tactile analog grain, rich shadows with subtle warm amber and vermilion highlights, square composition, no text, no letters, no watermark.`;
+  const mood = vary
+    ? THUMB_VARIATIONS[crypto.getRandomValues(new Uint32Array(1))[0] % THUMB_VARIATIONS.length]
+    : "atmospheric editorial film photography, tactile analog grain, rich shadows with subtle warm amber and vermilion highlights";
+  const prompt = `Square album cover artwork inspired by "${cleanName}". ${mood}, square composition, no text, no letters, no watermark.`;
   try {
+    // Public Cloudflare Workers AI model included in the 10,000 daily free Neurons tier.
     const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
     let bytes = null;
     if (result && typeof result.image === "string") {
@@ -148,7 +161,7 @@ async function generateTrackThumbnail(env, filenameOrTitle) {
     }
     if (!bytes || !bytes.byteLength) return null;
     const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60) || "track";
-    const stored = await storeMediaBytes(env.DB, bytes, `${slug}-thumb.jpg`, "image/jpeg");
+    const stored = await storeMediaBytes(env.DB, bytes, customFilename || `${slug}-thumb.jpg`, "image/jpeg");
     return stored.id;
   } catch {
     return null;
@@ -494,15 +507,45 @@ export default {
       }
     }
 
+    if (pathname === "/api/thumbs/originals" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ thumbs: {} });
+      const { results } = await env.DB.prepare(
+        "SELECT id, filename, created_at FROM media_files WHERE filename LIKE 'orig-thumb_%' ORDER BY created_at ASC"
+      ).all();
+      const thumbs = {};
+      for (const row of results || []) {
+        const key = row.filename.slice("orig-thumb_".length);
+        thumbs[key] = `/api/media/${row.id}`;
+      }
+      return jsonResponse({ thumbs });
+    }
+
+    if (pathname === "/api/thumbs/original" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
+      const input = await request.json().catch(() => ({}));
+      const file = String(input.file || "");
+      if (!LANDSVAG_TRACKS.includes(file)) return jsonResponse({ error: "Unknown original track." }, 404);
+      const thumbMediaId = await generateTrackThumbnail(env, input.title || file, `orig-thumb_${file}`, true);
+      if (!thumbMediaId) return jsonResponse({ error: "Could not generate AI thumbnail." }, 502);
+      return jsonResponse({ file, thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}` });
+    }
+
     if (pathname.startsWith("/api/library/") && pathname.endsWith("/thumb") && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
       if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
       const trackId = pathname.slice("/api/library/".length, -"/thumb".length);
-      const track = await env.DB.prepare("SELECT id, title, filename FROM library_tracks WHERE id = ?").bind(trackId).first();
+      const track = await env.DB.prepare("SELECT id, title, filename, thumb_media_id FROM library_tracks WHERE id = ?").bind(trackId).first();
       if (!track) return jsonResponse({ error: "Library track not found." }, 404);
-      const thumbMediaId = await generateTrackThumbnail(env, track.filename || track.title);
+      const thumbMediaId = await generateTrackThumbnail(env, track.filename || track.title, null, true);
       if (!thumbMediaId) return jsonResponse({ error: "Could not generate AI thumbnail." }, 502);
       await env.DB.prepare("UPDATE library_tracks SET thumb_media_id = ? WHERE id = ?").bind(thumbMediaId, trackId).run();
+      if (track.thumb_media_id && track.thumb_media_id !== thumbMediaId) {
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(track.thumb_media_id),
+          env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(track.thumb_media_id),
+        ]);
+      }
       return jsonResponse({ thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}` });
     }
 
