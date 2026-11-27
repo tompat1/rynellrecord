@@ -20,6 +20,7 @@ const elements = {
   toast: document.querySelector("#toast"),
   modeButtons: [...document.querySelectorAll(".mode-button")],
   sourceLibrary: document.querySelector("#sourceLibrary"),
+  musicStudio: document.querySelector("#musicStudio"),
   instructions: document.querySelector("#recorderInstructions"),
   downloadAll: document.querySelector("#downloadAllButton"),
   libraryNote: document.querySelector("#libraryNote"),
@@ -129,11 +130,12 @@ function switchMode(mode) {
     return;
   }
 
-  const sourceMode = mode === "source";
-  elements.panel.hidden = sourceMode;
-  elements.sourceLibrary.hidden = !sourceMode;
-  elements.instructions.hidden = sourceMode;
-  elements.takePanel.hidden = sourceMode || !elements.preview.getAttribute("src");
+  const recordMode = mode === "record";
+  elements.panel.hidden = !recordMode;
+  elements.sourceLibrary.hidden = mode !== "source";
+  elements.musicStudio.hidden = mode !== "create";
+  elements.instructions.hidden = !recordMode;
+  elements.takePanel.hidden = !recordMode || !elements.preview.getAttribute("src");
 
   elements.modeButtons.forEach((button) => {
     const active = button.dataset.mode === mode;
@@ -525,9 +527,12 @@ elements.modeButtons.forEach((button) => button.addEventListener("click", () => 
 elements.modeButtons.forEach((button) => button.addEventListener("keydown", (event) => {
   if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
   event.preventDefault();
-  const nextMode = button.dataset.mode === "record" ? "source" : "record";
+  const currentIndex = elements.modeButtons.indexOf(button);
+  const direction = event.key === "ArrowRight" ? 1 : -1;
+  const nextIndex = (currentIndex + direction + elements.modeButtons.length) % elements.modeButtons.length;
+  const nextMode = elements.modeButtons[nextIndex].dataset.mode;
   switchMode(nextMode);
-  elements.modeButtons.find((candidate) => candidate.dataset.mode === nextMode)?.focus();
+  elements.modeButtons[nextIndex].focus();
 }));
 window.addEventListener("resize", () => { resizeCanvas(); if (!analyser) drawIdleWave(); });
 window.addEventListener("beforeunload", (event) => {

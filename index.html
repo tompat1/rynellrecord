@@ -8,9 +8,11 @@
       name="description"
       content="Record the audio from any browser tab, locally and privately."
     />
-    <title>Rynell — Tab Audio Recorder</title>
+    <title>Rynell — Record, study, compose</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="app.js" defer></script>
+    <script src="local-renderer.js" defer></script>
+    <script src="studio.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#recorder">Skip to recorder</a>
@@ -26,7 +28,7 @@
 
         <div class="header-meta" aria-label="Application details">
           <span>Browser instrument</span>
-          <span>Local signal only</span>
+          <span>Record · study · compose</span>
           <span>REC–001</span>
         </div>
       </header>
@@ -35,8 +37,8 @@
         <section class="intro" aria-labelledby="page-title">
           <h1 id="page-title">Keep the<br /><em>passing sound.</em></h1>
           <p>
-            Capture music from a browser tab in real time. Nothing is uploaded;
-            the signal stays on this machine from first note to final file.
+            Capture a passing signal, study what makes it move, then use a marked
+            fragment as the beginning of something new.
           </p>
         </section>
 
@@ -56,7 +58,7 @@
           </a>
         </section>
 
-        <div class="mode-switcher" role="tablist" aria-label="Audio acquisition mode">
+        <div class="mode-switcher" role="tablist" aria-label="Audio workspace mode">
           <button
             class="mode-button is-active"
             id="recordModeButton"
@@ -79,6 +81,18 @@
             data-mode="source"
           >
             <span>02</span> Original files
+          </button>
+          <button
+            class="mode-button"
+            id="createModeButton"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="musicStudio"
+            tabindex="-1"
+            data-mode="create"
+          >
+            <span>03</span> Analyze &amp; create
           </button>
         </div>
 
@@ -176,6 +190,7 @@
               <a class="track-download" href="/download/track/the-fiddles-last-bow.m4a" download aria-label="Download The Fiddle’s Last Bow">
                 Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
               </a>
+              <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
             <li class="track-row" data-file="the-fiddles-last-bow-2.m4a">
               <span class="track-number">02</span>
@@ -186,6 +201,7 @@
               <a class="track-download" href="/download/track/the-fiddles-last-bow-2.m4a" download aria-label="Download The Fiddle’s Last Bow 2">
                 Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
               </a>
+              <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow-2.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
             <li class="track-row" data-file="hargalaten.m4a">
               <span class="track-number">03</span>
@@ -196,6 +212,7 @@
               <a class="track-download" href="/download/track/hargalaten.m4a" download aria-label="Download Hargalåten">
                 Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
               </a>
+              <button class="track-analyze" type="button" data-source-file="hargalaten.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
             <li class="track-row" data-file="nattens-kall.m4a">
               <span class="track-number">04</span>
@@ -206,6 +223,7 @@
               <a class="track-download" href="/download/track/nattens-kall.m4a" download aria-label="Download Nattens Kall">
                 Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
               </a>
+              <button class="track-analyze" type="button" data-source-file="nattens-kall.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
             <li class="track-row" data-file="nattens-sang-dalarna.m4a">
               <span class="track-number">05</span>
@@ -216,6 +234,7 @@
               <a class="track-download" href="/download/track/nattens-sang-dalarna.m4a" download aria-label="Download Nattens Sång Dalarna">
                 Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
               </a>
+              <button class="track-analyze" type="button" data-source-file="nattens-sang-dalarna.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
             <li class="track-row" data-file="frost-on-the-wire.m4a">
               <span class="track-number">06</span>
@@ -226,11 +245,244 @@
               <a class="track-download" href="/download/track/frost-on-the-wire.m4a" download aria-label="Download Frost on the Wire">
                 Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
               </a>
+              <button class="track-analyze" type="button" data-source-file="frost-on-the-wire.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
           </ol>
 
           <p class="library-note" id="libraryNote">
             Original files are served by Landsväg. The local server packages them into a ZIP without recompression.
+          </p>
+        </section>
+
+        <section
+          class="music-studio"
+          id="musicStudio"
+          role="tabpanel"
+          aria-labelledby="createModeButton studio-title"
+          hidden
+        >
+          <header class="studio-header">
+            <div>
+              <span class="micro-label">Source-guided composition / 03</span>
+              <h2 id="studio-title">Find the thread.<br /><em>Pull it forward.</em></h2>
+            </div>
+            <p>
+              Mark the fragment that matters. The desk measures what it can,
+              describes what it hears, and turns that evidence into a new-song brief.
+            </p>
+          </header>
+
+          <div class="studio-progress" aria-label="Creation workflow">
+            <span class="is-current" data-studio-step="source"><b>01</b> Source</span>
+            <span data-studio-step="mark"><b>02</b> Mark</span>
+            <span data-studio-step="study"><b>03</b> Study</span>
+            <span data-studio-step="compose"><b>04</b> Compose</span>
+          </div>
+
+          <div class="studio-grid">
+            <section class="source-desk" aria-labelledby="source-desk-title">
+              <div class="panel-kicker"><h3 id="source-desk-title">Choose the source</h3></div>
+              <div class="source-choices">
+                <label class="field-label" for="studioLibrarySelect">
+                  <span>From the recovered library</span>
+                  <select id="studioLibrarySelect">
+                    <option value="">Select a track…</option>
+                    <option value="the-fiddles-last-bow.m4a">The Fiddle’s Last Bow</option>
+                    <option value="the-fiddles-last-bow-2.m4a">The Fiddle’s Last Bow 2</option>
+                    <option value="hargalaten.m4a">Hargalåten</option>
+                    <option value="nattens-kall.m4a">Nattens Kall</option>
+                    <option value="nattens-sang-dalarna.m4a">Nattens Sång Dalarna</option>
+                    <option value="frost-on-the-wire.m4a">Frost on the Wire</option>
+                  </select>
+                </label>
+
+                <div class="source-divider"><span>or</span></div>
+
+                <label class="upload-field" for="studioUpload">
+                  <input id="studioUpload" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
+                  <span class="upload-mark" aria-hidden="true">＋</span>
+                  <strong>Bring your own recording</strong>
+                  <small>MP3, M4A, WAV, OGG or WebM</small>
+                </label>
+              </div>
+
+              <div class="source-status" id="studioSourceStatus" aria-live="polite">
+                <span class="source-status-dot" aria-hidden="true"></span>
+                <div><small>No source loaded</small><strong>Choose a library track or audio file.</strong></div>
+              </div>
+            </section>
+
+            <section class="mark-desk" aria-labelledby="mark-desk-title">
+              <div class="panel-kicker"><h3 id="mark-desk-title">Mark the fragment</h3></div>
+              <div class="editor-screen" id="studioWaveEditor" data-ready="false">
+                <canvas id="studioWaveform" aria-label="Source waveform and selected fragment"></canvas>
+                <div class="editor-empty" id="studioWaveEmpty">The waveform will arrive here.</div>
+                <span class="editor-time editor-time-start" id="studioStartTime">00:00.0</span>
+                <span class="editor-time editor-time-end" id="studioEndTime">00:00.0</span>
+              </div>
+
+              <div class="selection-controls">
+                <label for="selectionStart"><span>In</span><output id="selectionStartOutput">0.0 s</output></label>
+                <input id="selectionStart" type="range" min="0" max="30" value="0" step="0.1" disabled />
+                <label for="selectionEnd"><span>Out</span><output id="selectionEndOutput">0.0 s</output></label>
+                <input id="selectionEnd" type="range" min="0" max="30" value="0" step="0.1" disabled />
+              </div>
+
+              <div class="editor-actions">
+                <button class="secondary-action" id="previewSelectionButton" type="button" disabled>
+                  <span class="play-triangle" aria-hidden="true"></span> Hear selection
+                </button>
+                <span id="selectionReadout">Select between 3 and 30 seconds.</span>
+                <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
+                  Analyze fragment <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <section class="analysis-sheet" id="analysisSheet" aria-labelledby="analysis-title" hidden>
+            <header>
+              <div>
+                <span class="micro-label">Listening report</span>
+                <h3 id="analysis-title">What the fragment carries</h3>
+              </div>
+              <span class="ai-connection" id="aiConnectionStatus">Checking ElevenLabs…</span>
+            </header>
+
+            <div class="measurement-grid" id="measurementGrid"></div>
+
+            <div class="analysis-copy-grid">
+              <article>
+                <span class="analysis-kind">Measured facts</span>
+                <p id="measuredDescription"></p>
+              </article>
+              <article class="interpretation-card">
+                <span class="analysis-kind">Listening interpretation</span>
+                <p id="interpretedDescription"></p>
+                <div class="style-tags" id="analysisStyleTags"></div>
+              </article>
+              <article class="recipe-card">
+                <span class="analysis-kind">Creative recipe</span>
+                <p id="creativeRecipe"></p>
+              </article>
+            </div>
+          </section>
+
+          <form class="composition-desk" id="compositionForm" aria-labelledby="composition-title">
+            <header>
+              <div>
+                <span class="micro-label">Composition brief</span>
+                <h3 id="composition-title">Direct the next song</h3>
+              </div>
+              <p>Everything here is an instruction, not a guess. Change the inherited recipe before you make a track.</p>
+            </header>
+
+            <div class="composition-layout">
+              <fieldset class="instrument-fieldset">
+                <legend>Main instruments</legend>
+                <div class="instrument-grid">
+                  <label><input type="checkbox" name="instrument" value="expressive solo fiddle" checked /><span>Fiddle</span></label>
+                  <label><input type="checkbox" name="instrument" value="resonant nyckelharpa" /><span>Nyckelharpa</span></label>
+                  <label><input type="checkbox" name="instrument" value="warm folk accordion" /><span>Accordion</span></label>
+                  <label><input type="checkbox" name="instrument" value="fingerpicked acoustic guitar" /><span>Guitar</span></label>
+                  <label><input type="checkbox" name="instrument" value="wooden transverse flute" /><span>Flute</span></label>
+                  <label><input type="checkbox" name="instrument" value="restrained frame drum" /><span>Frame drum</span></label>
+                  <label><input type="checkbox" name="instrument" value="upright bass" /><span>Bass</span></label>
+                  <label><input type="checkbox" name="instrument" value="wordless vocal drone" /><span>Vocal drone</span></label>
+                </div>
+              </fieldset>
+
+              <div class="brief-fields">
+                <label class="field-label" for="preserveMode">
+                  <span>What should carry forward?</span>
+                  <select id="preserveMode">
+                    <option value="the atmosphere, pacing, and instrumental character">Atmosphere &amp; character</option>
+                    <option value="the melodic contour as a transformed new motif">Main melodic contour</option>
+                    <option value="the rhythmic pulse and phrase lengths">Rhythm &amp; phrasing</option>
+                    <option value="the arrangement arc and dynamic shape">Arrangement &amp; dynamics</option>
+                  </select>
+                </label>
+
+                <label class="field-label" for="trackTheme">
+                  <span>Main theme or scene</span>
+                  <textarea id="trackTheme" rows="3" placeholder="A winter road home, seen at first light…"></textarea>
+                </label>
+
+                <div class="field-pair">
+                  <label class="field-label" for="vocalMode">
+                    <span>Voice</span>
+                    <select id="vocalMode">
+                      <option value="instrumental">Instrumental</option>
+                      <option value="generated">Write lyrics from the theme</option>
+                      <option value="provided">Use my lyrics</option>
+                    </select>
+                  </label>
+                  <label class="field-label" for="lyricLanguage">
+                    <span>Language</span>
+                    <input id="lyricLanguage" type="text" value="English" autocomplete="off" />
+                  </label>
+                </div>
+
+                <label class="field-label lyrics-field" id="lyricsField" for="trackLyrics" hidden>
+                  <span>Lyrics</span>
+                  <textarea id="trackLyrics" rows="5" placeholder="Write verses and chorus here…"></textarea>
+                </label>
+
+                <label class="duration-field" for="trackDuration">
+                  <span>Length</span>
+                  <input id="trackDuration" type="range" min="15" max="180" value="60" step="5" />
+                  <output id="trackDurationOutput">1:00</output>
+                </label>
+              </div>
+            </div>
+
+            <div class="prompt-ledger">
+              <span class="micro-label">Composition instruction</span>
+              <p id="promptPreview">Load and analyze a fragment to inherit its useful musical evidence.</p>
+            </div>
+
+            <fieldset class="renderer-fieldset">
+              <legend>Choose the rendering desk</legend>
+              <div class="renderer-options">
+                <label class="renderer-option">
+                  <input type="radio" name="renderer" value="local" checked />
+                  <span class="renderer-index">A</span>
+                  <span><strong>Rynell Local</strong><small>Private browser synthesis · instrumental WAV · no credits</small></span>
+                </label>
+                <label class="renderer-option">
+                  <input type="radio" name="renderer" value="elevenlabs" />
+                  <span class="renderer-index">B</span>
+                  <span><strong>Eleven Music v2.5</strong><small>AI arrangement · lyrics and vocals · account credits</small></span>
+                </label>
+              </div>
+            </fieldset>
+
+            <div class="generation-bar">
+              <div>
+                <span class="generation-light" id="generationLight" aria-hidden="true"></span>
+                <p id="generationStatus">Local analysis is ready. Add an ElevenLabs key to generate finished audio.</p>
+              </div>
+              <button class="generate-button" id="generateTrackButton" type="submit">
+                Render local WAV <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
+
+          <section class="generated-take" id="generatedTake" aria-labelledby="generated-title" hidden>
+            <div>
+              <span class="micro-label" id="generatedProvider">Finished track</span>
+              <h3 id="generated-title">A new road from the old thread.</h3>
+              <p id="generatedSummary"></p>
+            </div>
+            <div class="generated-player">
+              <audio id="generatedAudio" controls preload="metadata"></audio>
+              <a class="download-button" id="downloadGenerated" href="#" download="rynell-new-composition.mp3">Download new track</a>
+            </div>
+          </section>
+
+          <p class="rights-note">
+            <strong>Source responsibility:</strong> use your own, licensed, Creative Commons-compatible, or public-domain audio.
+            Cloud analysis sends only the marked excerpt, can use account credits, and ElevenLabs screens reference material for copyright compliance.
           </p>
         </section>
 
@@ -275,8 +527,8 @@
       </main>
 
       <footer>
-        <span>Private by construction</span>
-        <p>No server. No upload. No copy left behind.</p>
+        <span>Local first</span>
+        <p>Capture stays here. Cloud creation happens only when you ask.</p>
         <span>Built for long roads</span>
       </footer>
     </div>

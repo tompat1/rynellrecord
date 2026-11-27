@@ -2,13 +2,36 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const port = Number(process.env.PORT) || 4173;
+const requestedPort = process.env.PORT ? Number(process.env.PORT) : null;
+const defaultPort = 4173;
 const root = __dirname;
+
+function loadLocalEnvironment() {
+  const filename = path.join(root, ".env");
+  if (!fs.existsSync(filename)) return;
+  for (const line of fs.readFileSync(filename, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
+    const separator = trimmed.indexOf("=");
+    const key = trimmed.slice(0, separator).trim();
+    let value = trimmed.slice(separator + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (key && !process.env[key]) process.env[key] = value;
+  }
+}
+
+loadLocalEnvironment();
+const elevenLabsApiKey = process.env.ELEVENLABS_API_KEY || "";
+const elevenLabsOrigin = "https://api.elevenlabs.io/v1";
 const types = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
   ".svg": "image/svg+xml; charset=utf-8",
 };
 
@@ -105,8 +128,151 @@ async function fetchTrack(name) {
   return Buffer.from(await upstream.arrayBuffer());
 }
 
+function sendJson(response, status, data) {
+  const body = Buffer.from(JSON.stringify(data));
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": body.length,
+    "Cache-Control": "no-store",
+  });
+  response.end(body);
+}
+
+async function readRequestBody(request, limit) {
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > limit) {
+      const error = new Error("Request body is too large");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function elevenLabsError(upstream) {
+  const type = upstream.headers.get("content-type") || "";
+  if (type.includes("application/json")) {
+    const payload = await upstream.json().catch(() => ({}));
+    return payload.detail?.message || payload.detail || payload.message || payload.error || `ElevenLabs returned ${upstream.status}`;
+  }
+  return (await upstream.text().catch(() => "")) || `ElevenLabs returned ${upstream.status}`;
+}
+
+function requireElevenLabs(response) {
+  if (elevenLabsApiKey) return true;
+  sendJson(response, 503, { error: "ELEVENLABS_API_KEY is not configured in the local .env file." });
+  return false;
+}
+
 const server = http.createServer(async (request, response) => {
   const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
+
+  if (pathname === "/api/status" && request.method === "GET") {
+    sendJson(response, 200, {
+      elevenlabs: Boolean(elevenLabsApiKey),
+      model: "music_v2_5",
+      local_analysis: true,
+    });
+    return;
+  }
+
+  if (pathname === "/api/analyze" && request.method === "POST") {
+    if (!requireElevenLabs(response)) return;
+    try {
+      const audio = await readRequestBody(request, 16 * 1024 * 1024);
+      if (!audio.length) {
+        sendJson(response, 400, { error: "No marked audio fragment was received." });
+        return;
+      }
+      const form = new FormData();
+      form.append("file", new Blob([audio], { type: request.headers["content-type"] || "audio/wav" }), "rynell-reference.wav");
+      form.append("extract_composition_plan", "music_v2_5");
+      form.append("with_timestamps", "true");
+      form.append("with_waveform_visual", "true");
+      const upstream = await fetch(`${elevenLabsOrigin}/music/upload`, {
+        method: "POST",
+        headers: { "xi-api-key": elevenLabsApiKey },
+        body: form,
+      });
+      if (!upstream.ok) throw new Error(await elevenLabsError(upstream));
+      const result = await upstream.json();
+      sendJson(response, 200, {
+        song_id: result.song_id,
+        composition_plan: result.composition_plan || null,
+        words_timestamps: result.words_timestamps || null,
+        waveform_visual: result.waveform_visual || null,
+      });
+    } catch (error) {
+      sendJson(response, error.status || 502, { error: error.message || "The cloud listening pass failed." });
+    }
+    return;
+  }
+
+  if (pathname === "/api/generate" && request.method === "POST") {
+    if (!requireElevenLabs(response)) return;
+    try {
+      const body = await readRequestBody(request, 1024 * 1024);
+      const input = JSON.parse(body.toString("utf8"));
+      const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
+      const durationMs = Math.max(15000, Math.min(180000, Number(input.durationMs) || 60000));
+      if (!prompt) {
+        sendJson(response, 400, { error: "A composition instruction is required." });
+        return;
+      }
+
+      const planRequest = {
+        prompt,
+        music_length_ms: durationMs,
+        model_id: "music_v2_5",
+      };
+      if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
+        planRequest.source_composition_plan = input.sourceCompositionPlan;
+      }
+
+      const planResponse = await fetch(`${elevenLabsOrigin}/music/plan`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "xi-api-key": elevenLabsApiKey,
+        },
+        body: JSON.stringify(planRequest),
+      });
+      if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
+      const compositionPlan = await planResponse.json();
+
+      const musicResponse = await fetch(`${elevenLabsOrigin}/music?output_format=mp3_48000_192`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "xi-api-key": elevenLabsApiKey,
+        },
+        body: JSON.stringify({
+          composition_plan: compositionPlan,
+          model_id: "music_v2_5",
+          store_for_inpainting: false,
+          sign_with_c2pa: true,
+        }),
+      });
+      if (!musicResponse.ok) throw new Error(await elevenLabsError(musicResponse));
+      const audio = Buffer.from(await musicResponse.arrayBuffer());
+      response.writeHead(200, {
+        "Content-Type": musicResponse.headers.get("content-type") || "audio/mpeg",
+        "Content-Length": audio.length,
+        "Content-Disposition": 'attachment; filename="rynell-new-composition.mp3"',
+        "Cache-Control": "no-store",
+        "X-Song-Id": musicResponse.headers.get("song-id") || "",
+      });
+      response.end(audio);
+    } catch (error) {
+      const status = error instanceof SyntaxError ? 400 : error.status || 502;
+      sendJson(response, status, { error: error.message || "Music generation failed." });
+    }
+    return;
+  }
 
   if (pathname.startsWith("/download/track/")) {
     const name = decodeURIComponent(pathname.slice("/download/track/".length));
@@ -168,6 +334,35 @@ const server = http.createServer(async (request, response) => {
   });
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Rynell Recorder is ready at http://localhost:${port}`);
+let activePort = requestedPort || defaultPort;
+const maxPortAttempts = requestedPort ? 1 : 20;
+let portAttempts = 0;
+
+server.on("error", (error) => {
+  if (error.code === "EADDRINUSE") {
+    portAttempts += 1;
+    if (portAttempts < maxPortAttempts) {
+      activePort += 1;
+      server.listen(activePort, "127.0.0.1");
+      return;
+    }
+    console.error(`Port ${activePort} is already in use. Stop the existing server or set PORT=<port>.`);
+    process.exit(1);
+  }
+  throw error;
 });
+
+server.on("listening", () => {
+  if (!requestedPort && activePort !== defaultPort) {
+    console.log(`Port ${defaultPort} is in use; using http://localhost:${activePort}`);
+  }
+  console.log(`Rynell Recorder is ready at http://localhost:${activePort}`);
+});
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    server.close(() => process.exit(0));
+  });
+}
+
+server.listen(activePort, "127.0.0.1");
