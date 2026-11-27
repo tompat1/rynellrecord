@@ -40,6 +40,32 @@ const studio = {
   duration: document.querySelector("#trackDuration"),
   durationOutput: document.querySelector("#trackDurationOutput"),
   durationPresets: [...document.querySelectorAll(".duration-preset")],
+  arrangementTotalTime: document.querySelector("#arrangementTotalTime"),
+  arrangementCount: document.querySelector("#arrangementCount"),
+  buildArrangementButton: document.querySelector("#buildArrangementButton"),
+  draftPlanButton: document.querySelector("#draftPlanButton"),
+  addBlockButtons: [...document.querySelectorAll("[data-add-role]")],
+  timelineRuler: document.querySelector("#timelineRuler"),
+  timelineTrack: document.querySelector("#timelineTrack"),
+  inspectorRange: document.querySelector("#inspectorRange"),
+  inspectorTitle: document.querySelector("#inspectorTitle"),
+  moveSectionLeft: document.querySelector("#moveSectionLeft"),
+  moveSectionRight: document.querySelector("#moveSectionRight"),
+  duplicateSectionButton: document.querySelector("#duplicateSectionButton"),
+  removeSectionButton: document.querySelector("#removeSectionButton"),
+  sectionNameInput: document.querySelector("#sectionNameInput"),
+  sectionRoleSelect: document.querySelector("#sectionRoleSelect"),
+  sectionCarrySelect: document.querySelector("#sectionCarrySelect"),
+  sectionDurationInput: document.querySelector("#sectionDurationInput"),
+  sectionDurationOutput: document.querySelector("#sectionDurationOutput"),
+  sectionInstrumentChips: document.querySelector("#sectionInstrumentChips"),
+  sectionPositiveTags: document.querySelector("#sectionPositiveTags"),
+  addPositiveTagInput: document.querySelector("#addPositiveTagInput"),
+  addPositiveTagButton: document.querySelector("#addPositiveTagButton"),
+  sectionNegativeTags: document.querySelector("#sectionNegativeTags"),
+  addNegativeTagInput: document.querySelector("#addNegativeTagInput"),
+  addNegativeTagButton: document.querySelector("#addNegativeTagButton"),
+  sectionLyricsInput: document.querySelector("#sectionLyricsInput"),
   renderers: [...document.querySelectorAll('input[name="renderer"]')],
   prompt: document.querySelector("#promptPreview"),
   generate: document.querySelector("#generateTrackButton"),
@@ -68,6 +94,100 @@ const studioState = {
   aiAvailable: false,
   generatedUrl: null,
   toastTimer: null,
+  sections: [],
+  selectedSectionId: null,
+  sectionCounter: 0,
+  arrangementFromPlan: false,
+  dragSectionId: null,
+};
+
+const PX_PER_SECOND = 5.5;
+const MAX_SONG_SECONDS = 600;
+const MAX_SECTIONS = 30;
+
+const ALL_INSTRUMENTS = [
+  { label: "Fiddle", value: "expressive solo fiddle" },
+  { label: "Nyckelharpa", value: "resonant nyckelharpa" },
+  { label: "Accordion", value: "warm folk accordion" },
+  { label: "Guitar", value: "fingerpicked acoustic guitar" },
+  { label: "Flute", value: "wooden transverse flute" },
+  { label: "Frame drum", value: "restrained frame drum" },
+  { label: "Bass", value: "upright bass" },
+  { label: "Vocal drone", value: "wordless vocal drone" },
+];
+
+const CARRY_SHORT_LABELS = {
+  "the atmosphere, pacing, and instrumental character": "Atmosphere",
+  "the melodic contour as a transformed new motif": "Melody",
+  "the rhythmic pulse and phrase lengths": "Rhythm",
+  "the arrangement arc and dynamic shape": "Dynamics",
+};
+
+const SECTION_ROLE_PRESETS = {
+  intro: {
+    name: "Intro",
+    duration: 12,
+    carryForward: "the atmosphere, pacing, and instrumental character",
+    positiveStyles: ["spacious opening", "gentle entrance"],
+    negativeStyles: ["heavy drums"],
+    contour: [22, 30, 38, 44, 52, 58],
+  },
+  verse: {
+    name: "Verse",
+    duration: 20,
+    carryForward: "the melodic contour as a transformed new motif",
+    positiveStyles: ["intimate phrasing", "steady organic pulse"],
+    negativeStyles: ["overcrowded mix"],
+    contour: [44, 54, 48, 60, 52, 46],
+  },
+  chorus: {
+    name: "Chorus",
+    duration: 22,
+    carryForward: "the arrangement arc and dynamic shape",
+    positiveStyles: ["lifted energy", "memorable hook", "full ensemble"],
+    negativeStyles: [],
+    contour: [74, 86, 94, 88, 96, 84],
+  },
+  buildup: {
+    name: "Build-up",
+    duration: 14,
+    carryForward: "the arrangement arc and dynamic shape",
+    positiveStyles: ["gradual crescendo", "rising tension", "layering instruments"],
+    negativeStyles: ["abrupt drop"],
+    contour: [28, 40, 54, 68, 82, 96],
+  },
+  solo: {
+    name: "Instrumental Solo",
+    duration: 20,
+    carryForward: "the melodic contour as a transformed new motif",
+    positiveStyles: ["expressive lead solo", "improvisatory phrasing"],
+    negativeStyles: ["lead vocals"],
+    contour: [66, 84, 72, 96, 88, 76],
+  },
+  slower: {
+    name: "Slower Section",
+    duration: 18,
+    carryForward: "the atmosphere, pacing, and instrumental character",
+    positiveStyles: ["slower tempo feel", "rubato phrasing", "tender dynamic drop"],
+    negativeStyles: ["driving percussion"],
+    contour: [46, 36, 28, 34, 26, 30],
+  },
+  breakdown: {
+    name: "Breakdown",
+    duration: 14,
+    carryForward: "the rhythmic pulse and phrase lengths",
+    positiveStyles: ["stripped-back sparse arrangement", "exposed pulse"],
+    negativeStyles: ["dense chords"],
+    contour: [30, 22, 26, 20, 32, 40],
+  },
+  outro: {
+    name: "Outro",
+    duration: 14,
+    carryForward: "the atmosphere, pacing, and instrumental character",
+    positiveStyles: ["resolved ending", "warm natural fade"],
+    negativeStyles: ["sudden cutoff"],
+    contour: [60, 48, 38, 30, 22, 16],
+  },
 };
 
 const waveContext = studio.canvas.getContext("2d");
@@ -519,12 +639,17 @@ function buildCompositionPrompt() {
       ? `Use ${studio.language.value || "English"} ${singer} and these exact user-provided lyrics:\n${studio.lyrics.value.trim() || "[Instrumental until lyrics are supplied]"}`
       : `Write original ${studio.language.value || "English"} folk lyrics about ${theme}, sung with ${singer}, with concise verses and a memorable chorus.`;
 
+  const sectionArc = studioState.sections.length
+    ? `Follow this exact section sequence (${formatSongLength(totalArrangementSeconds())} total): ${studioState.sections.map((section) => `${section.name} (${section.duration}s, ${section.role}, carry ${CARRY_SHORT_LABELS[section.carryForward] || "character"}${section.instruments.length ? `, instruments: ${section.instruments.join(", ")}` : ""}${section.positiveStyles.length ? `, style: ${section.positiveStyles.join(", ")}` : ""})`).join(" -> ")}.`
+    : "";
+
   return [
     `Create a wholly original folk composition about ${theme}.`,
     sourceEvidence,
     planEvidence,
     `Carry forward ${studio.preserve.value}, without copying a recognizable melody or recording.`,
     `Feature ${instruments.length ? instruments.join(", ") : "a small acoustic folk ensemble"}.`,
+    sectionArc,
     voiceInstruction,
     "Use a clear introduction, thematic development, contrast, and a resolved ending. Keep the performance intimate, acoustic, expressive, and production-ready.",
   ].filter(Boolean).join(" ");
@@ -621,8 +746,553 @@ function syncDurationPresets(seconds) {
   });
 }
 
+function totalArrangementSeconds() {
+  return studioState.sections.reduce((sum, section) => sum + section.duration, 0);
+}
+
+function nextSectionId() {
+  studioState.sectionCounter += 1;
+  return `sec-${studioState.sectionCounter}`;
+}
+
+function inferRoleFromName(name) {
+  const lower = String(name || "").toLowerCase();
+  if (lower.includes("intro")) return "intro";
+  if (lower.includes("outro") || lower.includes("ending")) return "outro";
+  if (lower.includes("chorus") || lower.includes("hook")) return "chorus";
+  if (lower.includes("build") || lower.includes("swell") || lower.includes("rise")) return "buildup";
+  if (lower.includes("solo") || lower.includes("instrumental") || lower.includes("interlude")) return "solo";
+  if (lower.includes("slow") || lower.includes("rubato") || lower.includes("quiet") || lower.includes("bridge")) return "slower";
+  if (lower.includes("break") || lower.includes("sparse") || lower.includes("drop")) return "breakdown";
+  return "verse";
+}
+
+function createSection(role, overrides = {}) {
+  const preset = SECTION_ROLE_PRESETS[role] || SECTION_ROLE_PRESETS.verse;
+  const activeInstruments = selectedInstruments();
+  const existingSameRole = studioState.sections.filter((item) => item.role === role).length;
+  const defaultName = (role === "verse" || role === "chorus") && existingSameRole > 0
+    ? `${preset.name} ${existingSameRole + 1}`
+    : preset.name;
+  let blockInstruments = activeInstruments.length ? [...activeInstruments] : ["expressive solo fiddle"];
+  if (role === "intro" || role === "slower" || role === "breakdown") {
+    blockInstruments = blockInstruments.slice(0, Math.max(1, Math.min(2, blockInstruments.length)));
+  } else if (role === "solo") {
+    blockInstruments = [blockInstruments[0]];
+  }
+  return {
+    id: nextSectionId(),
+    name: overrides.name || defaultName,
+    role,
+    duration: Math.max(3, Math.min(120, Math.round(overrides.duration || preset.duration))),
+    carryForward: overrides.carryForward || preset.carryForward || studio.preserve.value,
+    instruments: Array.isArray(overrides.instruments) ? [...overrides.instruments] : blockInstruments,
+    positiveStyles: Array.isArray(overrides.positiveStyles) ? [...overrides.positiveStyles] : [...preset.positiveStyles],
+    negativeStyles: Array.isArray(overrides.negativeStyles) ? [...overrides.negativeStyles] : [...preset.negativeStyles],
+    lyrics: typeof overrides.lyrics === "string" ? overrides.lyrics : "",
+  };
+}
+
+function buildDefaultArrangement(targetSeconds = Number(studio.duration.value) || 60) {
+  const safeTarget = Math.max(15, Math.min(MAX_SONG_SECONDS, Math.round(targetSeconds)));
+  const template = safeTarget < 95
+    ? [
+      ["intro", "Intro", 10],
+      ["verse", "Verse 1", 16],
+      ["buildup", "Build-up", 10],
+      ["chorus", "Chorus", 14],
+      ["outro", "Outro", 10],
+    ]
+    : safeTarget < 210
+      ? [
+        ["intro", "Intro", 14],
+        ["verse", "Verse 1", 22],
+        ["chorus", "Chorus 1", 22],
+        ["buildup", "Build-up", 14],
+        ["solo", "Instrumental Solo", 22],
+        ["slower", "Slower Bridge", 18],
+        ["chorus", "Final Chorus", 24],
+        ["outro", "Outro", 14],
+      ]
+      : [
+        ["intro", "Intro", 18],
+        ["verse", "Verse 1", 28],
+        ["chorus", "Chorus 1", 28],
+        ["verse", "Verse 2", 28],
+        ["buildup", "Build-up", 18],
+        ["chorus", "Chorus 2", 28],
+        ["solo", "Instrumental Solo", 34],
+        ["slower", "Slower Section", 26],
+        ["breakdown", "Breakdown", 20],
+        ["buildup", "Final Build-up", 18],
+        ["chorus", "Final Chorus", 32],
+        ["outro", "Outro", 22],
+      ];
+
+  studioState.sections = [];
+  studioState.arrangementFromPlan = false;
+  const rawTotal = template.reduce((sum, [, , sec]) => sum + sec, 0);
+  const scale = safeTarget / rawTotal;
+  let running = 0;
+
+  template.forEach(([role, name, sec], index) => {
+    const isLast = index === template.length - 1;
+    const scaled = isLast
+      ? Math.max(3, Math.min(120, safeTarget - running))
+      : Math.max(3, Math.min(120, Math.round(sec * scale)));
+    running += scaled;
+    studioState.sections.push(createSection(role, { name, duration: scaled }));
+  });
+
+  studioState.selectedSectionId = studioState.sections[0]?.id || null;
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+}
+
+function scaleArrangementToDuration(targetSeconds) {
+  if (!studioState.sections.length) {
+    buildDefaultArrangement(targetSeconds);
+    return;
+  }
+  const safeTarget = Math.max(studioState.sections.length * 3, Math.min(MAX_SONG_SECONDS, Math.round(targetSeconds)));
+  const currentTotal = Math.max(1, totalArrangementSeconds());
+  const scale = safeTarget / currentTotal;
+  let remaining = safeTarget;
+  studioState.sections.forEach((section, index) => {
+    const sectionsLeft = studioState.sections.length - index - 1;
+    const maxForThis = Math.min(120, remaining - sectionsLeft * 3);
+    const nextDuration = index === studioState.sections.length - 1
+      ? Math.max(3, maxForThis)
+      : Math.max(3, Math.min(maxForThis, Math.round(section.duration * scale)));
+    section.duration = nextDuration;
+    remaining -= nextDuration;
+  });
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+}
+
+function importPlanToArrangement(plan) {
+  if (!plan || typeof plan !== "object") return false;
+  const rawChunks = Array.isArray(plan.chunks) ? plan.chunks : Array.isArray(plan.sections) ? plan.sections : [];
+  if (!rawChunks.length) return false;
+  const activeInstruments = selectedInstruments();
+  studioState.sections = [];
+  let running = 0;
+
+  rawChunks.slice(0, MAX_SECTIONS).forEach((chunk, index) => {
+    const duration = Math.max(3, Math.min(120, Math.round((Number(chunk.duration_ms) || 15000) / 1000)));
+    if (running + duration > MAX_SONG_SECONDS) return;
+    running += duration;
+    const rawText = typeof chunk.text === "string"
+      ? chunk.text.trim()
+      : Array.isArray(chunk.lines)
+        ? chunk.lines.join("\n").trim()
+        : "";
+    const headingMatch = rawText.match(/^\[([^\]]+)\]\s*\n?/);
+    const name = chunk.section_name || headingMatch?.[1] || `Section ${index + 1}`;
+    const lyrics = headingMatch ? rawText.slice(headingMatch[0].length).trim() : rawText;
+    const role = inferRoleFromName(name);
+    const positiveStyles = (chunk.positive_styles || chunk.positive_local_styles || []).map((tag) => String(tag).trim()).filter(Boolean);
+    const negativeStyles = (chunk.negative_styles || chunk.negative_local_styles || []).map((tag) => String(tag).trim()).filter(Boolean);
+    studioState.sections.push(createSection(role, {
+      name,
+      duration,
+      instruments: activeInstruments,
+      positiveStyles,
+      negativeStyles,
+      lyrics,
+    }));
+  });
+
+  if (!studioState.sections.length) return false;
+  studioState.arrangementFromPlan = true;
+  studioState.selectedSectionId = studioState.sections[0].id;
+  syncDurationFromArrangement();
+  syncLyricsBoxFromArrangement();
+  renderArrangementSuite();
+  return true;
+}
+
+function buildTimelineCompositionPlan() {
+  const analysis = studioState.localAnalysis;
+  const isInstrumental = studio.vocalMode.value === "instrumental";
+  const singer = vocalistPhrase();
+  const lang = studio.language.value.trim() || "English";
+  const tempoTag = analysis?.tempo ? `${analysis.tempo} BPM` : null;
+
+  return {
+    chunks: studioState.sections.map((section) => {
+      const styles = new Set();
+      if (tempoTag && section.role !== "slower") styles.add(tempoTag);
+      section.instruments.forEach((instrument) => styles.add(instrument));
+      if (section.carryForward) styles.add(section.carryForward);
+      if (!isInstrumental && section.role !== "solo" && section.role !== "intro" && section.role !== "outro") {
+        styles.add(`${lang} ${singer}`);
+      }
+      section.positiveStyles.forEach((tag) => styles.add(tag));
+
+      const negative = new Set(section.negativeStyles);
+      if (isInstrumental || section.role === "solo") negative.add("vocals");
+
+      const lyricBody = isInstrumental ? "" : section.lyrics.trim();
+      const text = lyricBody ? `[${section.name}]\n${lyricBody}` : (section.role === "solo" ? `{${section.name}}` : "");
+
+      return {
+        text,
+        duration_ms: section.duration * 1000,
+        positive_styles: [...styles].slice(0, 50),
+        negative_styles: [...negative].slice(0, 50),
+        context_adherence: "high",
+      };
+    }),
+  };
+}
+
+function syncLyricsBoxFromArrangement() {
+  const blocksWithLyrics = studioState.sections.filter((section) => section.lyrics.trim());
+  if (!blocksWithLyrics.length) return;
+  studio.lyrics.value = blocksWithLyrics
+    .map((section) => `[${section.name}]\n${section.lyrics.trim()}`)
+    .join("\n\n");
+}
+
+function syncDurationFromArrangement() {
+  const total = Math.max(15, Math.min(MAX_SONG_SECONDS, totalArrangementSeconds()));
+  studio.duration.value = String(total);
+  studio.durationOutput.textContent = formatSongLength(total);
+  syncDurationPresets(total);
+  studio.arrangementTotalTime.textContent = formatSongLength(total);
+  studio.arrangementCount.textContent = `${studioState.sections.length} section${studioState.sections.length === 1 ? "" : "s"} · max 10:00`;
+}
+
+function getSelectedSection() {
+  return studioState.sections.find((section) => section.id === studioState.selectedSectionId) || studioState.sections[0] || null;
+}
+
+function sectionRangeText(targetSection) {
+  let cursor = 0;
+  for (const section of studioState.sections) {
+    const start = cursor;
+    const end = cursor + section.duration;
+    if (section.id === targetSection.id) return `${formatSongLength(start)} – ${formatSongLength(end)}`;
+    cursor = end;
+  }
+  return "0:00 – 0:00";
+}
+
+function renderTagChips(container, tags, isNegative, onRemove) {
+  container.replaceChildren(...tags.map((tag, index) => {
+    const chip = document.createElement("span");
+    chip.className = `style-chip${isNegative ? " is-negative" : ""}`;
+    const label = document.createElement("span");
+    label.textContent = tag;
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.setAttribute("aria-label", `Remove ${tag}`);
+    removeBtn.textContent = "×";
+    removeBtn.addEventListener("click", () => onRemove(index));
+    chip.append(label, removeBtn);
+    return chip;
+  }));
+}
+
+function renderSectionInspector() {
+  const section = getSelectedSection();
+  if (!section) return;
+  const index = studioState.sections.findIndex((item) => item.id === section.id);
+  studio.inspectorRange.textContent = `${sectionRangeText(section)} · Block ${index + 1} of ${studioState.sections.length}`;
+  studio.inspectorTitle.textContent = section.name;
+  studio.sectionNameInput.value = section.name;
+  studio.sectionRoleSelect.value = section.role;
+  studio.sectionCarrySelect.value = section.carryForward;
+  studio.sectionDurationInput.value = String(section.duration);
+  studio.sectionDurationOutput.textContent = `${section.duration}s`;
+  studio.sectionLyricsInput.value = section.lyrics;
+
+  studio.moveSectionLeft.disabled = index <= 0;
+  studio.moveSectionRight.disabled = index >= studioState.sections.length - 1;
+  studio.duplicateSectionButton.disabled = studioState.sections.length >= MAX_SECTIONS || totalArrangementSeconds() + section.duration > MAX_SONG_SECONDS;
+  studio.removeSectionButton.disabled = studioState.sections.length <= 1;
+
+  studio.sectionInstrumentChips.replaceChildren(...ALL_INSTRUMENTS.map(({ label, value }) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    const active = section.instruments.includes(value);
+    chip.className = `instrument-chip${active ? " is-active" : ""}`;
+    chip.setAttribute("aria-pressed", String(active));
+    chip.textContent = label;
+    chip.addEventListener("click", () => {
+      if (section.instruments.includes(value)) {
+        section.instruments = section.instruments.filter((item) => item !== value);
+      } else {
+        section.instruments.push(value);
+      }
+      renderArrangementSuite();
+      updatePromptPreview();
+    });
+    return chip;
+  }));
+
+  renderTagChips(studio.sectionPositiveTags, section.positiveStyles, false, (tagIndex) => {
+    section.positiveStyles.splice(tagIndex, 1);
+    renderArrangementSuite();
+    updatePromptPreview();
+  });
+  renderTagChips(studio.sectionNegativeTags, section.negativeStyles, true, (tagIndex) => {
+    section.negativeStyles.splice(tagIndex, 1);
+    renderArrangementSuite();
+    updatePromptPreview();
+  });
+}
+
+function startBlockResize(event, section, blockElement) {
+  event.preventDefault();
+  event.stopPropagation();
+  const handle = event.currentTarget;
+  handle.setPointerCapture(event.pointerId);
+  const startX = event.clientX;
+  const startDuration = section.duration;
+  const otherSeconds = totalArrangementSeconds() - startDuration;
+  const maxAllowed = Math.min(120, Math.max(3, MAX_SONG_SECONDS - otherSeconds));
+  blockElement.classList.add("is-resizing");
+
+  const onMove = (moveEvent) => {
+    const deltaSeconds = Math.round((moveEvent.clientX - startX) / PX_PER_SECOND);
+    const nextDuration = Math.max(3, Math.min(maxAllowed, startDuration + deltaSeconds));
+    if (nextDuration === section.duration) return;
+    section.duration = nextDuration;
+    blockElement.style.width = `${Math.max(120, Math.round(section.duration * PX_PER_SECOND))}px`;
+    const durationBadge = blockElement.querySelector(".block-duration");
+    if (durationBadge) durationBadge.textContent = formatSongLength(section.duration);
+    syncDurationFromArrangement();
+    if (studioState.selectedSectionId === section.id) {
+      studio.sectionDurationInput.value = String(section.duration);
+      studio.sectionDurationOutput.textContent = `${section.duration}s`;
+      studio.inspectorRange.textContent = sectionRangeText(section);
+    }
+  };
+
+  const onUp = () => {
+    blockElement.classList.remove("is-resizing");
+    handle.removeEventListener("pointermove", onMove);
+    handle.removeEventListener("pointerup", onUp);
+    handle.removeEventListener("pointercancel", onUp);
+    renderArrangementSuite();
+    updatePromptPreview();
+  };
+
+  handle.addEventListener("pointermove", onMove);
+  handle.addEventListener("pointerup", onUp);
+  handle.addEventListener("pointercancel", onUp);
+}
+
+function moveSectionBy(sectionId, delta) {
+  const from = studioState.sections.findIndex((item) => item.id === sectionId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= studioState.sections.length) return;
+  const [moved] = studioState.sections.splice(from, 1);
+  studioState.sections.splice(to, 0, moved);
+  renderArrangementSuite();
+  updatePromptPreview();
+}
+
+function reorderSection(fromId, toId) {
+  if (!fromId || !toId || fromId === toId) return;
+  const fromIndex = studioState.sections.findIndex((item) => item.id === fromId);
+  const toIndex = studioState.sections.findIndex((item) => item.id === toId);
+  if (fromIndex < 0 || toIndex < 0) return;
+  const [moved] = studioState.sections.splice(fromIndex, 1);
+  studioState.sections.splice(toIndex, 0, moved);
+  renderArrangementSuite();
+  updatePromptPreview();
+}
+
+function appendSectionBlock(role = "verse") {
+  if (studioState.sections.length >= MAX_SECTIONS) {
+    studioToast("Maximum of 30 section blocks reached.");
+    return;
+  }
+  const remaining = MAX_SONG_SECONDS - totalArrangementSeconds();
+  if (remaining < 3) {
+    studioToast("Song is already at the 10:00 maximum. Shorten a block to add another.");
+    return;
+  }
+  const preset = SECTION_ROLE_PRESETS[role] || SECTION_ROLE_PRESETS.verse;
+  const section = createSection(role, { duration: Math.min(preset.duration, remaining) });
+  studioState.sections.push(section);
+  studioState.selectedSectionId = section.id;
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+  updatePromptPreview();
+}
+
+function renderArrangementSuite() {
+  if (!studioState.sections.length) return;
+  let cursor = 0;
+  const rulerNodes = [];
+  const blockNodes = [];
+
+  studioState.sections.forEach((section) => {
+    const widthPx = Math.max(120, Math.round(section.duration * PX_PER_SECOND));
+    const tick = document.createElement("span");
+    tick.className = "ruler-tick";
+    tick.style.width = `${widthPx + 7}px`;
+    tick.textContent = formatSongLength(cursor);
+    rulerNodes.push(tick);
+    cursor += section.duration;
+
+    const block = document.createElement("div");
+    block.className = `timeline-block${section.id === studioState.selectedSectionId ? " is-selected" : ""}`;
+    block.dataset.role = section.role;
+    block.dataset.sectionId = section.id;
+    block.setAttribute("role", "listitem");
+    block.setAttribute("tabindex", "0");
+    block.draggable = true;
+    block.style.width = `${widthPx}px`;
+
+    const top = document.createElement("div");
+    top.className = "block-top";
+    const title = document.createElement("span");
+    title.className = "block-title";
+    title.textContent = section.name;
+    const duration = document.createElement("span");
+    duration.className = "block-duration";
+    duration.textContent = formatSongLength(section.duration);
+    top.append(title, duration);
+
+    const contour = document.createElement("div");
+    contour.className = "block-contour";
+    contour.setAttribute("aria-hidden", "true");
+    const bars = (SECTION_ROLE_PRESETS[section.role] || SECTION_ROLE_PRESETS.verse).contour;
+    bars.forEach((pct) => {
+      const bar = document.createElement("i");
+      bar.style.height = `${pct}%`;
+      contour.append(bar);
+    });
+
+    const badges = document.createElement("div");
+    badges.className = "block-badges";
+    if (section.lyrics.trim()) {
+      const lyricBadge = document.createElement("span");
+      lyricBadge.className = "block-badge is-lyrics";
+      lyricBadge.textContent = "Lyrics";
+      badges.append(lyricBadge);
+    }
+    const carryBadge = document.createElement("span");
+    carryBadge.className = "block-badge";
+    carryBadge.textContent = CARRY_SHORT_LABELS[section.carryForward] || "Character";
+    badges.append(carryBadge);
+    if (section.instruments.length) {
+      const instBadge = document.createElement("span");
+      instBadge.className = "block-badge";
+      instBadge.textContent = `${section.instruments.length} inst`;
+      badges.append(instBadge);
+    }
+
+    const resizeHandle = document.createElement("div");
+    resizeHandle.className = "block-resize-handle";
+    resizeHandle.title = "Drag to resize block length";
+    resizeHandle.addEventListener("pointerdown", (event) => startBlockResize(event, section, block));
+
+    block.addEventListener("click", () => {
+      studioState.selectedSectionId = section.id;
+      renderArrangementSuite();
+    });
+    block.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        studioState.selectedSectionId = section.id;
+        renderArrangementSuite();
+      }
+    });
+    block.addEventListener("dragstart", (event) => {
+      if (event.target.closest(".block-resize-handle")) {
+        event.preventDefault();
+        return;
+      }
+      studioState.dragSectionId = section.id;
+      block.classList.add("is-dragging");
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", section.id);
+    });
+    block.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      block.classList.add("is-drop-target");
+    });
+    block.addEventListener("dragleave", () => block.classList.remove("is-drop-target"));
+    block.addEventListener("drop", (event) => {
+      event.preventDefault();
+      block.classList.remove("is-drop-target");
+      reorderSection(studioState.dragSectionId || event.dataTransfer.getData("text/plain"), section.id);
+    });
+    block.addEventListener("dragend", () => {
+      studioState.dragSectionId = null;
+      block.classList.remove("is-dragging");
+    });
+
+    block.append(top, contour, badges, resizeHandle);
+    blockNodes.push(block);
+  });
+
+  const endTick = document.createElement("span");
+  endTick.className = "ruler-tick";
+  endTick.textContent = formatSongLength(cursor);
+  rulerNodes.push(endTick);
+
+  const appendBtn = document.createElement("button");
+  appendBtn.type = "button";
+  appendBtn.className = "timeline-append-button";
+  appendBtn.title = "Add section block";
+  appendBtn.setAttribute("aria-label", "Add section block");
+  appendBtn.textContent = "+";
+  appendBtn.addEventListener("click", () => appendSectionBlock("verse"));
+  blockNodes.push(appendBtn);
+
+  studio.timelineRuler.replaceChildren(...rulerNodes);
+  studio.timelineTrack.replaceChildren(...blockNodes);
+  renderSectionInspector();
+}
+
+async function draftPlanWithEleven() {
+  if (!studioState.aiAvailable) {
+    studioToast("Add ELEVENLABS_API_KEY to .env and restart the server to draft a plan with ElevenLabs.");
+    return;
+  }
+  const original = studio.draftPlanButton.textContent;
+  studio.draftPlanButton.disabled = true;
+  studio.draftPlanButton.textContent = "Drafting plan…";
+  try {
+    const response = await fetch("/api/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: buildCompositionPrompt(),
+        durationMs: totalArrangementSeconds() * 1000,
+        sourceCompositionPlan: studioState.compositionPlan,
+      }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `Plan returned ${response.status}`);
+    if (importPlanToArrangement(payload.compositionPlan)) {
+      if (payload.lyrics && studio.vocalMode.value !== "instrumental") {
+        studio.lyrics.value = payload.lyrics;
+        studio.lyricsField.hidden = false;
+      }
+      updatePromptPreview();
+      studioToast("ElevenLabs drafted the timeline blocks. Drag, resize, or edit any section before rendering.");
+    } else {
+      studioToast("ElevenLabs returned an empty arrangement plan.");
+    }
+  } catch (error) {
+    studioToast(`Could not draft arrangement plan: ${error.message}`);
+  } finally {
+    studio.draftPlanButton.disabled = false;
+    studio.draftPlanButton.textContent = original;
+  }
+}
+
 function updatePromptPreview() {
-  const seconds = Number(studio.duration.value);
+  const seconds = totalArrangementSeconds() || Number(studio.duration.value);
   studio.durationOutput.textContent = formatSongLength(seconds);
   syncDurationPresets(seconds);
 
@@ -688,7 +1358,7 @@ function publishGeneratedAudio(audio, options) {
 }
 
 async function generateLocalTrack() {
-  const duration = Number(studio.duration.value);
+  const duration = totalArrangementSeconds() || Number(studio.duration.value);
   const analysis = studioState.localAnalysis;
   setGenerationState("busy", "Rynell Local is writing the motif, voicing the ensemble, and bouncing a WAV in this browser…");
   studio.generate.textContent = "Rendering locally…";
@@ -699,13 +1369,14 @@ async function generateLocalTrack() {
     dynamics: analysis.dynamics,
     brightness: analysis.brightness,
     instruments: selectedInstruments(),
+    sections: studioState.sections,
     theme: studio.theme.value.trim(),
     sourceName: studioState.sourceName,
   });
   publishGeneratedAudio(result.blob, {
     extension: "wav",
     provider: "Rynell Local · browser render",
-    summary: `${formatSongLength(duration)} · ${result.metadata.key} · ${result.metadata.tempo} BPM · ${selectedInstruments().join(", ") || "folk ensemble"} · instrumental sketch`,
+    summary: `${formatSongLength(duration)} · ${studioState.sections.length} sections · ${result.metadata.key} · ${result.metadata.tempo} BPM · instrumental sketch`,
   });
   setGenerationState("ready", "The local WAV is ready. It never left this browser.");
 }
@@ -714,13 +1385,19 @@ async function generateElevenTrack() {
   if (!studioState.aiAvailable) {
     throw new Error("Add ELEVENLABS_API_KEY to the local .env file and restart the server first.");
   }
-  if (studio.vocalMode.value === "provided" && !studio.lyrics.value.trim()) {
+  const hasSectionLyrics = studioState.sections.some((section) => section.lyrics.trim());
+  if (studio.vocalMode.value === "provided" && !studio.lyrics.value.trim() && !hasSectionLyrics) {
     studio.lyrics.focus();
-    throw new Error("Add your lyrics, or switch Voice to instrumental or generated lyrics.");
+    throw new Error("Add your lyrics in the Lyrics box or section blocks, or switch Voice to instrumental or generated lyrics.");
   }
 
   const prompt = buildCompositionPrompt();
-  setGenerationState("busy", "Eleven Music is planning the form, arranging the instruments, and rendering the track…");
+  const useDirectTimelinePlan = studioState.sections.length > 0 && (
+    studio.vocalMode.value === "instrumental"
+    || studioState.arrangementFromPlan
+    || hasSectionLyrics
+  );
+  setGenerationState("busy", "Eleven Music is arranging your section blocks and rendering the track…");
   studio.generate.textContent = "Creating with Eleven…";
   const response = await fetch("/api/generate", {
     method: "POST",
@@ -730,8 +1407,9 @@ async function generateElevenTrack() {
     },
     body: JSON.stringify({
       prompt,
-      durationMs: Number(studio.duration.value) * 1000,
+      durationMs: (totalArrangementSeconds() || Number(studio.duration.value)) * 1000,
       forceInstrumental: studio.vocalMode.value === "instrumental",
+      compositionPlan: useDirectTimelinePlan ? buildTimelineCompositionPlan() : null,
       sourceCompositionPlan: studioState.compositionPlan,
     }),
   });
@@ -744,6 +1422,9 @@ async function generateElevenTrack() {
   if (contentType.includes("application/json")) {
     const payload = await response.json();
     audio = base64ToBlob(payload.audioBase64, payload.mimeType);
+    if (payload.compositionPlan && !useDirectTimelinePlan) {
+      importPlanToArrangement(payload.compositionPlan);
+    }
     const returnedLyrics = (payload.lyrics || extractLyricsFromPlan(payload.compositionPlan) || "").trim();
     if (returnedLyrics && studio.vocalMode.value !== "instrumental") {
       studio.lyrics.value = returnedLyrics;
@@ -758,7 +1439,7 @@ async function generateElevenTrack() {
   publishGeneratedAudio(audio, {
     extension: "mp3",
     provider: "Eleven Music v2.5",
-    summary: `${formatSongLength(Number(studio.duration.value))} · ${selectedInstruments().join(", ") || "folk ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`,
+    summary: `${formatSongLength(totalArrangementSeconds() || Number(studio.duration.value))} · ${studioState.sections.length} sections · ${selectedInstruments().join(", ") || "folk ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`,
   });
   setGenerationState("ready", "The Eleven Music track is ready to hear and download.");
 }
@@ -882,9 +1563,121 @@ studio.saveTheme.addEventListener("click", () => saveFieldText(studio.theme, "ry
 studio.saveLyrics.addEventListener("click", () => saveFieldText(studio.lyrics, "rynell-lyrics", "lyrics"));
 studio.durationPresets.forEach((button) => {
   button.addEventListener("click", () => {
-    studio.duration.value = button.dataset.duration;
+    const nextSeconds = Number(button.dataset.duration);
+    studio.duration.value = String(nextSeconds);
+    scaleArrangementToDuration(nextSeconds);
     updatePromptPreview();
   });
+});
+studio.duration.addEventListener("input", () => {
+  scaleArrangementToDuration(Number(studio.duration.value));
+  updatePromptPreview();
+});
+studio.buildArrangementButton.addEventListener("click", () => {
+  buildDefaultArrangement(Number(studio.duration.value) || 60);
+  updatePromptPreview();
+});
+studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);
+studio.addBlockButtons.forEach((button) => {
+  button.addEventListener("click", () => appendSectionBlock(button.dataset.addRole));
+});
+studio.moveSectionLeft.addEventListener("click", () => moveSectionBy(studioState.selectedSectionId, -1));
+studio.moveSectionRight.addEventListener("click", () => moveSectionBy(studioState.selectedSectionId, 1));
+studio.duplicateSectionButton.addEventListener("click", () => {
+  const section = getSelectedSection();
+  if (!section) return;
+  if (studioState.sections.length >= MAX_SECTIONS || totalArrangementSeconds() + section.duration > MAX_SONG_SECONDS) {
+    studioToast("Cannot duplicate: would exceed 30 sections or 10:00 max length.");
+    return;
+  }
+  const index = studioState.sections.findIndex((item) => item.id === section.id);
+  const copy = createSection(section.role, {
+    name: `${section.name} (copy)`,
+    duration: section.duration,
+    carryForward: section.carryForward,
+    instruments: section.instruments,
+    positiveStyles: section.positiveStyles,
+    negativeStyles: section.negativeStyles,
+    lyrics: section.lyrics,
+  });
+  studioState.sections.splice(index + 1, 0, copy);
+  studioState.selectedSectionId = copy.id;
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+  updatePromptPreview();
+});
+studio.removeSectionButton.addEventListener("click", () => {
+  if (studioState.sections.length <= 1) return;
+  const index = studioState.sections.findIndex((item) => item.id === studioState.selectedSectionId);
+  if (index < 0) return;
+  studioState.sections.splice(index, 1);
+  studioState.selectedSectionId = studioState.sections[Math.max(0, index - 1)]?.id || null;
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+  updatePromptPreview();
+});
+studio.sectionNameInput.addEventListener("input", () => {
+  const section = getSelectedSection();
+  if (!section) return;
+  section.name = studio.sectionNameInput.value.trim() || "Section";
+  studio.inspectorTitle.textContent = section.name;
+  const blockTitle = studio.timelineTrack.querySelector(`[data-section-id="${section.id}"] .block-title`);
+  if (blockTitle) blockTitle.textContent = section.name;
+  syncLyricsBoxFromArrangement();
+  updatePromptPreview();
+});
+studio.sectionRoleSelect.addEventListener("change", () => {
+  const section = getSelectedSection();
+  if (!section) return;
+  section.role = studio.sectionRoleSelect.value;
+  renderArrangementSuite();
+  updatePromptPreview();
+});
+studio.sectionCarrySelect.addEventListener("change", () => {
+  const section = getSelectedSection();
+  if (!section) return;
+  section.carryForward = studio.sectionCarrySelect.value;
+  renderArrangementSuite();
+  updatePromptPreview();
+});
+studio.sectionDurationInput.addEventListener("input", () => {
+  const section = getSelectedSection();
+  if (!section) return;
+  const otherSeconds = totalArrangementSeconds() - section.duration;
+  const maxAllowed = Math.min(120, Math.max(3, MAX_SONG_SECONDS - otherSeconds));
+  section.duration = Math.max(3, Math.min(maxAllowed, Number(studio.sectionDurationInput.value) || 15));
+  studio.sectionDurationInput.value = String(section.duration);
+  studio.sectionDurationOutput.textContent = `${section.duration}s`;
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+  updatePromptPreview();
+});
+function addInspectorTag(isNegative) {
+  const section = getSelectedSection();
+  const input = isNegative ? studio.addNegativeTagInput : studio.addPositiveTagInput;
+  const value = input.value.trim();
+  if (!section || !value) return;
+  const target = isNegative ? section.negativeStyles : section.positiveStyles;
+  if (!target.includes(value)) target.push(value);
+  input.value = "";
+  renderArrangementSuite();
+  updatePromptPreview();
+}
+studio.addPositiveTagButton.addEventListener("click", () => addInspectorTag(false));
+studio.addNegativeTagButton.addEventListener("click", () => addInspectorTag(true));
+studio.addPositiveTagInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); addInspectorTag(false); }
+});
+studio.addNegativeTagInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); addInspectorTag(true); }
+});
+studio.sectionLyricsInput.addEventListener("input", () => {
+  const section = getSelectedSection();
+  if (!section) return;
+  section.lyrics = studio.sectionLyricsInput.value;
+  syncLyricsBoxFromArrangement();
+  renderArrangementSuite();
+  updatePromptPreview();
 });
 studio.form.addEventListener("input", updatePromptPreview);
 studio.form.addEventListener("change", updatePromptPreview);
@@ -895,5 +1688,6 @@ window.addEventListener("beforeunload", () => {
   if (studioState.generatedUrl) URL.revokeObjectURL(studioState.generatedUrl);
 });
 
+buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();
 checkStudioApi();

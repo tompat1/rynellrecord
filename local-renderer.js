@@ -223,72 +223,110 @@
     }
     const dynamicScale = options.dynamics === "compressed" ? 0.76 : options.dynamics === "wide" ? 0.92 : 0.84;
 
+    const sectionTimeline = [];
+    if (Array.isArray(options.sections) && options.sections.length) {
+      let cursor = 0;
+      for (const item of options.sections) {
+        const secDur = Math.max(3, Math.min(120, Number(item.duration) || 15));
+        const secKeys = [...new Set((item.instruments || []).map(instrumentKey))];
+        sectionTimeline.push({
+          start: cursor,
+          end: cursor + secDur,
+          role: item.role || "verse",
+          instruments: secKeys.length ? secKeys : instrumentKeys,
+        });
+        cursor += secDur;
+      }
+    }
+
+    function sectionAt(time) {
+      if (!sectionTimeline.length) return null;
+      return sectionTimeline.find((item) => time >= item.start && time < item.end) || sectionTimeline[sectionTimeline.length - 1];
+    }
+
     for (let bar = 0; bar < bars; bar += 1) {
       const barStart = bar * barDuration;
       if (barStart >= duration - 0.15) break;
-      const section = Math.floor((bar / Math.max(1, bars)) * 4);
+      const activeSection = sectionAt(barStart);
+      const role = activeSection?.role || ["intro", "verse", "chorus", "outro"][Math.floor((bar / Math.max(1, bars)) * 4)];
+      const barInstruments = activeSection?.instruments || instrumentKeys;
+      const barMelodic = barInstruments.filter((key) => !["drum", "bass", "drone"].includes(key));
+      const barPrimary = barMelodic[0] || primary;
+      const barCounter = role === "solo" || role === "breakdown" ? null : (barMelodic[1] || null);
+      const sectionProgress = activeSection ? (barStart - activeSection.start) / Math.max(0.1, activeSection.end - activeSection.start) : 0.5;
+      const roleGain = role === "intro" ? 0.68
+        : role === "slower" ? 0.65
+          : role === "breakdown" ? 0.58
+            : role === "buildup" ? 0.62 + sectionProgress * 0.48
+              : role === "chorus" ? 1.12
+                : role === "solo" ? 1.08
+                  : role === "outro" ? Math.max(0.45, 0.9 - sectionProgress * 0.45)
+                    : 0.92;
       const rootDegree = progression[bar % progression.length];
       const root = mode.root + mode.scale[rootDegree % mode.scale.length] - (rootDegree >= mode.scale.length ? 12 : 0);
-      const sectionLift = section === 2 ? 2 : section === 3 ? -1 : 0;
+      const sectionLift = role === "chorus" || role === "solo" ? 2 : role === "slower" || role === "outro" ? -1 : 0;
 
       for (let pulse = 0; pulse < 4; pulse += 1) {
+        if ((role === "slower" || role === "breakdown") && pulse % 2 === 1) continue;
         const start = barStart + pulse * beat;
         if (start >= duration - 0.2) continue;
         const motifDegree = motif[(bar * 4 + pulse) % motif.length];
-        const octave = primary === "bass" ? -12 : (section === 2 && pulse > 1 ? 12 : 0);
+        const octave = barPrimary === "bass" ? -12 : ((role === "solo" || (role === "chorus" && pulse > 1)) ? 12 : 0);
         const note = mode.root + mode.scale[(motifDegree + sectionLift + 14) % 7] + octave;
-        const phraseEnd = pulse === 3;
-        const noteDuration = Math.min(duration - start, beat * (phraseEnd ? 1.7 : 0.82));
-        if (random() > 0.1 || phraseEnd) {
+        const phraseEnd = pulse === 3 || role === "slower";
+        const noteDuration = Math.min(duration - start, beat * (role === "slower" ? 1.85 : phraseEnd ? 1.7 : 0.82));
+        if (random() > 0.1 || phraseEnd || role === "solo") {
           createTone(context, mix, {
             note,
             start,
             duration: noteDuration,
-            instrument: primary,
-            velocity: dynamicScale * (phraseEnd ? 0.42 : 0.34),
+            instrument: barPrimary,
+            velocity: dynamicScale * roleGain * (phraseEnd ? 0.42 : 0.34),
             pan: -0.16,
             brightness: options.brightness,
           });
         }
 
-        if (counter && pulse % 2 === 0 && bar % 2 === 1) {
+        if (barCounter && pulse % 2 === 0 && bar % 2 === 1) {
           createTone(context, mix, {
             note: mode.root + mode.scale[(motifDegree + 4) % 7] + 12,
             start: start + beat * 0.08,
             duration: beat * 1.35,
-            instrument: counter,
-            velocity: 0.2 * dynamicScale,
+            instrument: barCounter,
+            velocity: 0.2 * dynamicScale * roleGain,
             pan: 0.28,
             brightness: options.brightness,
           });
         }
 
-        if (instrumentKeys.includes("guitar")) {
+        if (barInstruments.includes("guitar") && role !== "breakdown") {
           const chordTone = [root, root + 7, root + 12, root + 15][pulse];
-          createTone(context, mix, { note: chordTone, start: start + pulse * 0.012, duration: beat * 0.66, instrument: "guitar", velocity: 0.18, pan: 0.24, brightness: options.brightness });
+          createTone(context, mix, { note: chordTone, start: start + pulse * 0.012, duration: beat * 0.66, instrument: "guitar", velocity: 0.18 * roleGain, pan: 0.24, brightness: options.brightness });
         }
-        if (instrumentKeys.includes("bass")) {
-          createTone(context, mix, { note: root - 24 + (pulse === 2 ? 7 : 0), start, duration: beat * 0.72, instrument: "bass", velocity: pulse % 2 === 0 ? 0.32 : 0.2, pan: -0.05, brightness: "dark" });
+        if (barInstruments.includes("bass")) {
+          createTone(context, mix, { note: root - 24 + (pulse === 2 ? 7 : 0), start, duration: beat * 0.72, instrument: "bass", velocity: (pulse % 2 === 0 ? 0.32 : 0.2) * roleGain, pan: -0.05, brightness: "dark" });
         }
-        if (instrumentKeys.includes("drum")) createDrum(context, mix, noise, start, pulse === 0 || pulse === 2, pulse % 2 ? 0.18 : -0.12);
+        if (barInstruments.includes("drum") && role !== "slower" && role !== "intro") {
+          createDrum(context, mix, noise, start, pulse === 0 || pulse === 2, pulse % 2 ? 0.18 : -0.12);
+        }
       }
 
-      if (instrumentKeys.includes("accordion")) {
+      if (barInstruments.includes("accordion") && role !== "breakdown") {
         [root, root + 3, root + 7].forEach((note, index) => createTone(context, mix, {
           note,
           start: barStart,
           duration: Math.min(barDuration * 0.92, duration - barStart),
           instrument: "accordion",
-          velocity: 0.11,
+          velocity: 0.11 * roleGain,
           pan: 0.12 + index * 0.06,
           brightness: options.brightness,
         }));
       }
-      if (instrumentKeys.includes("nyckelharpa")) {
-        createTone(context, mix, { note: mode.root - 12, start: barStart, duration: Math.min(barDuration, duration - barStart), instrument: "nyckelharpa", velocity: 0.1, pan: -0.32, brightness: "dark" });
+      if (barInstruments.includes("nyckelharpa")) {
+        createTone(context, mix, { note: mode.root - 12, start: barStart, duration: Math.min(barDuration, duration - barStart), instrument: "nyckelharpa", velocity: 0.1 * roleGain, pan: -0.32, brightness: "dark" });
       }
-      if (instrumentKeys.includes("drone") && bar % 2 === 0) {
-        createTone(context, mix, { note: mode.root - 12, start: barStart, duration: Math.min(barDuration * 2, duration - barStart), instrument: "drone", velocity: 0.14, pan: 0.34, brightness: "dark" });
+      if (barInstruments.includes("drone") && bar % 2 === 0) {
+        createTone(context, mix, { note: mode.root - 12, start: barStart, duration: Math.min(barDuration * 2, duration - barStart), instrument: "drone", velocity: 0.14 * roleGain, pan: 0.34, brightness: "dark" });
       }
     }
 

@@ -168,6 +168,37 @@ function requireElevenLabs(response) {
   return false;
 }
 
+function sanitizeCompositionPlan(rawPlan) {
+  if (!rawPlan || typeof rawPlan !== "object") return null;
+  const rawChunks = Array.isArray(rawPlan.chunks) ? rawPlan.chunks : [];
+  if (!rawChunks.length) return null;
+  const chunks = [];
+  let totalMs = 0;
+
+  for (const item of rawChunks.slice(0, 30)) {
+    if (!item || typeof item !== "object") continue;
+    const durationMs = Math.max(3000, Math.min(120000, Math.round(Number(item.duration_ms) || 15000)));
+    if (totalMs + durationMs > 600000) break;
+    totalMs += durationMs;
+    const positiveStyles = Array.isArray(item.positive_styles)
+      ? item.positive_styles.map((tag) => String(tag || "").trim()).filter(Boolean).slice(0, 50)
+      : [];
+    const negativeStyles = Array.isArray(item.negative_styles)
+      ? item.negative_styles.map((tag) => String(tag || "").trim()).filter(Boolean).slice(0, 50)
+      : [];
+    const adherence = ["low", "medium", "high"].includes(item.context_adherence) ? item.context_adherence : "high";
+    chunks.push({
+      text: typeof item.text === "string" ? item.text.trim() : "",
+      duration_ms: durationMs,
+      positive_styles: positiveStyles,
+      negative_styles: negativeStyles,
+      context_adherence: adherence,
+    });
+  }
+
+  return chunks.length ? { chunks } : null;
+}
+
 function extractLyricsFromPlan(plan) {
   if (!plan || typeof plan !== "object") return "";
   const chunks = Array.isArray(plan.chunks) ? plan.chunks : Array.isArray(plan.sections) ? plan.sections : [];
@@ -231,7 +262,7 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (pathname === "/api/generate" && request.method === "POST") {
+  if (pathname === "/api/plan" && request.method === "POST") {
     if (!requireElevenLabs(response)) return;
     try {
       const body = await readRequestBody(request, 1024 * 1024);
@@ -242,7 +273,6 @@ const server = http.createServer(async (request, response) => {
         sendJson(response, 400, { error: "A composition instruction is required." });
         return;
       }
-
       const planRequest = {
         prompt,
         music_length_ms: durationMs,
@@ -251,7 +281,6 @@ const server = http.createServer(async (request, response) => {
       if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
         planRequest.source_composition_plan = input.sourceCompositionPlan;
       }
-
       const planResponse = await fetch(`${elevenLabsOrigin}/music/plan`, {
         method: "POST",
         headers: {
@@ -262,6 +291,53 @@ const server = http.createServer(async (request, response) => {
       });
       if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
       const compositionPlan = await planResponse.json();
+      sendJson(response, 200, {
+        compositionPlan,
+        lyrics: extractLyricsFromPlan(compositionPlan),
+      });
+    } catch (error) {
+      const status = error instanceof SyntaxError ? 400 : error.status || 502;
+      sendJson(response, status, { error: error.message || "Could not draft a composition plan." });
+    }
+    return;
+  }
+
+  if (pathname === "/api/generate" && request.method === "POST") {
+    if (!requireElevenLabs(response)) return;
+    try {
+      const body = await readRequestBody(request, 2 * 1024 * 1024);
+      const input = JSON.parse(body.toString("utf8"));
+      const customPlan = sanitizeCompositionPlan(input.compositionPlan);
+      let compositionPlan = customPlan;
+
+      if (!compositionPlan) {
+        const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
+        const durationMs = Math.max(15000, Math.min(600000, Number(input.durationMs) || 60000));
+        if (!prompt) {
+          sendJson(response, 400, { error: "A composition instruction or arrangement plan is required." });
+          return;
+        }
+
+        const planRequest = {
+          prompt,
+          music_length_ms: durationMs,
+          model_id: "music_v2_5",
+        };
+        if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
+          planRequest.source_composition_plan = input.sourceCompositionPlan;
+        }
+
+        const planResponse = await fetch(`${elevenLabsOrigin}/music/plan`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "xi-api-key": elevenLabsApiKey,
+          },
+          body: JSON.stringify(planRequest),
+        });
+        if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
+        compositionPlan = await planResponse.json();
+      }
 
       const musicResponse = await fetch(`${elevenLabsOrigin}/music?output_format=mp3_48000_192`, {
         method: "POST",

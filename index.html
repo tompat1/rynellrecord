@@ -479,6 +479,124 @@
               </p>
             </section>
 
+            <section class="arrangement-suite" id="arrangementSuite" aria-labelledby="arrangement-title">
+              <header class="arrangement-header">
+                <div>
+                  <span class="micro-label">Song arrangement · daisy-chain sections</span>
+                  <h4 id="arrangement-title">Timeline &amp; section blocks</h4>
+                </div>
+                <div class="arrangement-meta">
+                  <div class="arrangement-totals">
+                    <strong id="arrangementTotalTime">01:00</strong>
+                    <span id="arrangementCount">4 sections · max 10:00</span>
+                  </div>
+                  <div class="arrangement-header-actions">
+                    <button class="field-action-button" id="buildArrangementButton" type="button">Auto-arrange</button>
+                    <button class="field-action-button is-accent" id="draftPlanButton" type="button">Draft with ElevenLabs</button>
+                  </div>
+                </div>
+              </header>
+
+              <div class="arrangement-add-bar" role="group" aria-label="Add section block">
+                <span class="micro-label">Add block</span>
+                <button class="add-block-chip" type="button" data-add-role="intro">+ Intro</button>
+                <button class="add-block-chip" type="button" data-add-role="verse">+ Verse</button>
+                <button class="add-block-chip" type="button" data-add-role="chorus">+ Chorus</button>
+                <button class="add-block-chip" type="button" data-add-role="buildup">+ Build-up</button>
+                <button class="add-block-chip" type="button" data-add-role="solo">+ Solo</button>
+                <button class="add-block-chip" type="button" data-add-role="slower">+ Slower</button>
+                <button class="add-block-chip" type="button" data-add-role="breakdown">+ Breakdown</button>
+                <button class="add-block-chip" type="button" data-add-role="outro">+ Outro</button>
+              </div>
+
+              <div class="timeline-viewport">
+                <div class="timeline-canvas" id="timelineCanvas">
+                  <div class="timeline-ruler" id="timelineRuler" aria-hidden="true"></div>
+                  <div class="timeline-track" id="timelineTrack" role="list" aria-label="Song section blocks"></div>
+                </div>
+              </div>
+              <p class="timeline-hint">
+                Drag blocks to reorder. Drag a block’s right edge to lengthen or shorten it (3s–2:00 per block; total length updates automatically).
+              </p>
+
+              <div class="section-inspector" id="sectionInspector" aria-labelledby="inspectorTitle">
+                <div class="inspector-head">
+                  <div>
+                    <span class="micro-label" id="inspectorRange">00:00 – 00:15</span>
+                    <h5 id="inspectorTitle">Intro</h5>
+                  </div>
+                  <div class="inspector-actions">
+                    <button class="field-action-button" id="moveSectionLeft" type="button" title="Move section earlier">← Earlier</button>
+                    <button class="field-action-button" id="moveSectionRight" type="button" title="Move section later">Later →</button>
+                    <button class="field-action-button" id="duplicateSectionButton" type="button">Duplicate</button>
+                    <button class="field-action-button is-danger" id="removeSectionButton" type="button">Remove</button>
+                  </div>
+                </div>
+
+                <div class="inspector-grid">
+                  <label class="field-label" for="sectionNameInput">
+                    <span>Section name</span>
+                    <input id="sectionNameInput" type="text" autocomplete="off" />
+                  </label>
+                  <label class="field-label" for="sectionRoleSelect">
+                    <span>Section type</span>
+                    <select id="sectionRoleSelect">
+                      <option value="intro">Intro</option>
+                      <option value="verse">Verse</option>
+                      <option value="chorus">Chorus</option>
+                      <option value="buildup">Build-up</option>
+                      <option value="solo">Solo / instrumental</option>
+                      <option value="slower">Slower / rubato</option>
+                      <option value="breakdown">Breakdown / sparse</option>
+                      <option value="outro">Outro</option>
+                    </select>
+                  </label>
+                  <label class="field-label" for="sectionCarrySelect">
+                    <span>Carry forward in this block</span>
+                    <select id="sectionCarrySelect">
+                      <option value="the atmosphere, pacing, and instrumental character">Atmosphere &amp; character</option>
+                      <option value="the melodic contour as a transformed new motif">Main melodic contour</option>
+                      <option value="the rhythmic pulse and phrase lengths">Rhythm &amp; phrasing</option>
+                      <option value="the arrangement arc and dynamic shape">Arrangement &amp; dynamics</option>
+                    </select>
+                  </label>
+                  <label class="field-label" for="sectionDurationInput">
+                    <span>Block length <output id="sectionDurationOutput">15s</output></span>
+                    <input id="sectionDurationInput" type="range" min="3" max="120" value="15" step="1" />
+                  </label>
+                </div>
+
+                <div class="inspector-instruments">
+                  <span class="micro-label">Instruments active in this block</span>
+                  <div class="inspector-instrument-chips" id="sectionInstrumentChips"></div>
+                </div>
+
+                <div class="inspector-styles">
+                  <div class="style-chip-group">
+                    <span class="micro-label">✓ Positive styles &amp; cues</span>
+                    <div class="style-chip-list" id="sectionPositiveTags"></div>
+                    <div class="style-tag-add">
+                      <input id="addPositiveTagInput" type="text" placeholder="Add style (e.g. rising fiddle, warm swell)…" autocomplete="off" />
+                      <button class="field-action-button" id="addPositiveTagButton" type="button">+ Add</button>
+                    </div>
+                  </div>
+                  <div class="style-chip-group">
+                    <span class="micro-label">− Avoid in this block</span>
+                    <div class="style-chip-list" id="sectionNegativeTags"></div>
+                    <div class="style-tag-add">
+                      <input id="addNegativeTagInput" type="text" placeholder="Avoid (e.g. drums, heavy distortion)…" autocomplete="off" />
+                      <button class="field-action-button" id="addNegativeTagButton" type="button">+ Add</button>
+                    </div>
+                  </div>
+                </div>
+
+                <label class="field-label" for="sectionLyricsInput">
+                  <span>Section lyrics or performance cue</span>
+                  <textarea id="sectionLyricsInput" rows="3" placeholder="Leave empty for instrumental, write lyrics lines, or add cues like {solo fiddle enters}…"></textarea>
+                </label>
+              </div>
+            </section>
+
             <div class="prompt-ledger">
               <span class="micro-label">Composition instruction</span>
               <p id="promptPreview">Load and analyze a fragment to inherit its useful musical evidence.</p>
