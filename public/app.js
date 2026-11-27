@@ -67,7 +67,14 @@ function extensionFor(type) {
 
 function recordingFilename(type) {
   const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
-  return `landsvag-LAND-ONUDY2-${stamp}.${extensionFor(type)}`;
+  const rawSource = document.querySelector("#sourceUrlInput")?.value.trim() || elements.source.textContent || "tab-audio";
+  let slug = "tab-audio";
+  try {
+    slug = new URL(rawSource).hostname.replace(/^www\./, "").replace(/[^a-z0-9]+/gi, "-");
+  } catch {
+    slug = rawSource.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "tab-audio";
+  }
+  return `rynell-${slug}-${stamp}.${extensionFor(type)}`;
 }
 
 function formatBytes(bytes) {
@@ -305,7 +312,7 @@ async function prepareOutputFile() {
     recordedBytes = 0;
     updateStorageDisplay();
     elements.storageMode.textContent = `Ready · ${fileHandle.name}`;
-    elements.note.innerHTML = "Output file ready. Click <strong>Select tab &amp; record</strong>, choose Landsväg, and turn on <strong>Share tab audio</strong>.";
+    elements.note.innerHTML = "Output file ready. Click <strong>Select tab &amp; record</strong>, choose the tab playing music, and turn on <strong>Share tab audio</strong>.";
     setStartLabel("Select tab & record");
     setState("prepared");
     elements.start.focus();
@@ -353,7 +360,7 @@ async function startRecording() {
   }
 
   setState("selecting");
-  elements.note.innerHTML = "In the picker, choose <strong>Landsväg</strong> and switch on <strong>Share tab audio</strong>.";
+  elements.note.innerHTML = "In the picker, choose <strong>any open tab playing music</strong> and switch on <strong>Share tab audio</strong>.";
 
   try {
     displayStream = await navigator.mediaDevices.getDisplayMedia({
@@ -417,11 +424,11 @@ async function startRecording() {
     resetVisuals();
     setState(outputPrepared ? "prepared" : "idle");
     elements.note.innerHTML = outputPrepared
-      ? "Output file ready. Click <strong>Select tab &amp; record</strong> to try choosing the Landsväg tab again."
-      : "Choose an output file, then select the <strong>Landsväg tab</strong> with <strong>Share tab audio</strong> on.";
+      ? "Output file ready. Click <strong>Select tab &amp; record</strong> to try choosing your music tab again."
+      : "Choose an output file, then select <strong>any open browser tab playing music</strong> with <strong>Share tab audio</strong> on.";
 
     if (error.message === "NO_AUDIO_TRACK") {
-      showToast("No audio track was shared. Start again, choose the Landsväg tab, and turn on “Share tab audio.”");
+      showToast("No audio track was shared. Start again, choose the tab playing music, and turn on “Share tab audio.”");
     } else if (error.name !== "NotAllowedError") {
       showToast(`Capture could not start: ${error.message || "unknown browser error"}`);
     }
@@ -501,6 +508,7 @@ async function finishRecording() {
 
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(blob);
+  window.rynellLatestRecording = { blob, filename };
 
   elements.preview.src = previewUrl;
   elements.download.href = previewUrl;

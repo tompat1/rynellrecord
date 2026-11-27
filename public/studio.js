@@ -88,6 +88,23 @@ const studio = {
   deckPrevButton: document.querySelector("#deckPrevButton"),
   deckNextButton: document.querySelector("#deckNextButton"),
   libraryOutputButton: document.querySelector("#libraryOutputButton"),
+  sourcePickerForm: document.querySelector("#sourcePickerForm"),
+  sourceUrlInput: document.querySelector("#sourceUrlInput"),
+  activeSourceTitle: document.querySelector("#activeSourceTitle"),
+  scanSourceUrlButton: document.querySelector("#scanSourceUrlButton"),
+  openSourceTabButton: document.querySelector("#openSourceTabButton"),
+  quickCaptureTabButton: document.querySelector("#quickCaptureTabButton"),
+  sourcePresets: document.querySelector("#sourcePresets"),
+  sourceTrackList: document.querySelector("#sourceLibrary > .track-list"),
+  sourceLibraryKicker: document.querySelector("#sourceLibraryKicker"),
+  sourceLibraryTitle: document.querySelector("#source-library-title"),
+  sourceLibrarySubtitle: document.querySelector("#sourceLibrarySubtitle"),
+  sourceLibraryStats: document.querySelector("#sourceLibraryStats"),
+  downloadAllButton: document.querySelector("#downloadAllButton"),
+  sourceModeButton: document.querySelector("#sourceModeButton"),
+  recordModeButton: document.querySelector("#recordModeButton"),
+  startCaptureButton: document.querySelector("#startButton"),
+  saveTakeToLibraryButton: document.querySelector("#saveTakeToLibraryButton"),
   projectTitleInput: document.querySelector("#projectTitleInput"),
   savedProjectsSelect: document.querySelector("#savedProjectsSelect"),
   saveProjectButton: document.querySelector("#saveProjectButton"),
@@ -130,6 +147,8 @@ const studioState = {
   activeLibraryRow: null,
   selectedOutputSinkId: "",
   selectedOutputLabel: "",
+  discoveredSource: null,
+  defaultTrackListHtml: "",
 };
 
 const PX_PER_SECOND = 5.5;
@@ -2469,6 +2488,279 @@ window.addEventListener("beforeunload", () => {
   if (studioState.generatedUrl) URL.revokeObjectURL(studioState.generatedUrl);
 });
 
+function loadRecentSourceUrls() {
+  try {
+    const raw = window.localStorage.getItem("rynell.recentSources");
+    const list = JSON.parse(raw || "[]");
+    return Array.isArray(list) ? list.slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSourceUrl(url, label) {
+  const existing = loadRecentSourceUrls().filter((item) => item.url !== url);
+  existing.unshift({ url, label: label || url });
+  try {
+    window.localStorage.setItem("rynell.recentSources", JSON.stringify(existing.slice(0, 6)));
+  } catch {
+    // Ignore storage quota errors.
+  }
+  renderRecentSourcePresets();
+}
+
+function renderRecentSourcePresets() {
+  if (!studio.sourcePresets) return;
+  const recent = loadRecentSourceUrls();
+  const baseChips = [
+    { label: "Any open tab", url: "", kind: "tab" },
+    { label: "Landsväg · LAND–ONUDY2", url: "https://landsvag.magnusengstrom.com/?seed=LAND-ONUDY2", kind: "landsvag" },
+  ];
+  const merged = [...baseChips];
+  recent.forEach((item) => {
+    if (!merged.some((existing) => existing.url === item.url)) merged.push({ label: item.label, url: item.url, kind: "recent" });
+  });
+  studio.sourcePresets.replaceChildren(...merged.map((preset) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "source-preset-chip";
+    button.textContent = preset.label;
+    button.addEventListener("click", () => {
+      studio.sourceUrlInput.value = preset.url;
+      if (!preset.url) {
+        studio.activeSourceTitle.textContent = "Any open browser tab · click Record open tab";
+        studio.recordModeButton?.click();
+      } else if (preset.kind === "landsvag") {
+        restoreDefaultLandsvagLibrary();
+        studio.activeSourceTitle.textContent = "Landsväg · LAND–ONUDY2 (preset)";
+        studio.sourceModeButton?.click();
+      } else {
+        scanDynamicSourceUrl(preset.url);
+      }
+    });
+    return button;
+  }));
+}
+
+function restoreDefaultLandsvagLibrary() {
+  if (!studio.sourceTrackList || !studioState.defaultTrackListHtml) return;
+  studioState.discoveredSource = null;
+  studio.sourceTrackList.innerHTML = studioState.defaultTrackListHtml;
+  studio.sourceLibraryKicker.textContent = "Direct source · Landsväg preset";
+  studio.sourceLibraryTitle.textContent = "Source soundtrack files";
+  studio.sourceLibrarySubtitle.textContent = "Paste any URL in the source picker above to scan for audio files, or preview the Landsväg preset and your saved D1 library below.";
+  studio.sourceLibraryStats.innerHTML = "<strong>6 tracks</strong> · Landsväg preset";
+  studio.downloadAllButton.href = "/download/all";
+  studio.downloadAllButton.download = "landsvag-original-soundtrack.zip";
+  studio.downloadAllButton.hidden = false;
+  studio.sourceTrackList.querySelectorAll(".track-row").forEach((row) => {
+    bindTrackRowPlayback(row);
+    row.querySelector(".track-analyze")?.addEventListener("click", async () => {
+      studio.modeButton.click();
+      await loadLibraryTrack(row.dataset.file);
+      studio.panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+  refreshOriginalThumbs();
+}
+
+function renderDiscoveredSourceTracks(discovery) {
+  studioState.discoveredSource = discovery;
+  studio.activeSourceTitle.textContent = `${discovery.sourceTitle} · ${discovery.tracks.length} audio file${discovery.tracks.length === 1 ? "" : "s"}`;
+  studio.sourceLibraryKicker.textContent = `Discovered from ${discovery.sourceHost}`;
+  studio.sourceLibraryTitle.textContent = discovery.sourceTitle;
+  studio.sourceLibrarySubtitle.textContent = discovery.tracks.length
+    ? `Found ${discovery.tracks.length} direct audio file${discovery.tracks.length === 1 ? "" : "s"} at ${discovery.sourceUrl}. Play continuously through your shared speaker output, save to D1, or analyze.`
+    : `No direct audio files were exposed in the page markup for ${discovery.sourceHost} (common on streaming apps). Click “Open tab” and “Record open tab” above to capture its live tab audio instead.`;
+  studio.sourceLibraryStats.innerHTML = `<strong>${discovery.tracks.length} track${discovery.tracks.length === 1 ? "" : "s"}</strong> · ${discovery.sourceHost}`;
+  studio.downloadAllButton.hidden = discovery.tracks.length === 0;
+
+  if (!discovery.tracks.length) {
+    studio.sourceTrackList.replaceChildren();
+    return;
+  }
+
+  studio.sourceTrackList.replaceChildren(...discovery.tracks.map((track, index) => {
+    const row = document.createElement("li");
+    row.className = "track-row";
+    row.dataset.src = track.proxyUrl;
+    row.dataset.remoteUrl = track.url;
+
+    const num = document.createElement("span");
+    num.className = "track-number";
+    num.textContent = String(index + 1).padStart(2, "0");
+
+    const thumbWrap = document.createElement("div");
+    thumbWrap.className = "track-thumb-wrap";
+    const placeholder = document.createElement("div");
+    placeholder.className = "track-thumb-button";
+    placeholder.textContent = track.filename.split(".").pop()?.toUpperCase().slice(0, 4) || "AUD";
+    thumbWrap.append(placeholder);
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "track-title";
+    const title = document.createElement("strong");
+    title.textContent = track.title;
+    const filename = document.createElement("span");
+    filename.textContent = track.filename;
+    titleWrap.append(title, filename);
+
+    const playControl = document.createElement("div");
+    playControl.className = "track-play-control";
+    const playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "track-play-button";
+    playBtn.setAttribute("aria-label", `Play ${track.title}`);
+    playBtn.innerHTML = '<span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span>';
+    const progress = document.createElement("div");
+    progress.className = "track-progress";
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-valuemin", "0");
+    progress.setAttribute("aria-valuemax", "100");
+    progress.setAttribute("aria-valuenow", "0");
+    progress.innerHTML = '<i class="track-progress-fill"></i>';
+    playControl.append(playBtn, progress);
+
+    const durStat = document.createElement("div");
+    durStat.className = "track-stat";
+    durStat.innerHTML = '<span>Length</span><strong class="track-duration">—</strong>';
+
+    const sizeStat = document.createElement("div");
+    sizeStat.className = "track-stat";
+    sizeStat.innerHTML = `<span>Source</span><strong>${track.sizeBytes ? humanFileSize(track.sizeBytes) : "URL"}</strong>`;
+
+    const download = document.createElement("a");
+    download.className = "track-download";
+    download.href = track.downloadUrl;
+    download.download = track.filename;
+    download.textContent = "Download";
+
+    const analyzeBtn = document.createElement("button");
+    analyzeBtn.className = "track-analyze";
+    analyzeBtn.type = "button";
+    analyzeBtn.innerHTML = 'Analyze <span aria-hidden="true">→</span>';
+    analyzeBtn.addEventListener("click", async () => {
+      studio.modeButton.click();
+      try {
+        const res = await fetch(track.proxyUrl);
+        if (!res.ok) throw new Error(`Audio returned ${res.status}`);
+        const blob = await res.blob();
+        studioState.sourceMediaId = null;
+        await loadAudioBlob(blob, track.filename);
+        studio.panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (error) {
+        studioToast(`Could not load audio for analysis: ${error.message}`);
+      }
+    });
+
+    row.append(num, thumbWrap, titleWrap, playControl, durStat, sizeStat, download, analyzeBtn);
+    bindTrackRowPlayback(row);
+    return row;
+  }));
+}
+
+async function scanDynamicSourceUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) {
+    studioToast("Paste a music page URL or direct audio link to scan.");
+    studio.sourceUrlInput?.focus();
+    return;
+  }
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  studio.sourceUrlInput.value = normalized;
+  const originalLabel = studio.scanSourceUrlButton.innerHTML;
+  studio.scanSourceUrlButton.disabled = true;
+  studio.scanSourceUrlButton.textContent = "Scanning…";
+  try {
+    const response = await fetch(`/api/discover?url=${encodeURIComponent(normalized)}`);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `Discovery returned ${response.status}`);
+    saveRecentSourceUrl(payload.sourceUrl || normalized, payload.sourceTitle || payload.sourceHost);
+    renderDiscoveredSourceTracks(payload);
+    studio.sourceModeButton?.click();
+    if (payload.tracks.length) {
+      studioToast(`Found ${payload.tracks.length} audio file${payload.tracks.length === 1 ? "" : "s"} from ${payload.sourceHost}.`);
+    } else {
+      studioToast(`No direct audio files found on ${payload.sourceHost}. Use “Open tab” + “Record open tab” to capture live audio.`);
+    }
+  } catch (error) {
+    studioToast(`Could not scan URL: ${error.message}`);
+  } finally {
+    studio.scanSourceUrlButton.disabled = false;
+    studio.scanSourceUrlButton.innerHTML = originalLabel;
+  }
+}
+
+studio.sourcePickerForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  scanDynamicSourceUrl(studio.sourceUrlInput.value);
+});
+
+studio.openSourceTabButton?.addEventListener("click", () => {
+  const raw = studio.sourceUrlInput.value.trim();
+  if (!raw) {
+    studioToast("Enter a URL first, or click “Record open tab” to capture any tab you already have open.");
+    studio.sourceUrlInput.focus();
+    return;
+  }
+  const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  studio.sourceUrlInput.value = normalized;
+  studio.activeSourceTitle.textContent = `${new URL(normalized).hostname} · opened in tab`;
+  window.open(normalized, "_blank", "noopener");
+});
+
+studio.quickCaptureTabButton?.addEventListener("click", () => {
+  studio.recordModeButton?.click();
+  studio.startCaptureButton?.click();
+});
+
+studio.downloadAllButton?.addEventListener("click", async (event) => {
+  if (!studioState.discoveredSource?.tracks?.length) return;
+  event.preventDefault();
+  studioToast("Packaging discovered tracks into a ZIP…");
+  try {
+    const res = await fetch("/api/zip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: studioState.discoveredSource.sourceTitle,
+        tracks: studioState.discoveredSource.tracks.map((item) => ({ filename: item.filename, url: item.url })),
+      }),
+    });
+    if (!res.ok) throw new Error(`ZIP returned ${res.status}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${(studioState.discoveredSource.sourceTitle || "source-tracks").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48)}.zip`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    studioToast(`Could not package ZIP: ${error.message}`);
+  }
+});
+
+studio.saveTakeToLibraryButton?.addEventListener("click", async () => {
+  const latest = window.rynellLatestRecording;
+  if (!latest?.blob) {
+    studioToast("Record a take first before saving to the library.");
+    return;
+  }
+  try {
+    const file = new File([latest.blob], latest.filename || `rynell-recording-${Date.now()}.webm`, { type: latest.blob.type || "audio/webm" });
+    const saved = await addFileToSavedLibrary(file, "recorded");
+    if (saved) studioToast(`Saved recording "${saved.title}" to your Cloudflare D1 library.`);
+  } catch (error) {
+    studioToast(`Could not save recording to library: ${error.message}`);
+  }
+});
+
+if (studio.sourceTrackList) {
+  studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
+}
+renderRecentSourcePresets();
 initSharedLibraryDeck();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 buildDefaultArrangement(Number(studio.duration.value) || 60);

@@ -168,6 +168,66 @@ async function generateTrackThumbnail(env, filenameOrTitle, customFilename = nul
   }
 }
 
+function isSafePublicHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost"
+      || host === "0.0.0.0"
+      || host === "::1"
+      || host.endsWith(".local")
+      || host.endsWith(".internal")
+      || /^127\./.test(host)
+      || /^10\./.test(host)
+      || /^192\.168\./.test(host)
+      || /^169\.254\./.test(host)
+      || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function titleFromFilename(name) {
+  return String(name || "Audio track")
+    .replace(/\.[^.]+$/, "")
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase()) || "Audio track";
+}
+
+function discoverAudioUrlsInText(text, baseUrl) {
+  const found = new Map();
+  const audioPattern = /(?:https?:\/\/[^\s"'<>`\\)]+|\/[^\s"'<>`\\)]+|\.{0,2}\/[^\s"'<>`\\)]+|[\w.-]+\/[\w./-]+)\.(?:m4a|mp3|wav|ogg|opus|flac|aac)(?:\?[^\s"'<>`\\)]*)?/gi;
+  const matches = text.match(audioPattern) || [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[),.;'"]+$/, "");
+    try {
+      const resolved = new URL(cleaned, baseUrl);
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") continue;
+      const href = resolved.href;
+      if (found.has(href)) continue;
+      const filename = decodeURIComponent(resolved.pathname.split("/").pop() || "audio.mp3");
+      found.set(href, {
+        title: titleFromFilename(filename),
+        filename,
+        url: href,
+        proxyUrl: `/api/proxy-audio?url=${encodeURIComponent(href)}`,
+        downloadUrl: `/api/proxy-audio?url=${encodeURIComponent(href)}&download=1`,
+      });
+    } catch {
+      // Skip malformed relative URLs.
+    }
+  }
+  return [...found.values()].slice(0, 60);
+}
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -813,6 +873,145 @@ export default {
         });
       } catch (error) {
         return jsonResponse({ error: error.message || "Music generation failed." }, 502);
+      }
+    }
+
+    // --- Dynamic URL Audio Discovery, Proxy & ZIP ---
+    if (pathname === "/api/discover" && request.method === "GET") {
+      const target = isSafePublicHttpUrl(url.searchParams.get("url") || "");
+      if (!target) {
+        return jsonResponse({ error: "Enter a valid public http:// or https:// URL." }, 400);
+      }
+      try {
+        const upstream = await fetch(target.href, {
+          headers: { Accept: "text/html,application/json,audio/*,*/*;q=0.8" },
+          redirect: "follow",
+        });
+        if (!upstream.ok) {
+          return jsonResponse({ error: `Source returned HTTP ${upstream.status}.` }, 502);
+        }
+        const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
+        const finalUrl = upstream.url || target.href;
+
+        if (contentType.startsWith("audio/") || /\.(m4a|mp3|wav|ogg|opus|flac|aac)(\?|$)/i.test(finalUrl)) {
+          const filename = decodeURIComponent(new URL(finalUrl).pathname.split("/").pop() || "audio-track.mp3");
+          const sizeBytes = Number(upstream.headers.get("content-length")) || null;
+          return jsonResponse({
+            kind: "direct",
+            sourceTitle: titleFromFilename(filename),
+            sourceHost: new URL(finalUrl).host,
+            sourceUrl: finalUrl,
+            tracks: [{
+              title: titleFromFilename(filename),
+              filename,
+              url: finalUrl,
+              proxyUrl: `/api/proxy-audio?url=${encodeURIComponent(finalUrl)}`,
+              downloadUrl: `/api/proxy-audio?url=${encodeURIComponent(finalUrl)}&download=1`,
+              sizeBytes,
+              mimeType: contentType || "audio/mpeg",
+            }],
+          });
+        }
+
+        const html = (await upstream.text()).slice(0, 500000);
+        const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+        const sourceTitle = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim() : new URL(finalUrl).host;
+        const tracks = discoverAudioUrlsInText(html, finalUrl);
+
+        // If no direct audio URLs were in the HTML, also inspect up to 3 same-origin module/script bundles.
+        if (!tracks.length) {
+          const scriptMatches = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].slice(0, 3);
+          const pageOrigin = new URL(finalUrl).origin;
+          for (const match of scriptMatches) {
+            try {
+              const scriptUrl = new URL(match[1], finalUrl);
+              if (scriptUrl.origin !== pageOrigin) continue;
+              const scriptRes = await fetch(scriptUrl.href);
+              if (!scriptRes.ok) continue;
+              const scriptText = (await scriptRes.text()).slice(0, 400000);
+              for (const item of discoverAudioUrlsInText(scriptText, finalUrl)) {
+                if (!tracks.some((existing) => existing.url === item.url)) tracks.push(item);
+              }
+              if (tracks.length >= 20) break;
+            } catch {
+              // Ignore unreachable scripts.
+            }
+          }
+        }
+
+        return jsonResponse({
+          kind: "page",
+          sourceTitle,
+          sourceHost: new URL(finalUrl).host,
+          sourceUrl: finalUrl,
+          tracks,
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not inspect that URL." }, 502);
+      }
+    }
+
+    if (pathname === "/api/proxy-audio" && request.method === "GET") {
+      const target = isSafePublicHttpUrl(url.searchParams.get("url") || "");
+      if (!target) return new Response("Invalid audio URL", { status: 400 });
+      try {
+        const headers = {};
+        const range = request.headers.get("Range");
+        if (range) headers.Range = range;
+        const upstream = await fetch(target.href, { headers, redirect: "follow" });
+        if (!upstream.ok && upstream.status !== 206) {
+          return new Response(`Upstream returned ${upstream.status}`, { status: 502 });
+        }
+        const filename = decodeURIComponent(target.pathname.split("/").pop() || "audio.mp3").replace(/"/g, "");
+        const responseHeaders = new Headers();
+        responseHeaders.set("Content-Type", upstream.headers.get("content-type") || "audio/mpeg");
+        const contentLength = upstream.headers.get("content-length");
+        if (contentLength) responseHeaders.set("Content-Length", contentLength);
+        const contentRange = upstream.headers.get("content-range");
+        if (contentRange) responseHeaders.set("Content-Range", contentRange);
+        responseHeaders.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+        responseHeaders.set("Cache-Control", "no-store");
+        if (url.searchParams.get("download") === "1") {
+          responseHeaders.set("Content-Disposition", `attachment; filename="${filename}"`);
+        }
+        return new Response(upstream.body, {
+          status: upstream.status,
+          headers: responseHeaders,
+        });
+      } catch (error) {
+        return new Response(`Could not fetch audio: ${error.message}`, { status: 502 });
+      }
+    }
+
+    if (pathname === "/api/zip" && request.method === "POST") {
+      try {
+        const input = await request.json();
+        const items = Array.isArray(input.tracks) ? input.tracks.slice(0, 20) : [];
+        if (!items.length) return jsonResponse({ error: "No tracks provided for ZIP." }, 400);
+        const files = [];
+        for (const item of items) {
+          const target = isSafePublicHttpUrl(item.url || "");
+          if (!target) continue;
+          const upstream = await fetch(target.href, { redirect: "follow" });
+          if (!upstream.ok) continue;
+          const data = new Uint8Array(await upstream.arrayBuffer());
+          const name = String(item.filename || target.pathname.split("/").pop() || `track-${files.length + 1}.mp3`).replace(/[^a-zA-Z0-9._ -]/g, "_");
+          files.push({ name, data });
+        }
+        if (!files.length) return jsonResponse({ error: "None of the tracks could be fetched." }, 502);
+        const zip = createStoreZip(files);
+        const zipName = `${String(input.title || "rynell-source-tracks").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50) || "tracks"}.zip`;
+        return new Response(zip, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/zip",
+            "Content-Length": String(zip.byteLength),
+            "Content-Disposition": `attachment; filename="${zipName}"`,
+            "Cache-Control": "no-store",
+          },
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not build ZIP archive." }, 502);
       }
     }
 
