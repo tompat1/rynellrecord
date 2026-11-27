@@ -334,22 +334,6 @@
             </div>
           </div>
 
-          <div class="library-deck" id="libraryDeck" aria-label="Shared library player">
-            <div class="deck-now-playing">
-              <img class="deck-thumb" id="deckThumb" src="/thumbs/the-fiddles-last-bow.jpg" alt="" width="44" height="44" />
-              <div class="deck-meta">
-                <span class="micro-label" id="deckCounter">Shared output · ready</span>
-                <strong id="deckTitle">Select any track to play through the list</strong>
-              </div>
-            </div>
-            <div class="deck-controls">
-              <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">Prev</button>
-              <audio id="libraryMasterPlayer" controls preload="metadata" x-webkit-airplay="allow"></audio>
-              <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">Next</button>
-              <button class="deck-output-button" id="libraryOutputButton" type="button" hidden>Speakers</button>
-            </div>
-          </div>
-
           <ol class="track-list" id="sourceTrackList">
             <li class="track-row" data-file="the-fiddles-last-bow.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow.m4a">
               <span class="track-number">01</span>
@@ -948,6 +932,22 @@
         <span>Keep the passing sound.</span>
         <span>Capture. Study. Create.</span>
       </footer>
+
+      <aside class="library-deck" id="libraryDeck" aria-label="Persistent audio player">
+        <div class="deck-now-playing">
+          <img class="deck-thumb" id="deckThumb" src="/thumbs/the-fiddles-last-bow.jpg" alt="" width="44" height="44" />
+          <div class="deck-meta">
+            <span class="micro-label" id="deckCounter">Shared output · ready</span>
+            <strong id="deckTitle">Select any track to play through the list</strong>
+          </div>
+        </div>
+        <div class="deck-controls">
+          <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">Prev</button>
+          <audio id="libraryMasterPlayer" controls preload="metadata" x-webkit-airplay="allow"></audio>
+          <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">Next</button>
+          <button class="deck-output-button" id="libraryOutputButton" type="button" hidden>Speakers</button>
+        </div>
+      </aside>
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

@@ -1597,6 +1597,30 @@ function initSharedLibraryDeck() {
   studio.deckPrevButton?.addEventListener("click", () => stepLibraryTrack(-1));
   studio.deckNextButton?.addEventListener("click", () => stepLibraryTrack(1));
 
+  // Mirror any other audio playback (Capture take or Compose generated track) into the persistent bottom dock.
+  const bindSecondaryAudio = (audioEl, getLabel, getTitle) => {
+    if (!audioEl) return;
+    audioEl.addEventListener("play", () => {
+      if (!player.paused) player.pause();
+      studio.deckCounter.textContent = `Playing · ${getLabel()}`;
+      studio.deckTitle.textContent = getTitle();
+      if (studio.deckThumb) studio.deckThumb.src = "/assets/recorder-mark-orange.svg";
+    });
+    audioEl.addEventListener("pause", () => {
+      if (player.paused) studio.deckCounter.textContent = `Paused · ${getLabel()}`;
+    });
+  };
+  bindSecondaryAudio(
+    document.querySelector("#audioPreview"),
+    () => "Latest capture",
+    () => window.rynellLatestRecording?.filename || "Recorded tab audio",
+  );
+  bindSecondaryAudio(
+    studio.generatedAudio,
+    () => studioState.latestProvider || "Generated composition",
+    () => studio.projectTitleInput?.value.trim() || "New composition",
+  );
+
   // Expose native AirPlay (Safari) or selectAudioOutput/setSinkId (Chrome/Edge) picker on the shared player.
   const supportsAirPlay = typeof player.webkitShowPlaybackTargetPicker === "function";
   const supportsSelectOutput = Boolean(navigator.mediaDevices?.selectAudioOutput && typeof player.setSinkId === "function");
