@@ -87,6 +87,8 @@ const studio = {
   deckTitle: document.querySelector("#deckTitle"),
   deckPrevButton: document.querySelector("#deckPrevButton"),
   deckNextButton: document.querySelector("#deckNextButton"),
+  deckLoopButton: document.querySelector("#deckLoopButton"),
+  libraryLoopButton: document.querySelector("#libraryLoopButton"),
   libraryOutputButton: document.querySelector("#libraryOutputButton"),
   sourcePickerForm: document.querySelector("#sourcePickerForm"),
   sourceUrlInput: document.querySelector("#sourceUrlInput"),
@@ -147,6 +149,11 @@ const studioState = {
   activeLibraryRow: null,
   selectedOutputSinkId: "",
   selectedOutputLabel: "",
+  libraryLoop: false,
+  deckBaseVolume: 1,
+  deckFadeFrame: null,
+  deckDissolving: false,
+  deckTransitionId: 0,
   discoveredSource: null,
   defaultTrackListHtml: "",
   timelinePxPerSec: 5.5,
@@ -1501,13 +1508,59 @@ function syncActiveLibraryVisuals() {
   }
 }
 
-async function playLibraryRow(row, { restart = false } = {}) {
+function cancelDeckFade() {
+  if (studioState.deckFadeFrame) {
+    window.cancelAnimationFrame(studioState.deckFadeFrame);
+    studioState.deckFadeFrame = null;
+  }
+}
+
+function fadeDeckVolume(fromVol, toVol, durationMs) {
+  const player = studio.libraryMasterPlayer;
+  if (!player) return Promise.resolve();
+  cancelDeckFade();
+  const start = performance.now();
+  return new Promise((resolve) => {
+    const step = (now) => {
+      const progress = Math.min(1, (now - start) / Math.max(1, durationMs));
+      // Smooth sine ease-in-out dissolve curve
+      const eased = 0.5 - 0.5 * Math.cos(progress * Math.PI);
+      player.volume = Math.max(0, Math.min(1, fromVol + (toVol - fromVol) * eased));
+      if (progress < 1) {
+        studioState.deckFadeFrame = window.requestAnimationFrame(step);
+      } else {
+        studioState.deckFadeFrame = null;
+        resolve();
+      }
+    };
+    studioState.deckFadeFrame = window.requestAnimationFrame(step);
+  });
+}
+
+function nextLibraryRowAfter(currentRow, delta = 1) {
+  const rows = libraryTrackRows();
+  if (!rows.length) return null;
+  const currentIndex = rows.indexOf(currentRow);
+  if (currentIndex < 0) return rows[0];
+  const rawNext = currentIndex + delta;
+  if (rawNext >= 0 && rawNext < rows.length) return rows[rawNext];
+  if (studioState.libraryLoop) {
+    return rows[(rawNext + rows.length) % rows.length];
+  }
+  return null;
+}
+
+async function playLibraryRow(row, { restart = false, dissolve = true } = {}) {
   const player = studio.libraryMasterPlayer;
   if (!player || !row?.dataset.src) return;
   const src = row.dataset.src;
   const sameRow = studioState.activeLibraryRow === row;
 
   if (sameRow && !restart) {
+    cancelDeckFade();
+    studioState.deckDissolving = false;
+    if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
+    player.volume = studioState.deckBaseVolume;
     if (player.paused) {
       await player.play().catch(() => {});
     } else {
@@ -1517,6 +1570,16 @@ async function playLibraryRow(row, { restart = false } = {}) {
     return;
   }
 
+  const transitionId = ++studioState.deckTransitionId;
+  const wasPlaying = !player.paused && !player.ended && Boolean(studioState.activeLibraryRow);
+  studioState.deckDissolving = true;
+  if (studio.deckThumb) studio.deckThumb.classList.add("is-dissolving");
+
+  if (dissolve && wasPlaying && player.volume > 0.05) {
+    await fadeDeckVolume(player.volume, 0.02, 420);
+    if (transitionId !== studioState.deckTransitionId) return;
+  }
+
   studioState.activeLibraryRow = row;
   // Reusing the single persistent <audio> element preserves AirPlay / Cast / sinkId speaker routing.
   if (player.getAttribute("src") !== src) {
@@ -1524,20 +1587,33 @@ async function playLibraryRow(row, { restart = false } = {}) {
   }
   if (studioState.selectedOutputSinkId && typeof player.setSinkId === "function" && player.sinkId !== studioState.selectedOutputSinkId) {
     await player.setSinkId(studioState.selectedOutputSinkId).catch(() => {});
+    if (transitionId !== studioState.deckTransitionId) return;
   }
   player.currentTime = 0;
   row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+  if (dissolve) {
+    player.volume = 0.02;
+  } else {
+    player.volume = studioState.deckBaseVolume;
+  }
+
   await player.play().catch(() => {});
+  if (transitionId !== studioState.deckTransitionId) return;
   syncActiveLibraryVisuals();
+  if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
+
+  if (dissolve) {
+    await fadeDeckVolume(0.02, studioState.deckBaseVolume, wasPlaying ? 900 : 450);
+    if (transitionId !== studioState.deckTransitionId) return;
+  }
+  studioState.deckDissolving = false;
 }
 
 function stepLibraryTrack(delta) {
-  const rows = libraryTrackRows();
-  if (!rows.length) return;
-  const currentIndex = rows.indexOf(studioState.activeLibraryRow);
-  const nextIndex = currentIndex < 0 ? 0 : currentIndex + delta;
-  if (nextIndex < 0 || nextIndex >= rows.length) return;
-  playLibraryRow(rows[nextIndex], { restart: true });
+  const nextRow = nextLibraryRowAfter(studioState.activeLibraryRow, delta);
+  if (!nextRow) return;
+  playLibraryRow(nextRow, { restart: true, dissolve: true });
 }
 
 function loadLikedTracks() {
@@ -1662,6 +1738,11 @@ function initSharedLibraryDeck() {
   const player = studio.libraryMasterPlayer;
   if (!player) return;
 
+  player.addEventListener("volumechange", () => {
+    if (!studioState.deckDissolving && !studioState.deckFadeFrame && player.volume > 0.05) {
+      studioState.deckBaseVolume = player.volume;
+    }
+  });
   player.addEventListener("play", syncActiveLibraryVisuals);
   player.addEventListener("pause", syncActiveLibraryVisuals);
   player.addEventListener("timeupdate", () => {
@@ -1672,17 +1753,61 @@ function initSharedLibraryDeck() {
     const bar = row.querySelector(".track-progress");
     if (fill) fill.style.width = `${pct.toFixed(1)}%`;
     if (bar) bar.setAttribute("aria-valuenow", String(Math.round(pct)));
+
+    // Smoothly dissolve into the next track during the final 1.6 seconds
+    const remaining = player.duration - player.currentTime;
+    if (!studioState.deckDissolving && !player.paused && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
+      const upcoming = nextLibraryRowAfter(row, 1);
+      if (upcoming) {
+        studioState.deckDissolving = true;
+        fadeDeckVolume(player.volume, 0.02, Math.max(300, remaining * 900)).then(() => {
+          if (studioState.activeLibraryRow === row && !player.paused) {
+            playLibraryRow(upcoming, { restart: true, dissolve: true });
+          } else {
+            studioState.deckDissolving = false;
+            player.volume = studioState.deckBaseVolume;
+          }
+        });
+      }
+    }
   });
   player.addEventListener("ended", () => {
-    const rows = libraryTrackRows();
-    const currentIndex = rows.indexOf(studioState.activeLibraryRow);
-    const nextRow = currentIndex >= 0 ? rows[currentIndex + 1] : null;
+    if (studioState.deckDissolving) return;
+    const nextRow = nextLibraryRowAfter(studioState.activeLibraryRow, 1);
     if (nextRow) {
-      playLibraryRow(nextRow, { restart: true });
+      playLibraryRow(nextRow, { restart: true, dissolve: true });
     } else {
+      player.volume = studioState.deckBaseVolume;
       syncActiveLibraryVisuals();
     }
   });
+
+  // Forever loop toggle (synced across gallery toolbar & sticky deck, persisted in localStorage)
+  const applyLoopState = (enabled) => {
+    studioState.libraryLoop = Boolean(enabled);
+    const title = studioState.libraryLoop ? "Loop library: ON (plays continuously)" : "Loop library continuously";
+    for (const button of [studio.deckLoopButton, studio.libraryLoopButton]) {
+      if (!button) continue;
+      button.setAttribute("aria-pressed", String(studioState.libraryLoop));
+      button.title = title;
+    }
+    try {
+      window.localStorage.setItem("rynell.libraryLoop", studioState.libraryLoop ? "1" : "0");
+    } catch {
+      // Ignore storage restrictions.
+    }
+  };
+  try {
+    applyLoopState(window.localStorage.getItem("rynell.libraryLoop") === "1");
+  } catch {
+    applyLoopState(false);
+  }
+  const toggleLoop = () => {
+    applyLoopState(!studioState.libraryLoop);
+    studioToast(studioState.libraryLoop ? "Continuous loop enabled — library will play forever." : "Continuous loop turned off.");
+  };
+  studio.deckLoopButton?.addEventListener("click", toggleLoop);
+  studio.libraryLoopButton?.addEventListener("click", toggleLoop);
 
   studio.deckPrevButton?.addEventListener("click", () => stepLibraryTrack(-1));
   studio.deckNextButton?.addEventListener("click", () => stepLibraryTrack(1));

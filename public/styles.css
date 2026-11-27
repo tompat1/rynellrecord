@@ -1062,6 +1062,7 @@ select:disabled {
 }
 .deck-controls audio { flex: 1 1 200px; min-width: 0; height: 38px; }
 .deck-step-button,
+.deck-loop-button,
 .deck-output-button {
   min-height: 38px;
   padding: 6px 12px;
@@ -1072,13 +1073,28 @@ select:disabled {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
 }
+.deck-loop-button {
+  width: 38px;
+  padding: 0;
+}
+.deck-loop-button svg { width: 17px; height: 17px; }
 .deck-step-button:hover,
-.deck-output-button:hover {
+.deck-loop-button:hover,
+.deck-output-button:hover,
+.deck-loop-button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+.deck-thumb {
+  transition: opacity 280ms var(--ease);
+}
+.deck-thumb.is-dissolving { opacity: 0.25; }
 .deck-output-button[hidden] { display: none; }
 
 .track-list {
@@ -1139,7 +1155,8 @@ select:disabled {
   background: rgba(255, 116, 46, 0.1);
 }
 .track-icon-button.is-liked svg path { fill: currentColor; }
-.library-liked-filter[aria-pressed="true"] {
+.library-liked-filter[aria-pressed="true"],
+.library-loop-button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
