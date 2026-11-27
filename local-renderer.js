@@ -193,7 +193,7 @@
   }
 
   async function render(options) {
-    const duration = Math.max(15, Math.min(180, Number(options.duration) || 60));
+    const duration = Math.max(15, Math.min(600, Number(options.duration) || 60));
     const tempo = Math.max(58, Math.min(168, Number(options.tempo) || 96));
     const instrumentKeys = [...new Set((options.instruments || []).map(instrumentKey))];
     if (!instrumentKeys.length) instrumentKeys.push("fiddle");

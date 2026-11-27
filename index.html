@@ -403,12 +403,18 @@
                   </select>
                 </label>
 
-                <label class="field-label" for="trackTheme">
-                  <span>Main theme or scene</span>
+                <div class="field-box">
+                  <div class="field-head">
+                    <label for="trackTheme">Main theme or scene</label>
+                    <div class="field-actions">
+                      <button class="field-action-button" id="copyThemeButton" type="button">Copy</button>
+                      <button class="field-action-button" id="saveThemeButton" type="button">Save</button>
+                    </div>
+                  </div>
                   <textarea id="trackTheme" rows="3" placeholder="A winter road home, seen at first light…"></textarea>
-                </label>
+                </div>
 
-                <div class="field-pair">
+                <div class="field-trio">
                   <label class="field-label" for="vocalMode">
                     <span>Voice</span>
                     <select id="vocalMode">
@@ -417,24 +423,55 @@
                       <option value="provided">Use my lyrics</option>
                     </select>
                   </label>
+                  <label class="field-label" for="vocalistGender">
+                    <span>Singer</span>
+                    <select id="vocalistGender" disabled>
+                      <option value="any">Any voice</option>
+                      <option value="female">Female</option>
+                      <option value="male">Male</option>
+                      <option value="duet">Male &amp; female duet</option>
+                    </select>
+                  </label>
                   <label class="field-label" for="lyricLanguage">
                     <span>Language</span>
                     <input id="lyricLanguage" type="text" value="English" autocomplete="off" />
                   </label>
                 </div>
 
-                <label class="field-label lyrics-field" id="lyricsField" for="trackLyrics" hidden>
-                  <span>Lyrics</span>
-                  <textarea id="trackLyrics" rows="5" placeholder="Write verses and chorus here…"></textarea>
-                </label>
-
-                <label class="duration-field" for="trackDuration">
-                  <span>Length</span>
-                  <input id="trackDuration" type="range" min="15" max="180" value="60" step="5" />
-                  <output id="trackDurationOutput">1:00</output>
-                </label>
+                <div class="duration-control">
+                  <label class="duration-field" for="trackDuration">
+                    <span>Length</span>
+                    <input id="trackDuration" type="range" min="15" max="600" value="60" step="5" />
+                    <output id="trackDurationOutput">1:00</output>
+                  </label>
+                  <div class="duration-presets" role="group" aria-label="Quick song length">
+                    <button class="duration-preset is-active" type="button" data-duration="60" aria-pressed="true">1:00</button>
+                    <button class="duration-preset" type="button" data-duration="120" aria-pressed="false">2:00</button>
+                    <button class="duration-preset" type="button" data-duration="180" aria-pressed="false">3:00</button>
+                    <button class="duration-preset" type="button" data-duration="300" aria-pressed="false">5:00</button>
+                    <button class="duration-preset" type="button" data-duration="480" aria-pressed="false">8:00</button>
+                    <button class="duration-preset" type="button" data-duration="600" aria-pressed="false">10:00</button>
+                  </div>
+                </div>
               </div>
             </div>
+
+            <section class="lyrics-box" id="lyricsField" aria-labelledby="lyricsBoxLabel" hidden>
+              <div class="field-head">
+                <div class="lyrics-title-group">
+                  <label id="lyricsBoxLabel" for="trackLyrics">Lyrics</label>
+                  <span class="lyrics-mode-badge" id="lyricsModeBadge">Generated from theme</span>
+                </div>
+                <div class="field-actions">
+                  <button class="field-action-button" id="copyLyricsButton" type="button">Copy</button>
+                  <button class="field-action-button" id="saveLyricsButton" type="button">Save</button>
+                </div>
+              </div>
+              <textarea id="trackLyrics" rows="7" placeholder="Generated lyrics will appear here after Eleven Music creates the track."></textarea>
+              <p class="lyrics-note" id="lyricsNote">
+                Eleven Music writes lyrics from your theme and populates this box when the track is created.
+              </p>
+            </section>
 
             <div class="prompt-ledger">
               <span class="micro-label">Composition instruction</span>

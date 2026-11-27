@@ -168,6 +168,24 @@ function requireElevenLabs(response) {
   return false;
 }
 
+function extractLyricsFromPlan(plan) {
+  if (!plan || typeof plan !== "object") return "";
+  const chunks = Array.isArray(plan.chunks) ? plan.chunks : Array.isArray(plan.sections) ? plan.sections : [];
+  const parts = [];
+  for (const chunk of chunks) {
+    if (!chunk || typeof chunk !== "object") continue;
+    if (typeof chunk.text === "string" && chunk.text.trim()) {
+      parts.push(chunk.text.trim());
+      continue;
+    }
+    if (Array.isArray(chunk.lines) && chunk.lines.length) {
+      const heading = chunk.section_name ? `[${chunk.section_name}]\n` : "";
+      parts.push(`${heading}${chunk.lines.join("\n").trim()}`);
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
 const server = http.createServer(async (request, response) => {
   const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
 
@@ -176,6 +194,7 @@ const server = http.createServer(async (request, response) => {
       elevenlabs: Boolean(elevenLabsApiKey),
       model: "music_v2_5",
       local_analysis: true,
+      max_duration_ms: 600000,
     });
     return;
   }
@@ -218,7 +237,7 @@ const server = http.createServer(async (request, response) => {
       const body = await readRequestBody(request, 1024 * 1024);
       const input = JSON.parse(body.toString("utf8"));
       const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
-      const durationMs = Math.max(15000, Math.min(180000, Number(input.durationMs) || 60000));
+      const durationMs = Math.max(15000, Math.min(600000, Number(input.durationMs) || 60000));
       if (!prompt) {
         sendJson(response, 400, { error: "A composition instruction is required." });
         return;
@@ -259,12 +278,24 @@ const server = http.createServer(async (request, response) => {
       });
       if (!musicResponse.ok) throw new Error(await elevenLabsError(musicResponse));
       const audio = Buffer.from(await musicResponse.arrayBuffer());
+      const mimeType = musicResponse.headers.get("content-type") || "audio/mpeg";
+      const songId = musicResponse.headers.get("song-id") || "";
+      if ((request.headers.accept || "").includes("application/json")) {
+        sendJson(response, 200, {
+          audioBase64: audio.toString("base64"),
+          mimeType,
+          songId,
+          compositionPlan,
+          lyrics: extractLyricsFromPlan(compositionPlan),
+        });
+        return;
+      }
       response.writeHead(200, {
-        "Content-Type": musicResponse.headers.get("content-type") || "audio/mpeg",
+        "Content-Type": mimeType,
         "Content-Length": audio.length,
         "Content-Disposition": 'attachment; filename="rynell-new-composition.mp3"',
         "Cache-Control": "no-store",
-        "X-Song-Id": musicResponse.headers.get("song-id") || "",
+        "X-Song-Id": songId,
       });
       response.end(audio);
     } catch (error) {

@@ -26,12 +26,19 @@ const studio = {
   form: document.querySelector("#compositionForm"),
   preserve: document.querySelector("#preserveMode"),
   theme: document.querySelector("#trackTheme"),
+  copyTheme: document.querySelector("#copyThemeButton"),
+  saveTheme: document.querySelector("#saveThemeButton"),
   vocalMode: document.querySelector("#vocalMode"),
   language: document.querySelector("#lyricLanguage"),
   lyricsField: document.querySelector("#lyricsField"),
+  lyricsModeBadge: document.querySelector("#lyricsModeBadge"),
+  lyricsNote: document.querySelector("#lyricsNote"),
   lyrics: document.querySelector("#trackLyrics"),
+  copyLyrics: document.querySelector("#copyLyricsButton"),
+  saveLyrics: document.querySelector("#saveLyricsButton"),
   duration: document.querySelector("#trackDuration"),
   durationOutput: document.querySelector("#trackDurationOutput"),
+  durationPresets: [...document.querySelectorAll(".duration-preset")],
   renderers: [...document.querySelectorAll('input[name="renderer"]')],
   prompt: document.querySelector("#promptPreview"),
   generate: document.querySelector("#generateTrackButton"),
@@ -513,9 +520,101 @@ function buildCompositionPrompt() {
   ].filter(Boolean).join(" ");
 }
 
+function extractLyricsFromPlan(plan) {
+  if (!plan || typeof plan !== "object") return "";
+  const chunks = Array.isArray(plan.chunks) ? plan.chunks : Array.isArray(plan.sections) ? plan.sections : [];
+  const parts = [];
+  for (const chunk of chunks) {
+    if (!chunk || typeof chunk !== "object") continue;
+    if (typeof chunk.text === "string" && chunk.text.trim()) {
+      parts.push(chunk.text.trim());
+      continue;
+    }
+    if (Array.isArray(chunk.lines) && chunk.lines.length) {
+      const heading = chunk.section_name ? `[${chunk.section_name}]\n` : "";
+      parts.push(`${heading}${chunk.lines.join("\n").trim()}`);
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
+function base64ToBlob(base64, mimeType) {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new Blob([bytes], { type: mimeType || "audio/mpeg" });
+}
+
+async function copyFieldText(textarea, button, label) {
+  const text = textarea.value.trim();
+  if (!text) {
+    studioToast(`Nothing in ${label} to copy yet.`);
+    return;
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      textarea.select();
+      document.execCommand("copy");
+    }
+    const original = button.textContent;
+    button.textContent = "Copied";
+    button.classList.add("is-copied");
+    window.setTimeout(() => {
+      button.textContent = original;
+      button.classList.remove("is-copied");
+    }, 1800);
+  } catch {
+    studioToast(`Could not copy ${label}. You can select and copy it manually.`);
+  }
+}
+
+function saveFieldText(textarea, filenamePrefix, label) {
+  const text = textarea.value.trim();
+  if (!text) {
+    studioToast(`Nothing in ${label} to save yet.`);
+    return;
+  }
+  const blob = new Blob([`${text}\n`], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${filenamePrefix}-${Date.now()}.txt`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  studioToast(`Saved ${label} as a .txt file.`);
+}
+
+function syncDurationPresets(seconds) {
+  studio.durationPresets.forEach((button) => {
+    const active = Number(button.dataset.duration) === seconds;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
 function updatePromptPreview() {
-  studio.durationOutput.textContent = formatSongLength(Number(studio.duration.value));
-  studio.lyricsField.hidden = studio.vocalMode.value !== "provided";
+  const seconds = Number(studio.duration.value);
+  studio.durationOutput.textContent = formatSongLength(seconds);
+  syncDurationPresets(seconds);
+
+  const voiceMode = studio.vocalMode.value;
+  studio.lyricsField.hidden = voiceMode === "instrumental";
+  if (voiceMode === "provided") {
+    studio.lyricsModeBadge.textContent = "Your lyrics";
+    studio.lyrics.placeholder = "Write verses and chorus here…";
+    studio.lyricsNote.textContent = "These exact lyrics are included in the composition brief for Eleven Music.";
+  } else if (voiceMode === "generated") {
+    studio.lyricsModeBadge.textContent = "Generated from theme";
+    studio.lyrics.placeholder = "Generated lyrics will appear here after Eleven Music creates the track.";
+    studio.lyricsNote.textContent = "Eleven Music writes lyrics from your theme and populates this box when the track is created. Copy, save, or switch to “Use my lyrics” to edit and reuse them.";
+  }
+
   studio.prompt.textContent = buildCompositionPrompt();
   updateRendererInterface();
 }
@@ -600,7 +699,10 @@ async function generateElevenTrack() {
   studio.generate.textContent = "Creating with Eleven…";
   const response = await fetch("/api/generate", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
     body: JSON.stringify({
       prompt,
       durationMs: Number(studio.duration.value) * 1000,
@@ -612,7 +714,19 @@ async function generateElevenTrack() {
     const payload = await response.json().catch(() => ({}));
     throw new Error(payload.error || `Generation returned ${response.status}`);
   }
-  const audio = await response.blob();
+  const contentType = response.headers.get("content-type") || "";
+  let audio;
+  if (contentType.includes("application/json")) {
+    const payload = await response.json();
+    audio = base64ToBlob(payload.audioBase64, payload.mimeType);
+    const returnedLyrics = (payload.lyrics || extractLyricsFromPlan(payload.compositionPlan) || "").trim();
+    if (returnedLyrics && studio.vocalMode.value !== "instrumental") {
+      studio.lyrics.value = returnedLyrics;
+      studio.lyricsField.hidden = false;
+    }
+  } else {
+    audio = await response.blob();
+  }
   publishGeneratedAudio(audio, {
     extension: "mp3",
     provider: "Eleven Music v2.5",
@@ -723,6 +837,16 @@ studio.preview.addEventListener("click", async () => {
 });
 
 studio.analyze.addEventListener("click", analyzeSelection);
+studio.copyTheme.addEventListener("click", () => copyFieldText(studio.theme, studio.copyTheme, "main theme or scene"));
+studio.saveTheme.addEventListener("click", () => saveFieldText(studio.theme, "rynell-theme", "main theme or scene"));
+studio.copyLyrics.addEventListener("click", () => copyFieldText(studio.lyrics, studio.copyLyrics, "lyrics"));
+studio.saveLyrics.addEventListener("click", () => saveFieldText(studio.lyrics, "rynell-lyrics", "lyrics"));
+studio.durationPresets.forEach((button) => {
+  button.addEventListener("click", () => {
+    studio.duration.value = button.dataset.duration;
+    updatePromptPreview();
+  });
+});
 studio.form.addEventListener("input", updatePromptPreview);
 studio.form.addEventListener("change", updatePromptPreview);
 studio.form.addEventListener("submit", generateTrack);
