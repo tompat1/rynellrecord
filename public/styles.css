@@ -1094,8 +1094,8 @@ select:disabled {
 .track-row {
   position: relative;
   display: grid;
-  grid-template-columns: 28px 52px minmax(150px, 1.15fr) minmax(140px, 0.9fr) 58px 66px auto auto;
-  gap: 14px;
+  grid-template-columns: 28px 52px minmax(140px, 1.1fr) minmax(130px, 0.85fr) 54px 62px auto auto auto;
+  gap: 12px;
   align-items: center;
   padding: 16px 20px;
   border-bottom: 1px solid var(--line);
@@ -1103,8 +1103,48 @@ select:disabled {
 }
 .track-row:last-child { border-bottom: 0; }
 .track-row.is-saved {
-  grid-template-columns: 28px 52px minmax(140px, 1.1fr) minmax(130px, 0.9fr) 66px auto auto auto;
+  grid-template-columns: 28px 52px minmax(130px, 1.05fr) minmax(120px, 0.85fr) 62px auto auto auto auto;
 }
+.track-icon-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.track-icon-button {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
+  transition: background var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast);
+}
+.track-icon-button svg { width: 17px; height: 17px; }
+.track-icon-button:hover {
+  background: #EAE2D7;
+  color: var(--ink);
+  border-color: #B5ABA0;
+}
+:root[data-theme="studio"] .track-icon-button:hover {
+  background: #33251E;
+  color: var(--ink);
+  border-color: #6E594D;
+}
+.track-icon-button.is-liked {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(255, 116, 46, 0.1);
+}
+.track-icon-button.is-liked svg path { fill: currentColor; }
+.library-liked-filter[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.library-liked-filter[aria-pressed="true"] svg path { fill: currentColor; }
 .track-row.is-playing {
   background: #EFE7DB;
   box-shadow: inset 3px 0 0 var(--accent);
@@ -2499,6 +2539,7 @@ select:disabled {
   .track-number { display: none; }
   .track-title { grid-column: 2 / -1; }
   .track-row .track-play-control,
+  .track-icon-actions,
   .track-download,
   .track-analyze,
   .track-delete { grid-column: 1 / -1; }

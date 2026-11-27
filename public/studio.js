@@ -1540,10 +1540,100 @@ function stepLibraryTrack(delta) {
   playLibraryRow(rows[nextIndex], { restart: true });
 }
 
+function loadLikedTracks() {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem("rynell.likedTracks") || "[]");
+    return new Set(Array.isArray(raw) ? raw : []);
+  } catch {
+    return new Set();
+  }
+}
+
+const likedTracks = loadLikedTracks();
+
+function saveLikedTracks() {
+  try {
+    window.localStorage.setItem("rynell.likedTracks", JSON.stringify([...likedTracks]));
+  } catch {
+    // Ignore storage restrictions.
+  }
+}
+
+function trackKeyForRow(row) {
+  return row.dataset.file || row.dataset.remoteUrl || row.dataset.src || "";
+}
+
+function applyLibraryFilters() {
+  const query = (document.querySelector("#librarySearchInput")?.value || "").trim().toLowerCase();
+  const likedOnly = document.querySelector("#libraryLikedFilter")?.getAttribute("aria-pressed") === "true";
+  document.querySelectorAll("#sourceLibrary .track-row").forEach((row) => {
+    const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
+    const matchesLiked = !likedOnly || likedTracks.has(trackKeyForRow(row));
+    row.hidden = !(matchesQuery && matchesLiked);
+  });
+}
+
+function ensureTrackActionIcons(row) {
+  if (!row || row.querySelector(".track-icon-actions")) return;
+  const key = trackKeyForRow(row);
+  const title = row.querySelector(".track-title strong")?.textContent?.trim() || "Audio track";
+  const shareHref = row.dataset.remoteUrl
+    || (row.dataset.src ? new URL(row.dataset.src, window.location.href).href : window.location.href);
+
+  const actions = document.createElement("div");
+  actions.className = "track-icon-actions";
+
+  const likeBtn = document.createElement("button");
+  likeBtn.type = "button";
+  likeBtn.className = `track-icon-button track-like-button${likedTracks.has(key) ? " is-liked" : ""}`;
+  likeBtn.setAttribute("aria-pressed", String(likedTracks.has(key)));
+  likeBtn.setAttribute("aria-label", `Like ${title}`);
+  likeBtn.title = "Like track";
+  likeBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.9 13.8a4.7 4.7 0 0 1 6.6-6.7L12 7.6l.5-.5a4.7 4.7 0 0 1 6.6 6.7L12 20.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+  likeBtn.addEventListener("click", () => {
+    if (likedTracks.has(key)) likedTracks.delete(key);
+    else likedTracks.add(key);
+    const isLiked = likedTracks.has(key);
+    likeBtn.classList.toggle("is-liked", isLiked);
+    likeBtn.setAttribute("aria-pressed", String(isLiked));
+    saveLikedTracks();
+    applyLibraryFilters();
+  });
+
+  const shareBtn = document.createElement("button");
+  shareBtn.type = "button";
+  shareBtn.className = "track-icon-button track-share-button";
+  shareBtn.setAttribute("aria-label", `Share ${title}`);
+  shareBtn.title = "Share track";
+  shareBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="19" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.3 10.8 15.7 6.2M8.3 13.2l7.4 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  shareBtn.addEventListener("click", async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text: `Listen to ${title} in Recorder`, url: shareHref });
+        return;
+      } catch (error) {
+        if (error?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareHref);
+      studioToast(`Copied share link for "${title}".`);
+    } catch {
+      studioToast(`Could not share "${title}".`);
+    }
+  });
+
+  actions.append(likeBtn, shareBtn);
+  const downloadEl = row.querySelector(".track-download");
+  if (downloadEl) downloadEl.before(actions);
+  else row.append(actions);
+}
+
 function bindTrackRowPlayback(row) {
   if (!row || row.dataset.playbackBound === "true") return;
   row.dataset.playbackBound = "true";
   ensurePlayingBars(row);
+  ensureTrackActionIcons(row);
 
   const playButton = row.querySelector(".track-play-button");
   if (playButton) {
@@ -2501,12 +2591,12 @@ pickUpStudyButton?.addEventListener("click", async () => {
   await loadLibraryTrack(pickUpStudyButton.dataset.sourceFile || "hargalaten.m4a");
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
-librarySearchInput?.addEventListener("input", () => {
-  const query = librarySearchInput.value.trim().toLowerCase();
-  document.querySelectorAll("#sourceLibrary .track-row").forEach((row) => {
-    const text = row.textContent.toLowerCase();
-    row.hidden = Boolean(query && !text.includes(query));
-  });
+librarySearchInput?.addEventListener("input", applyLibraryFilters);
+const libraryLikedFilter = document.querySelector("#libraryLikedFilter");
+libraryLikedFilter?.addEventListener("click", () => {
+  const next = libraryLikedFilter.getAttribute("aria-pressed") !== "true";
+  libraryLikedFilter.setAttribute("aria-pressed", String(next));
+  applyLibraryFilters();
 });
 window.addEventListener("recorder:viewchange", (event) => {
   if (event.detail?.mode === "study") {
