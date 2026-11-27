@@ -29,6 +29,7 @@ const studio = {
   copyTheme: document.querySelector("#copyThemeButton"),
   saveTheme: document.querySelector("#saveThemeButton"),
   vocalMode: document.querySelector("#vocalMode"),
+  vocalistGender: document.querySelector("#vocalistGender"),
   language: document.querySelector("#lyricLanguage"),
   lyricsField: document.querySelector("#lyricsField"),
   lyricsModeBadge: document.querySelector("#lyricsModeBadge"),
@@ -493,11 +494,20 @@ function selectedInstruments() {
   return [...studio.form.querySelectorAll('input[name="instrument"]:checked')].map((input) => input.value);
 }
 
+function vocalistPhrase() {
+  const value = studio.vocalistGender.value;
+  if (value === "female") return "female lead vocals";
+  if (value === "male") return "male lead vocals";
+  if (value === "duet") return "male and female duet vocals";
+  return "vocals";
+}
+
 function buildCompositionPrompt() {
   const instruments = selectedInstruments();
   const analysis = studioState.localAnalysis;
   const details = extractPlanDetails(studioState.compositionPlan);
   const voiceMode = studio.vocalMode.value;
+  const singer = vocalistPhrase();
   const theme = studio.theme.value.trim() || "a journey whose emotional meaning changes as the landscape opens";
   const sourceEvidence = analysis
     ? `Use the marked source only as creative guidance: approximately ${analysis.tempo || "an organic"} BPM, ${analysis.brightness} tonal balance, ${analysis.dynamics} dynamics, and ${analysis.energy} energy.`
@@ -506,8 +516,8 @@ function buildCompositionPrompt() {
   const voiceInstruction = voiceMode === "instrumental"
     ? "Make it fully instrumental, with no sung or spoken voice."
     : voiceMode === "provided"
-      ? `Use ${studio.language.value || "English"} vocals and these exact user-provided lyrics:\n${studio.lyrics.value.trim() || "[Instrumental until lyrics are supplied]"}`
-      : `Write original ${studio.language.value || "English"} folk lyrics about ${theme}, with concise verses and a memorable chorus.`;
+      ? `Use ${studio.language.value || "English"} ${singer} and these exact user-provided lyrics:\n${studio.lyrics.value.trim() || "[Instrumental until lyrics are supplied]"}`
+      : `Write original ${studio.language.value || "English"} folk lyrics about ${theme}, sung with ${singer}, with concise verses and a memorable chorus.`;
 
   return [
     `Create a wholly original folk composition about ${theme}.`,
@@ -604,7 +614,9 @@ function updatePromptPreview() {
   syncDurationPresets(seconds);
 
   const voiceMode = studio.vocalMode.value;
-  studio.lyricsField.hidden = voiceMode === "instrumental";
+  const isInstrumental = voiceMode === "instrumental";
+  studio.vocalistGender.disabled = isInstrumental;
+  studio.lyricsField.hidden = isInstrumental;
   if (voiceMode === "provided") {
     studio.lyricsModeBadge.textContent = "Your lyrics";
     studio.lyrics.placeholder = "Write verses and chorus here…";
@@ -727,10 +739,13 @@ async function generateElevenTrack() {
   } else {
     audio = await response.blob();
   }
+  const singerSummary = studio.vocalMode.value !== "instrumental" && studio.vocalistGender.value !== "any"
+    ? ` · ${studio.vocalistGender.options[studio.vocalistGender.selectedIndex].text}`
+    : "";
   publishGeneratedAudio(audio, {
     extension: "mp3",
     provider: "Eleven Music v2.5",
-    summary: `${formatSongLength(Number(studio.duration.value))} · ${selectedInstruments().join(", ") || "folk ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}`,
+    summary: `${formatSongLength(Number(studio.duration.value))} · ${selectedInstruments().join(", ") || "folk ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`,
   });
   setGenerationState("ready", "The Eleven Music track is ready to hear and download.");
 }
