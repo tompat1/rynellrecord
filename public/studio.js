@@ -1406,6 +1406,36 @@ async function refreshSavedLibrary() {
   }
 }
 
+function ensurePlayingBars(row) {
+  if (!row || row.querySelector(".playing-bars")) return;
+  const bars = document.createElement("span");
+  bars.className = "playing-bars";
+  bars.setAttribute("aria-hidden", "true");
+  bars.innerHTML = "<i></i><i></i><i></i><i></i>";
+  const number = row.querySelector(".track-number");
+  if (number) number.after(bars);
+  else row.prepend(bars);
+}
+
+function bindTrackRowPlayback(row) {
+  if (!row || row.dataset.playbackBound === "true") return;
+  const audio = row.querySelector("audio");
+  if (!audio) return;
+  row.dataset.playbackBound = "true";
+  ensurePlayingBars(row);
+
+  audio.addEventListener("play", () => {
+    document.querySelectorAll(".track-row audio").forEach((other) => {
+      if (other !== audio && !other.paused) other.pause();
+    });
+    row.classList.add("is-playing");
+  });
+
+  const stopVisual = () => row.classList.remove("is-playing");
+  audio.addEventListener("pause", stopVisual);
+  audio.addEventListener("ended", stopVisual);
+}
+
 function renderSavedLibrary() {
   const tracks = studioState.savedLibraryTracks;
   studio.savedLibraryEmpty.hidden = tracks.length > 0;
@@ -1539,6 +1569,7 @@ function renderSavedLibrary() {
     });
 
     item.append(num, thumbNode, titleWrap, audio, sizeStat, download, analyzeBtn, deleteBtn);
+    bindTrackRowPlayback(item);
     return item;
   }));
 }
@@ -2139,7 +2170,8 @@ studio.duration.addEventListener("input", () => {
   updatePromptPreview();
 });
 studio.buildArrangementButton.addEventListener("click", () => {
-  buildDefaultArrangement(Number(studio.duration.value) || 60);
+  document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
+buildDefaultArrangement(Number(studio.duration.value) || 60);
   updatePromptPreview();
 });
 studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);
@@ -2253,6 +2285,7 @@ window.addEventListener("beforeunload", () => {
   if (studioState.generatedUrl) URL.revokeObjectURL(studioState.generatedUrl);
 });
 
+document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();
 checkStudioApi();
