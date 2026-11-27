@@ -329,22 +329,22 @@ function drawSourceWaveform() {
   if (!studioState.audioBuffer || !width || !height) return;
 
   const samples = studioState.audioBuffer.getChannelData(0);
-  waveformPath(width, height, samples, "rgba(240,236,223,.32)");
+  waveformPath(width, height, samples, "rgba(245, 235, 220, 0.38)");
 
   const duration = studioState.audioBuffer.duration;
   const startX = (studioState.selectionStart / duration) * width;
   const endX = (studioState.selectionEnd / duration) * width;
-  waveContext.fillStyle = "rgba(189,52,30,.2)";
+  waveContext.fillStyle = "rgba(255, 116, 46, 0.18)";
   waveContext.fillRect(startX, 0, Math.max(1, endX - startX), height);
 
   waveContext.save();
   waveContext.beginPath();
   waveContext.rect(startX, 0, Math.max(1, endX - startX), height);
   waveContext.clip();
-  waveformPath(width, height, samples, "#ed5b35", true);
+  waveformPath(width, height, samples, "#FF742E", true);
   waveContext.restore();
 
-  waveContext.fillStyle = "#d9ff47";
+  waveContext.fillStyle = "#FF742E";
   waveContext.fillRect(startX, 0, 2, height);
   waveContext.fillRect(Math.max(startX, endX - 2), 0, 2, height);
 }
@@ -1875,10 +1875,11 @@ async function saveCurrentProject(silent = false) {
     const saved = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(saved.error || `Save returned ${response.status}`);
     studioState.currentProjectId = saved.id;
-    studio.dbStatus.textContent = "D1 connected · saved";
+    studio.dbStatus.textContent = "Saved";
     studio.dbStatus.classList.add("is-connected");
+    syncSidebarProjectTitle();
     await refreshSavedProjects();
-    if (!silent) studioToast(`Project "${saved.title}" saved to Cloudflare D1.`);
+    if (!silent) studioToast(`Project "${saved.title}" saved.`);
     return saved;
   } catch (error) {
     studio.dbStatus.textContent = "D1 save failed";
@@ -1957,7 +1958,8 @@ async function loadSavedProject(projectId) {
     }
 
     studio.deleteProjectButton.disabled = false;
-    studio.dbStatus.textContent = "D1 connected · loaded";
+    studio.dbStatus.textContent = "Saved";
+    syncSidebarProjectTitle();
     updatePromptPreview();
     studioToast(`Loaded project "${project.title}".`);
   } catch (error) {
@@ -2148,15 +2150,54 @@ async function checkStudioApi() {
   }
 
   if (studioState.dbAvailable) {
-    studio.dbStatus.textContent = "D1 connected";
+    studio.dbStatus.textContent = "Saved storage ready";
     studio.dbStatus.classList.add("is-connected");
+    const topStatus = document.querySelector("#topbarStatus");
+    if (topStatus) topStatus.textContent = studioState.aiAvailable ? "Local & cloud ready" : "Local workspace ready";
     await Promise.all([refreshSavedProjects(), refreshSavedLibrary(), refreshOriginalThumbs()]);
   } else {
-    studio.dbStatus.textContent = "D1 offline (run npm run dev)";
+    studio.dbStatus.textContent = "Session only";
     studio.dbStatus.classList.remove("is-connected");
   }
   updateRendererInterface();
 }
+
+// Sidebar project link, Study -> Compose handoff, Capture pickup, and live Library search
+const sidebarProjectLink = document.querySelector("#sidebarProjectLink");
+const sidebarProjectTitle = document.querySelector("#sidebarProjectTitle");
+const useInCompositionButton = document.querySelector("#useInCompositionButton");
+const pickUpStudyButton = document.querySelector("#pickUpStudyButton");
+const librarySearchInput = document.querySelector("#librarySearchInput");
+
+function syncSidebarProjectTitle() {
+  if (!sidebarProjectTitle) return;
+  sidebarProjectTitle.textContent = studio.projectTitleInput?.value.trim() || "Untitled composition";
+}
+
+studio.projectTitleInput?.addEventListener("input", syncSidebarProjectTitle);
+sidebarProjectLink?.addEventListener("click", () => window.recorderSwitchMode?.("compose"));
+useInCompositionButton?.addEventListener("click", () => {
+  window.recorderSwitchMode?.("compose");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+pickUpStudyButton?.addEventListener("click", async () => {
+  window.recorderSwitchMode?.("study");
+  await loadLibraryTrack(pickUpStudyButton.dataset.sourceFile || "hargalaten.m4a");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+librarySearchInput?.addEventListener("input", () => {
+  const query = librarySearchInput.value.trim().toLowerCase();
+  document.querySelectorAll("#sourceLibrary .track-row").forEach((row) => {
+    const text = row.textContent.toLowerCase();
+    row.hidden = Boolean(query && !text.includes(query));
+  });
+});
+window.addEventListener("recorder:viewchange", (event) => {
+  if (event.detail?.mode === "study") {
+    window.requestAnimationFrame(resizeStudioCanvas);
+  }
+});
+syncSidebarProjectTitle();
 
 document.querySelectorAll("[data-refresh-original]").forEach((button) => {
   button.addEventListener("click", async () => {

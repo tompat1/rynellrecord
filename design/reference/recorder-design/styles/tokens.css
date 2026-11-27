@@ -1,0 +1,31 @@
+:root {
+  --canvas: #F5F0E8;
+  --surface: #FFFCF7;
+  --ink: #281B16;
+  --muted: #746B64;
+  --line: #DCD4CA;
+  --studio: #281B16;
+  --studio-raised: #352720;
+  --on-studio: #F5EBDC;
+  --on-studio-muted: #BDB0A2;
+  --accent: #FF742E;
+  --accent-ink: #281B16;
+  --teal: #91BDB5;
+  --success: #286C50;
+  --danger: #AE342C;
+  --focus: #286C85;
+  --font-ui: Arial, Helvetica, sans-serif;
+  --font-editorial: Georgia, serif;
+  --font-mono: "Courier New", monospace;
+  --radius-control: 8px;
+  --radius-panel: 16px;
+  --duration-fast: 140ms;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --space-64: 64px;
+}

@@ -19,8 +19,12 @@ const elements = {
   download: document.querySelector("#downloadButton"),
   toast: document.querySelector("#toast"),
   modeButtons: [...document.querySelectorAll(".mode-button")],
+  captureView: document.querySelector("#captureView"),
   sourceLibrary: document.querySelector("#sourceLibrary"),
   musicStudio: document.querySelector("#musicStudio"),
+  studySection: document.querySelector("#studySection"),
+  composeSection: document.querySelector("#composeSection"),
+  crumbText: document.querySelector("#crumbText"),
   instructions: document.querySelector("#recorderInstructions"),
   downloadAll: document.querySelector("#downloadAllButton"),
   libraryNote: document.querySelector("#libraryNote"),
@@ -131,26 +135,44 @@ function configureSourceLibrary() {
   }
 }
 
-function switchMode(mode) {
-  if (mode === "source" && mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
-    showToast("Stop the current recording before switching to the original files.");
+function switchMode(rawMode) {
+  const aliases = { record: "capture", source: "library", create: "study" };
+  const mode = aliases[rawMode] || (["capture", "library", "study", "compose"].includes(rawMode) ? rawMode : "capture");
+
+  if (mode !== "capture" && mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
+    showToast("Stop the current recording before leaving Capture.");
     return;
   }
 
-  const recordMode = mode === "record";
-  elements.panel.hidden = !recordMode;
-  elements.sourceLibrary.hidden = mode !== "source";
-  elements.musicStudio.hidden = mode !== "create";
-  elements.instructions.hidden = !recordMode;
-  elements.takePanel.hidden = !recordMode || !elements.preview.getAttribute("src");
+  const isCapture = mode === "capture";
+  const isLibrary = mode === "library";
+  const isStudy = mode === "study";
+  const isCompose = mode === "compose";
+
+  if (elements.captureView) elements.captureView.hidden = !isCapture;
+  elements.sourceLibrary.hidden = !isLibrary;
+  elements.musicStudio.hidden = !(isStudy || isCompose);
+  if (elements.studySection) elements.studySection.hidden = !isStudy;
+  if (elements.composeSection) elements.composeSection.hidden = !isCompose;
+  elements.takePanel.hidden = !isCapture || !elements.preview.getAttribute("src");
+
+  const labels = { capture: "Capture", library: "Library", study: "Study", compose: "Compose" };
+  if (elements.crumbText) elements.crumbText.textContent = labels[mode];
 
   elements.modeButtons.forEach((button) => {
     const active = button.dataset.mode === mode;
     button.classList.toggle("is-active", active);
-    button.setAttribute("aria-selected", String(active));
-    button.tabIndex = active ? 0 : -1;
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
+
+  if (window.location.hash !== `#${mode}`) {
+    window.history.replaceState(null, "", `#${mode}`);
+  }
+  window.dispatchEvent(new CustomEvent("recorder:viewchange", { detail: { mode } }));
 }
+
+window.recorderSwitchMode = switchMode;
 
 function formatDuration(milliseconds) {
   const totalTenths = Math.floor(milliseconds / 100);
@@ -248,10 +270,10 @@ function drawWaveform() {
     else canvasContext.lineTo(x, y);
   }
 
-  canvasContext.strokeStyle = mediaRecorder?.state === "paused" ? "#d9ff47" : "#ed5b35";
+  canvasContext.strokeStyle = mediaRecorder?.state === "paused" ? "#91BDB5" : "#FF742E";
   canvasContext.lineWidth = 2;
   canvasContext.shadowColor = canvasContext.strokeStyle;
-  canvasContext.shadowBlur = 8;
+  canvasContext.shadowBlur = 6;
   canvasContext.stroke();
   canvasContext.shadowBlur = 0;
 
@@ -557,3 +579,11 @@ drawIdleWave();
 setState("idle");
 setStartLabel("showSaveFilePicker" in window ? "Choose output file" : "Start capture");
 configureSourceLibrary();
+const initialHash = window.location.hash.replace(/^#/, "");
+if (["capture", "library", "study", "compose"].includes(initialHash)) {
+  switchMode(initialHash);
+}
+window.addEventListener("hashchange", () => {
+  const next = window.location.hash.replace(/^#/, "");
+  if (["capture", "library", "study", "compose"].includes(next)) switchMode(next);
+});

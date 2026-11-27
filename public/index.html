@@ -3,193 +3,292 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#bd341e" />
+    <meta name="theme-color" content="#281B16" />
     <meta
       name="description"
-      content="Record the audio from any browser tab, locally and privately."
+      content="Capture a sound, study a fragment, and direct an original composition."
     />
-    <title>Rynell — Record, study, compose</title>
+    <title>Recorder — Keep the passing sound.</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/assets/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/assets/app-icon-180.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
     <script src="app.js" defer></script>
     <script src="local-renderer.js" defer></script>
     <script src="studio.js" defer></script>
   </head>
   <body>
-    <a class="skip-link" href="#recorder">Skip to recorder</a>
+    <a class="skip-link" href="#mainWorkspace">Skip to workspace</a>
 
-    <div class="page-shell">
-      <header class="site-header">
-        <a class="brand" href="#" aria-label="Rynell Recorder home">
-          <svg viewBox="0 0 40 40" aria-hidden="true">
-            <path d="M5 33V7h13c7 0 11 3.5 11 9 0 4-2 7-6 8l10 9h-9l-9-9h-3v9H5Zm7-15h6c2.7 0 4-1 4-3s-1.3-3-4-3h-6v6Z" />
-          </svg>
-          <span>Rynell<br />Recorder</span>
-        </a>
+    <aside class="sidebar" aria-label="Primary navigation">
+      <a class="brand" href="#capture" aria-label="Recorder home">
+        <img src="/assets/recorder-logo-dark.svg" alt="Recorder" width="172" height="36" />
+      </a>
 
-        <div class="header-meta" aria-label="Application details">
-          <span>Browser instrument</span>
-          <span>Record · study · compose</span>
-          <span>REC–001</span>
+      <span class="eyebrow">Your sound workspace</span>
+      <nav class="sidebar-nav" aria-label="Workspace destinations">
+        <button
+          class="mode-button is-active"
+          id="recordModeButton"
+          type="button"
+          aria-current="page"
+          data-mode="capture"
+        >
+          <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#record"></use></svg>
+          <span>Capture</span>
+          <small>01</small>
+        </button>
+        <button
+          class="mode-button"
+          id="sourceModeButton"
+          type="button"
+          data-mode="library"
+        >
+          <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#waveform"></use></svg>
+          <span>Library</span>
+          <small>02</small>
+        </button>
+        <button
+          class="mode-button"
+          id="createModeButton"
+          type="button"
+          data-mode="study"
+        >
+          <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#play"></use></svg>
+          <span>Study</span>
+          <small>03</small>
+        </button>
+        <button
+          class="mode-button"
+          id="composeModeButton"
+          type="button"
+          data-mode="compose"
+        >
+          <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#plus"></use></svg>
+          <span>Compose</span>
+          <small>04</small>
+        </button>
+      </nav>
+
+      <div class="side-projects">
+        <span class="eyebrow">Current project</span>
+        <button class="side-project-link" id="sidebarProjectLink" type="button">
+          <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#arrow-up-right"></use></svg>
+          <span id="sidebarProjectTitle">Untitled composition</span>
+        </button>
+        <p class="side-tagline">One fragment.<br />A new beginning.</p>
+      </div>
+
+      <div class="side-bottom">
+        <div class="side-bottom-status">
+          <span class="local-dot" aria-hidden="true"></span>
+          <span>Local first</span>
         </div>
+        <small>RECORDER / BY RYNELL<br />PART OF THE PICKER FAMILY</small>
+      </div>
+    </aside>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <span class="topbar-crumb">Workspace / <b id="crumbText">Capture</b></span>
+        <span class="topbar-meta" id="topbarStatus">Ready</span>
       </header>
 
-      <main>
-        <section class="intro" aria-labelledby="page-title">
-          <h1 id="page-title">Keep the<br /><em>passing sound.</em></h1>
-          <p>
-            Capture a passing signal, study what makes it move, then use a marked
-            fragment as the beginning of something new.
-          </p>
-        </section>
-
-        <section class="target-strip" aria-labelledby="source-label">
-          <div class="source-picker-head">
-            <span class="micro-label" id="source-label">Dynamic source picker</span>
-            <strong id="activeSourceTitle">Any open browser tab · or paste a music URL</strong>
-          </div>
-          <form class="source-picker-form" id="sourcePickerForm">
-            <label class="sr-only" for="sourceUrlInput">Music page or audio file URL</label>
-            <input
-              id="sourceUrlInput"
-              type="url"
-              placeholder="https://… paste any music page URL or direct audio link"
-              autocomplete="url"
-            />
-            <div class="source-picker-actions">
-              <button class="source-link" id="scanSourceUrlButton" type="submit">
-                Scan URL
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" /></svg>
-              </button>
-              <button class="source-action-button" id="openSourceTabButton" type="button">Open tab</button>
-              <button class="source-action-button" id="quickCaptureTabButton" type="button">Record open tab</button>
+      <main class="workspace-main" id="mainWorkspace" tabindex="-1">
+        <!-- 01 CAPTURE -->
+        <section class="view-panel" id="captureView" aria-labelledby="page-title">
+          <div class="page-head">
+            <div>
+              <span class="eyebrow">01 / Capture</span>
+              <h1 id="page-title">Keep the <em>passing sound.</em></h1>
+              <p>Record a moment from any open browser tab or paste a music URL to discover direct audio files.</p>
             </div>
-          </form>
-          <div class="source-presets" id="sourcePresets" role="group" aria-label="Quick sources">
-            <button class="source-preset-chip" type="button" data-preset-url="">Any open tab</button>
-            <button class="source-preset-chip" type="button" data-preset-url="https://landsvag.magnusengstrom.com/?seed=LAND-ONUDY2" data-preset-kind="landsvag">Landsväg · LAND–ONUDY2</button>
           </div>
-        </section>
 
-        <div class="mode-switcher" role="tablist" aria-label="Audio workspace mode">
-          <button
-            class="mode-button is-active"
-            id="recordModeButton"
-            type="button"
-            role="tab"
-            aria-selected="true"
-            aria-controls="recorder"
-            data-mode="record"
-          >
-            <span>01</span> Record tab
-          </button>
-          <button
-            class="mode-button"
-            id="sourceModeButton"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-controls="sourceLibrary"
-            tabindex="-1"
-            data-mode="source"
-          >
-            <span>02</span> Original files
-          </button>
-          <button
-            class="mode-button"
-            id="createModeButton"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-controls="musicStudio"
-            tabindex="-1"
-            data-mode="create"
-          >
-            <span>03</span> Analyze &amp; create
-          </button>
-        </div>
-
-        <section class="recorder-panel" id="recorder" role="tabpanel" aria-labelledby="recordModeButton recorder-title">
-          <h2 class="sr-only" id="recorder-title">Audio recorder</h2>
-
-          <div class="signal-head">
-            <div class="status-block">
-              <span class="status-dot" aria-hidden="true"></span>
-              <div>
-                <span class="micro-label">Signal state</span>
-                <strong id="statusText" role="status" aria-live="polite">Ready to capture</strong>
+          <section class="target-strip" aria-labelledby="source-label">
+            <div class="source-picker-top">
+              <div class="source-icon" aria-hidden="true">
+                <svg class="icon-svg"><use href="/assets/ui-icons.svg#arrow-up-right"></use></svg>
+              </div>
+              <div class="source-picker-head">
+                <span class="micro-label" id="source-label">Dynamic source picker</span>
+                <strong id="activeSourceTitle">Any open browser tab · or paste a music URL</strong>
               </div>
             </div>
-            <div class="format-block">
-              <span class="micro-label">Source</span>
-              <strong id="sourceText">No tab selected</strong>
+            <form class="source-picker-form" id="sourcePickerForm">
+              <label class="sr-only" for="sourceUrlInput">Music page or audio file URL</label>
+              <input
+                id="sourceUrlInput"
+                type="url"
+                placeholder="https://… paste any music page URL or direct audio link"
+                autocomplete="url"
+              />
+              <div class="source-picker-actions">
+                <button class="source-link" id="scanSourceUrlButton" type="submit">
+                  Scan URL
+                  <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#arrow-up-right"></use></svg>
+                </button>
+                <button class="source-action-button" id="openSourceTabButton" type="button">Open tab</button>
+                <button class="source-action-button" id="quickCaptureTabButton" type="button">Record open tab</button>
+              </div>
+            </form>
+            <div class="source-presets" id="sourcePresets" role="group" aria-label="Quick sources">
+              <button class="source-preset-chip" type="button" data-preset-url="">Any open tab</button>
+              <button class="source-preset-chip" type="button" data-preset-url="https://landsvag.magnusengstrom.com/?seed=LAND-ONUDY2" data-preset-kind="landsvag">Landsväg · LAND–ONUDY2</button>
             </div>
-            <div class="format-block storage-block">
-              <span class="micro-label">File size</span>
-              <strong id="bytesText" aria-live="polite">0 B</strong>
-              <span class="storage-mode" id="storageMode">Choose an output file</span>
+          </section>
+
+          <section class="recorder-panel" id="recorder" aria-labelledby="recorder-title">
+            <h2 class="sr-only" id="recorder-title">Audio recorder</h2>
+
+            <div class="signal-head">
+              <div class="status-block">
+                <span class="status-dot" aria-hidden="true"></span>
+                <div>
+                  <span class="micro-label">Signal state</span>
+                  <strong id="statusText" role="status" aria-live="polite">Ready to capture</strong>
+                </div>
+              </div>
+              <div class="format-block">
+                <span class="micro-label">Source</span>
+                <strong id="sourceText">No tab selected</strong>
+              </div>
+              <div class="format-block storage-block">
+                <span class="micro-label">File size</span>
+                <strong id="bytesText" aria-live="polite">0 B</strong>
+                <span class="storage-mode" id="storageMode">Choose an output file</span>
+              </div>
+              <div class="format-block align-right">
+                <span class="micro-label">Format</span>
+                <strong id="formatText">Auto / best available</strong>
+              </div>
             </div>
-            <div class="format-block align-right">
-              <span class="micro-label">Format</span>
-              <strong id="formatText">Auto / best available</strong>
+
+            <div class="scope" data-state="idle">
+              <canvas id="waveform" aria-label="Live audio waveform"></canvas>
+              <div class="scope-id" aria-hidden="true">STEREO / TAB AUDIO</div>
             </div>
+
+            <div class="transport">
+              <button class="transport-button record-button" id="startButton" type="button">
+                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#record"></use></svg>
+                <span><small>01</small> Start capture</span>
+              </button>
+
+              <button class="transport-button" id="pauseButton" type="button" disabled>
+                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#pause"></use></svg>
+                <span><small>02</small> Pause</span>
+              </button>
+
+              <button class="transport-button" id="stopButton" type="button" disabled>
+                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#stop"></use></svg>
+                <span><small>03</small> Stop &amp; finish</span>
+              </button>
+
+              <div class="level-meter" aria-hidden="true">
+                <span class="micro-label">Level</span>
+                <div class="meter-track"><i id="levelBar"></i></div>
+                <div class="meter-scale"><span>−48</span><span>−24</span><span>0 dB</span></div>
+              </div>
+
+              <div class="timer" id="timer" aria-label="Recording duration">00:00<span>.0</span></div>
+            </div>
+
+            <p class="recorder-note" id="recorderNote">
+              Choose an output file, then select <strong>any open browser tab playing music</strong> with <strong>Share tab audio</strong> on.
+            </p>
+          </section>
+
+          <section class="take-panel" id="takePanel" aria-labelledby="take-title" hidden>
+            <div class="take-heading">
+              <div>
+                <span class="micro-label">Latest take</span>
+                <h2 id="take-title">The recording is ready.</h2>
+              </div>
+              <span class="take-duration" id="takeDuration">00:00.0</span>
+            </div>
+
+            <div class="take-player">
+              <audio id="audioPreview" controls preload="metadata"></audio>
+              <div class="take-player-actions">
+                <a class="download-button" id="downloadButton" href="#" download>
+                  Download recording
+                  <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#download"></use></svg>
+                </a>
+                <button class="secondary-action" id="saveTakeToLibraryButton" type="button">Save to library</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="lower-grid" id="recorderInstructions">
+            <section class="card-panel" aria-labelledby="instructions-title">
+              <div class="section-card-head">
+                <h2 id="instructions-title">A moment to a starting point.</h2>
+              </div>
+              <ol class="steps-row">
+                <li>
+                  <span>01</span>
+                  <strong>Choose a source</strong>
+                  <p>Paste a URL above or use any tab already playing music.</p>
+                </li>
+                <li>
+                  <span>02</span>
+                  <strong>Keep a fragment</strong>
+                  <p>Mark 3–30 seconds in Study to measure its rhythm and feel.</p>
+                </li>
+                <li>
+                  <span>03</span>
+                  <strong>Create something</strong>
+                  <p>Arrange movable sections and render locally or with Eleven Music.</p>
+                </li>
+              </ol>
+            </section>
+
+            <section class="card-panel" aria-labelledby="pickup-title">
+              <div class="section-card-head">
+                <h2 id="pickup-title">Pick up the thread</h2>
+              </div>
+              <div class="recent-thread">
+                <img src="/thumbs/hargalaten.jpg" alt="" width="52" height="52" />
+                <div>
+                  <strong>Hargalåten</strong>
+                  <p>Original source · 3:24</p>
+                </div>
+                <button class="secondary-action" id="pickUpStudyButton" type="button" data-source-file="hargalaten.m4a">Study →</button>
+              </div>
+            </section>
           </div>
-
-          <div class="scope" data-state="idle">
-            <canvas id="waveform" aria-label="Live audio waveform"></canvas>
-            <div class="scope-grid" aria-hidden="true"></div>
-            <div class="scope-id" aria-hidden="true">L / R</div>
-            <div class="timer" id="timer" aria-label="Recording duration">00:00<span>.0</span></div>
-          </div>
-
-          <div class="transport">
-            <button class="transport-button record-button" id="startButton" type="button">
-              <span class="record-icon" aria-hidden="true"></span>
-              <span><small>01</small> Start capture</span>
-            </button>
-
-            <button class="transport-button" id="pauseButton" type="button" disabled>
-              <span class="pause-icon" aria-hidden="true"><i></i><i></i></span>
-              <span><small>02</small> Pause</span>
-            </button>
-
-            <button class="transport-button" id="stopButton" type="button" disabled>
-              <span class="stop-icon" aria-hidden="true"></span>
-              <span><small>03</small> Stop &amp; finish</span>
-            </button>
-
-            <div class="level-meter" aria-hidden="true">
-              <span class="micro-label">Level</span>
-              <div class="meter-track"><i id="levelBar"></i></div>
-              <div class="meter-scale"><span>−48</span><span>−24</span><span>0 dB</span></div>
-            </div>
-          </div>
-
-          <p class="recorder-note" id="recorderNote">
-            Choose an output file, then select <strong>any open browser tab playing music</strong> with <strong>Share tab audio</strong> on.
-          </p>
         </section>
 
-        <section
-          class="source-library"
-          id="sourceLibrary"
-          role="tabpanel"
-          aria-labelledby="sourceModeButton source-library-title"
-          hidden
-        >
-          <header class="library-header">
+        <!-- 02 LIBRARY -->
+        <section class="view-panel" id="sourceLibrary" aria-labelledby="source-library-title" hidden>
+          <div class="page-head">
             <div>
-              <span class="micro-label" id="sourceLibraryKicker">Direct source · discovered audio</span>
-              <h2 id="source-library-title">Source soundtrack files</h2>
-              <p id="sourceLibrarySubtitle">Paste any URL in the source picker above to scan for audio files, or preview the Landsväg preset and your saved D1 library below.</p>
+              <span class="eyebrow" id="sourceLibraryKicker">02 / Library</span>
+              <h2 id="source-library-title">Your sounds, <em>within reach.</em></h2>
+              <p id="sourceLibrarySubtitle">Original files, discovered URL sources, and audio saved to your persistent library.</p>
             </div>
-            <div class="library-actions">
-              <span id="sourceLibraryStats"><strong>6 tracks</strong> · Landsväg preset</span>
+          </div>
+
+          <div class="library-toolbar">
+            <div class="library-search-wrap">
+              <label class="sr-only" for="librarySearchInput">Search library tracks</label>
+              <input id="librarySearchInput" type="search" placeholder="Search title or filename…" autocomplete="off" />
+            </div>
+            <span class="library-toolbar-meta" id="sourceLibraryStats"><strong>6 tracks</strong> · Landsväg preset</span>
+            <div class="library-toolbar-actions">
               <a class="download-all-button" id="downloadAllButton" href="/download/all" download="landsvag-original-soundtrack.zip">
+                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#download"></use></svg>
                 Download all · ZIP
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
               </a>
+              <label class="add-library-button" for="libraryUploadInput">
+                <input id="libraryUploadInput" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
+                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#plus"></use></svg>
+                <span>Import audio</span>
+              </label>
             </div>
-          </header>
+          </div>
 
           <div class="library-deck" id="libraryDeck" aria-label="Shared library player">
             <div class="deck-now-playing">
@@ -200,19 +299,19 @@
               </div>
             </div>
             <div class="deck-controls">
-              <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">⏮</button>
+              <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">Prev</button>
               <audio id="libraryMasterPlayer" controls preload="metadata" x-webkit-airplay="allow"></audio>
-              <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">⏭</button>
+              <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">Next</button>
               <button class="deck-output-button" id="libraryOutputButton" type="button" hidden>Speakers</button>
             </div>
           </div>
 
-          <ol class="track-list">
+          <ol class="track-list" id="sourceTrackList">
             <li class="track-row" data-file="the-fiddles-last-bow.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow.m4a">
               <span class="track-number">01</span>
               <div class="track-thumb-wrap">
-                <img class="track-thumb" src="/thumbs/the-fiddles-last-bow.jpg" alt="Cover art for The Fiddle’s Last Bow" width="64" height="64" loading="lazy" />
-                <button class="thumb-refresh" type="button" data-refresh-original="the-fiddles-last-bow.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for The Fiddle’s Last Bow">↻</button>
+                <img class="track-thumb" src="/thumbs/the-fiddles-last-bow.jpg" alt="Cover art for The Fiddle’s Last Bow" width="52" height="52" loading="lazy" />
+                <button class="thumb-refresh" type="button" data-refresh-original="the-fiddles-last-bow.m4a" title="Regenerate cover art" aria-label="Regenerate cover art for The Fiddle’s Last Bow">↻</button>
               </div>
               <div class="track-title"><strong>The Fiddle’s Last Bow</strong><span>the-fiddles-last-bow.m4a</span></div>
               <div class="track-play-control">
@@ -220,17 +319,15 @@
                 <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
               </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
-              <div class="track-stat"><span>File size</span><strong title="3,870,365 bytes">3.87 MB</strong></div>
-              <a class="track-download" href="/download/track/the-fiddles-last-bow.m4a" download aria-label="Download The Fiddle’s Last Bow">
-                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
-              </a>
-              <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow.m4a">Analyze <span aria-hidden="true">→</span></button>
+              <div class="track-stat"><span>Size</span><strong title="3,870,365 bytes">3.87 MB</strong></div>
+              <a class="track-download" href="/download/track/the-fiddles-last-bow.m4a" download aria-label="Download The Fiddle’s Last Bow">Download</a>
+              <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow.m4a">Study →</button>
             </li>
             <li class="track-row" data-file="the-fiddles-last-bow-2.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow-2.m4a">
               <span class="track-number">02</span>
               <div class="track-thumb-wrap">
-                <img class="track-thumb" src="/thumbs/the-fiddles-last-bow-2.jpg" alt="Cover art for The Fiddle’s Last Bow 2" width="64" height="64" loading="lazy" />
-                <button class="thumb-refresh" type="button" data-refresh-original="the-fiddles-last-bow-2.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for The Fiddle’s Last Bow 2">↻</button>
+                <img class="track-thumb" src="/thumbs/the-fiddles-last-bow-2.jpg" alt="Cover art for The Fiddle’s Last Bow 2" width="52" height="52" loading="lazy" />
+                <button class="thumb-refresh" type="button" data-refresh-original="the-fiddles-last-bow-2.m4a" title="Regenerate cover art" aria-label="Regenerate cover art for The Fiddle’s Last Bow 2">↻</button>
               </div>
               <div class="track-title"><strong>The Fiddle’s Last Bow 2</strong><span>the-fiddles-last-bow-2.m4a</span></div>
               <div class="track-play-control">
@@ -238,17 +335,15 @@
                 <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
               </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
-              <div class="track-stat"><span>File size</span><strong title="3,892,287 bytes">3.89 MB</strong></div>
-              <a class="track-download" href="/download/track/the-fiddles-last-bow-2.m4a" download aria-label="Download The Fiddle’s Last Bow 2">
-                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
-              </a>
-              <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow-2.m4a">Analyze <span aria-hidden="true">→</span></button>
+              <div class="track-stat"><span>Size</span><strong title="3,892,287 bytes">3.89 MB</strong></div>
+              <a class="track-download" href="/download/track/the-fiddles-last-bow-2.m4a" download aria-label="Download The Fiddle’s Last Bow 2">Download</a>
+              <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow-2.m4a">Study →</button>
             </li>
             <li class="track-row" data-file="hargalaten.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/hargalaten.m4a">
               <span class="track-number">03</span>
               <div class="track-thumb-wrap">
-                <img class="track-thumb" src="/thumbs/hargalaten.jpg" alt="Cover art for Hargalåten" width="64" height="64" loading="lazy" />
-                <button class="thumb-refresh" type="button" data-refresh-original="hargalaten.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Hargalåten">↻</button>
+                <img class="track-thumb" src="/thumbs/hargalaten.jpg" alt="Cover art for Hargalåten" width="52" height="52" loading="lazy" />
+                <button class="thumb-refresh" type="button" data-refresh-original="hargalaten.m4a" title="Regenerate cover art" aria-label="Regenerate cover art for Hargalåten">↻</button>
               </div>
               <div class="track-title"><strong>Hargalåten</strong><span>hargalaten.m4a</span></div>
               <div class="track-play-control">
@@ -256,17 +351,15 @@
                 <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
               </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
-              <div class="track-stat"><span>File size</span><strong title="3,607,484 bytes">3.61 MB</strong></div>
-              <a class="track-download" href="/download/track/hargalaten.m4a" download aria-label="Download Hargalåten">
-                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
-              </a>
-              <button class="track-analyze" type="button" data-source-file="hargalaten.m4a">Analyze <span aria-hidden="true">→</span></button>
+              <div class="track-stat"><span>Size</span><strong title="3,607,484 bytes">3.61 MB</strong></div>
+              <a class="track-download" href="/download/track/hargalaten.m4a" download aria-label="Download Hargalåten">Download</a>
+              <button class="track-analyze" type="button" data-source-file="hargalaten.m4a">Study →</button>
             </li>
             <li class="track-row" data-file="nattens-kall.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/nattens-kall.m4a">
               <span class="track-number">04</span>
               <div class="track-thumb-wrap">
-                <img class="track-thumb" src="/thumbs/nattens-kall.jpg" alt="Cover art for Nattens Kall" width="64" height="64" loading="lazy" />
-                <button class="thumb-refresh" type="button" data-refresh-original="nattens-kall.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Nattens Kall">↻</button>
+                <img class="track-thumb" src="/thumbs/nattens-kall.jpg" alt="Cover art for Nattens Kall" width="52" height="52" loading="lazy" />
+                <button class="thumb-refresh" type="button" data-refresh-original="nattens-kall.m4a" title="Regenerate cover art" aria-label="Regenerate cover art for Nattens Kall">↻</button>
               </div>
               <div class="track-title"><strong>Nattens Kall</strong><span>nattens-kall.m4a</span></div>
               <div class="track-play-control">
@@ -274,17 +367,15 @@
                 <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
               </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
-              <div class="track-stat"><span>File size</span><strong title="3,624,841 bytes">3.62 MB</strong></div>
-              <a class="track-download" href="/download/track/nattens-kall.m4a" download aria-label="Download Nattens Kall">
-                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
-              </a>
-              <button class="track-analyze" type="button" data-source-file="nattens-kall.m4a">Analyze <span aria-hidden="true">→</span></button>
+              <div class="track-stat"><span>Size</span><strong title="3,624,841 bytes">3.62 MB</strong></div>
+              <a class="track-download" href="/download/track/nattens-kall.m4a" download aria-label="Download Nattens Kall">Download</a>
+              <button class="track-analyze" type="button" data-source-file="nattens-kall.m4a">Study →</button>
             </li>
             <li class="track-row" data-file="nattens-sang-dalarna.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/nattens-sang-dalarna.m4a">
               <span class="track-number">05</span>
               <div class="track-thumb-wrap">
-                <img class="track-thumb" src="/thumbs/nattens-sang-dalarna.jpg" alt="Cover art for Nattens Sång Dalarna" width="64" height="64" loading="lazy" />
-                <button class="thumb-refresh" type="button" data-refresh-original="nattens-sang-dalarna.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Nattens Sång Dalarna">↻</button>
+                <img class="track-thumb" src="/thumbs/nattens-sang-dalarna.jpg" alt="Cover art for Nattens Sång Dalarna" width="52" height="52" loading="lazy" />
+                <button class="thumb-refresh" type="button" data-refresh-original="nattens-sang-dalarna.m4a" title="Regenerate cover art" aria-label="Regenerate cover art for Nattens Sång Dalarna">↻</button>
               </div>
               <div class="track-title"><strong>Nattens Sång Dalarna</strong><span>nattens-sang-dalarna.m4a</span></div>
               <div class="track-play-control">
@@ -292,17 +383,15 @@
                 <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
               </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
-              <div class="track-stat"><span>File size</span><strong title="3,749,383 bytes">3.75 MB</strong></div>
-              <a class="track-download" href="/download/track/nattens-sang-dalarna.m4a" download aria-label="Download Nattens Sång Dalarna">
-                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
-              </a>
-              <button class="track-analyze" type="button" data-source-file="nattens-sang-dalarna.m4a">Analyze <span aria-hidden="true">→</span></button>
+              <div class="track-stat"><span>Size</span><strong title="3,749,383 bytes">3.75 MB</strong></div>
+              <a class="track-download" href="/download/track/nattens-sang-dalarna.m4a" download aria-label="Download Nattens Sång Dalarna">Download</a>
+              <button class="track-analyze" type="button" data-source-file="nattens-sang-dalarna.m4a">Study →</button>
             </li>
             <li class="track-row" data-file="frost-on-the-wire.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/frost-on-the-wire.m4a">
               <span class="track-number">06</span>
               <div class="track-thumb-wrap">
-                <img class="track-thumb" src="/thumbs/frost-on-the-wire.jpg" alt="Cover art for Frost on the Wire" width="64" height="64" loading="lazy" />
-                <button class="thumb-refresh" type="button" data-refresh-original="frost-on-the-wire.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Frost on the Wire">↻</button>
+                <img class="track-thumb" src="/thumbs/frost-on-the-wire.jpg" alt="Cover art for Frost on the Wire" width="52" height="52" loading="lazy" />
+                <button class="thumb-refresh" type="button" data-refresh-original="frost-on-the-wire.m4a" title="Regenerate cover art" aria-label="Regenerate cover art for Frost on the Wire">↻</button>
               </div>
               <div class="track-title"><strong>Frost on the Wire</strong><span>frost-on-the-wire.m4a</span></div>
               <div class="track-play-control">
@@ -310,66 +399,37 @@
                 <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
               </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
-              <div class="track-stat"><span>File size</span><strong title="3,556,097 bytes">3.56 MB</strong></div>
-              <a class="track-download" href="/download/track/frost-on-the-wire.m4a" download aria-label="Download Frost on the Wire">
-                Download <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
-              </a>
-              <button class="track-analyze" type="button" data-source-file="frost-on-the-wire.m4a">Analyze <span aria-hidden="true">→</span></button>
+              <div class="track-stat"><span>Size</span><strong title="3,556,097 bytes">3.56 MB</strong></div>
+              <a class="track-download" href="/download/track/frost-on-the-wire.m4a" download aria-label="Download Frost on the Wire">Download</a>
+              <button class="track-analyze" type="button" data-source-file="frost-on-the-wire.m4a">Study →</button>
             </li>
           </ol>
 
           <section class="saved-library-section" id="savedLibraryPanel" aria-labelledby="saved-library-title">
             <header class="saved-library-header">
               <div>
-                <span class="micro-label">Persistent storage · Cloudflare D1</span>
-                <h3 id="saved-library-title">Saved library &amp; added files</h3>
+                <span class="eyebrow">Saved recordings &amp; added files</span>
+                <h3 id="saved-library-title">Your saved library</h3>
               </div>
-              <label class="add-library-button" for="libraryUploadInput">
-                <input id="libraryUploadInput" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
-                <span>+ Add audio to library</span>
-              </label>
             </header>
             <ol class="track-list" id="savedTrackList"></ol>
             <p class="saved-library-empty" id="savedLibraryEmpty">
-              No saved files yet. Add an audio file here, upload one in Analyze &amp; create, or save a generated track to keep it in your library.
+              No saved files yet. Import audio above, capture a browser tab, or save a generated composition to keep it here.
             </p>
           </section>
 
           <p class="library-note" id="libraryNote">
-            Original files are served by Landsväg. Added files and projects persist in your Cloudflare D1 database.
+            Original files retain their source format. All rows play through the shared deck so AirPlay and external speakers stay connected across the list.
           </p>
         </section>
 
-        <section
-          class="music-studio"
-          id="musicStudio"
-          role="tabpanel"
-          aria-labelledby="createModeButton studio-title"
-          hidden
-        >
-          <header class="studio-header">
-            <div>
-              <span class="micro-label">Source-guided composition / 03</span>
-              <h2 id="studio-title">Find the thread.<br /><em>Pull it forward.</em></h2>
-            </div>
-            <p>
-              Mark the fragment that matters. The desk measures what it can,
-              describes what it hears, and turns that evidence into a new-song brief.
-            </p>
-          </header>
-
-          <div class="studio-progress" aria-label="Creation workflow">
-            <span class="is-current" data-studio-step="source"><b>01</b> Source</span>
-            <span data-studio-step="mark"><b>02</b> Mark</span>
-            <span data-studio-step="study"><b>03</b> Study</span>
-            <span data-studio-step="compose"><b>04</b> Compose</span>
-          </div>
-
+        <!-- 03 STUDY & 04 COMPOSE (shared project context) -->
+        <section class="view-panel" id="musicStudio" aria-labelledby="studio-title" hidden>
           <section class="project-bar" id="projectBar" aria-label="Music project persistence">
             <div class="project-bar-main">
               <label class="field-label" for="projectTitleInput">
-                <span>Project title</span>
-                <input id="projectTitleInput" type="text" placeholder="Untitled composition…" autocomplete="off" />
+                <span>Project name</span>
+                <input id="projectTitleInput" type="text" placeholder="A road at first light…" autocomplete="off" />
               </label>
               <label class="field-label" for="savedProjectsSelect">
                 <span>Saved projects</span>
@@ -379,437 +439,418 @@
               </label>
             </div>
             <div class="project-bar-actions">
-              <span class="db-status" id="dbConnectionStatus">Checking D1…</span>
+              <span class="db-status" id="dbConnectionStatus">Checking storage…</span>
               <button class="field-action-button is-accent" id="saveProjectButton" type="button">Save project</button>
               <button class="field-action-button" id="newProjectButton" type="button">New</button>
               <button class="field-action-button is-danger" id="deleteProjectButton" type="button" disabled>Delete</button>
             </div>
           </section>
 
-          <div class="studio-grid">
-            <section class="source-desk" aria-labelledby="source-desk-title">
-              <div class="panel-kicker"><h3 id="source-desk-title">Choose the source</h3></div>
-              <div class="source-choices">
-                <label class="field-label" for="studioLibrarySelect">
-                  <span>From the library</span>
-                  <select id="studioLibrarySelect">
-                    <option value="">Select a track…</option>
-                    <optgroup label="Original Landsväg">
-                      <option value="the-fiddles-last-bow.m4a">The Fiddle’s Last Bow</option>
-                      <option value="the-fiddles-last-bow-2.m4a">The Fiddle’s Last Bow 2</option>
-                      <option value="hargalaten.m4a">Hargalåten</option>
-                      <option value="nattens-kall.m4a">Nattens Kall</option>
-                      <option value="nattens-sang-dalarna.m4a">Nattens Sång Dalarna</option>
-                      <option value="frost-on-the-wire.m4a">Frost on the Wire</option>
-                    </optgroup>
-                    <optgroup id="savedLibraryOptgroup" label="Saved library (D1)"></optgroup>
-                  </select>
-                </label>
+          <!-- 03 STUDY SUB-VIEW -->
+          <div id="studySection">
+            <div class="page-head">
+              <div>
+                <span class="eyebrow">03 / Study</span>
+                <h2 id="studio-title">Find the part <em>that stays.</em></h2>
+                <p>Mark a 3–30 second fragment. Explore its rhythm, dynamics and character before composing.</p>
+              </div>
+            </div>
 
-                <div class="source-divider"><span>or</span></div>
+            <div class="study-source-bar">
+              <label class="field-label" for="studioLibrarySelect">
+                <span>Choose from library</span>
+                <select id="studioLibrarySelect">
+                  <option value="">Select a track…</option>
+                  <optgroup label="Original Landsväg">
+                    <option value="the-fiddles-last-bow.m4a">The Fiddle’s Last Bow</option>
+                    <option value="the-fiddles-last-bow-2.m4a">The Fiddle’s Last Bow 2</option>
+                    <option value="hargalaten.m4a">Hargalåten</option>
+                    <option value="nattens-kall.m4a">Nattens Kall</option>
+                    <option value="nattens-sang-dalarna.m4a">Nattens Sång Dalarna</option>
+                    <option value="frost-on-the-wire.m4a">Frost on the Wire</option>
+                  </optgroup>
+                  <optgroup id="savedLibraryOptgroup" label="Saved library"></optgroup>
+                </select>
+              </label>
 
-                <label class="upload-field" for="studioUpload">
-                  <input id="studioUpload" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
-                  <span class="upload-mark" aria-hidden="true">＋</span>
-                  <strong>Bring your own recording</strong>
+              <span class="source-divider">or</span>
+
+              <label class="upload-field" for="studioUpload">
+                <input id="studioUpload" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
+                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#plus"></use></svg>
+                <span>
+                  <strong>Import your own audio</strong>
                   <small>MP3, M4A, WAV, OGG or WebM</small>
-                </label>
-              </div>
+                </span>
+              </label>
+            </div>
 
-              <div class="source-status" id="studioSourceStatus" aria-live="polite">
-                <span class="source-status-dot" aria-hidden="true"></span>
-                <div><small>No source loaded</small><strong>Choose a library track or audio file.</strong></div>
-              </div>
-            </section>
+            <div class="study-layout">
+              <section class="mark-desk" aria-labelledby="mark-desk-title">
+                <h3 class="sr-only" id="mark-desk-title">Fragment waveform editor</h3>
+                <div class="mark-desk-head">
+                  <div class="source-status" id="studioSourceStatus" aria-live="polite">
+                    <span class="source-status-dot" aria-hidden="true"></span>
+                    <div><small>No source loaded</small><strong>Choose a library track or import audio.</strong></div>
+                  </div>
+                </div>
 
-            <section class="mark-desk" aria-labelledby="mark-desk-title">
-              <div class="panel-kicker"><h3 id="mark-desk-title">Mark the fragment</h3></div>
-              <div class="editor-screen" id="studioWaveEditor" data-ready="false">
-                <canvas id="studioWaveform" aria-label="Source waveform and selected fragment"></canvas>
-                <div class="editor-empty" id="studioWaveEmpty">The waveform will arrive here.</div>
-                <span class="editor-time editor-time-start" id="studioStartTime">00:00.0</span>
-                <span class="editor-time editor-time-end" id="studioEndTime">00:00.0</span>
-              </div>
+                <div class="editor-screen" id="studioWaveEditor" data-ready="false">
+                  <canvas id="studioWaveform" aria-label="Source waveform and selected fragment"></canvas>
+                  <div class="editor-empty" id="studioWaveEmpty">The waveform will arrive here.</div>
+                  <span class="editor-time editor-time-start" id="studioStartTime">00:00.0</span>
+                  <span class="editor-time editor-time-end" id="studioEndTime">00:00.0</span>
+                </div>
 
-              <div class="selection-controls">
-                <label for="selectionStart"><span>In</span><output id="selectionStartOutput">0.0 s</output></label>
-                <input id="selectionStart" type="range" min="0" max="30" value="0" step="0.1" disabled />
-                <label for="selectionEnd"><span>Out</span><output id="selectionEndOutput">0.0 s</output></label>
-                <input id="selectionEnd" type="range" min="0" max="30" value="0" step="0.1" disabled />
-              </div>
+                <div class="selection-controls">
+                  <label for="selectionStart"><span>In</span><output id="selectionStartOutput">0.0 s</output></label>
+                  <input id="selectionStart" type="range" min="0" max="30" value="0" step="0.1" disabled />
+                  <label for="selectionEnd"><span>Out</span><output id="selectionEndOutput">0.0 s</output></label>
+                  <input id="selectionEnd" type="range" min="0" max="30" value="0" step="0.1" disabled />
+                </div>
 
-              <div class="editor-actions">
-                <button class="secondary-action" id="previewSelectionButton" type="button" disabled>
-                  <span class="play-triangle" aria-hidden="true"></span> Hear selection
-                </button>
-                <span id="selectionReadout">Select between 3 and 30 seconds.</span>
-                <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
-                  Analyze fragment <span aria-hidden="true">→</span>
-                </button>
-              </div>
-            </section>
+                <div class="editor-actions">
+                  <button class="secondary-action" id="previewSelectionButton" type="button" disabled>
+                    <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#play"></use></svg>
+                    Play fragment
+                  </button>
+                  <span id="selectionReadout">Select between 3 and 30 seconds.</span>
+                  <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
+                    Analyze fragment →
+                  </button>
+                </div>
+              </section>
+
+              <section class="analysis-sheet" id="analysisSheet" aria-labelledby="analysis-title">
+                <header>
+                  <span class="eyebrow">Sound profile</span>
+                  <h3 id="analysis-title">A closer listen.</h3>
+                  <span class="ai-connection" id="aiConnectionStatus">Checking listening service…</span>
+                </header>
+
+                <div class="measurement-grid" id="measurementGrid"></div>
+
+                <div class="analysis-copy-grid">
+                  <article>
+                    <span class="analysis-kind">Measured facts</span>
+                    <p id="measuredDescription">Mark a 3–30 second fragment and select Analyze fragment to inspect its signal measurements.</p>
+                  </article>
+                  <article>
+                    <span class="analysis-kind">Listening interpretation</span>
+                    <p id="interpretedDescription">Tempo, energy, brightness and dynamic movement appear here after analysis.</p>
+                    <div class="style-tags" id="analysisStyleTags"></div>
+                  </article>
+                  <article>
+                    <span class="analysis-kind">Creative direction</span>
+                    <p id="creativeRecipe">Your fragment evidence carries straight into Compose.</p>
+                  </article>
+                </div>
+
+                <button class="btn btn-primary" id="useInCompositionButton" type="button">Use in composition →</button>
+              </section>
+            </div>
           </div>
 
-          <section class="analysis-sheet" id="analysisSheet" aria-labelledby="analysis-title" hidden>
-            <header>
+          <!-- 04 COMPOSE SUB-VIEW -->
+          <div id="composeSection" hidden>
+            <div class="page-head">
               <div>
-                <span class="micro-label">Listening report</span>
-                <h3 id="analysis-title">What the fragment carries</h3>
-              </div>
-              <span class="ai-connection" id="aiConnectionStatus">Checking ElevenLabs…</span>
-            </header>
-
-            <div class="measurement-grid" id="measurementGrid"></div>
-
-            <div class="analysis-copy-grid">
-              <article>
-                <span class="analysis-kind">Measured facts</span>
-                <p id="measuredDescription"></p>
-              </article>
-              <article class="interpretation-card">
-                <span class="analysis-kind">Listening interpretation</span>
-                <p id="interpretedDescription"></p>
-                <div class="style-tags" id="analysisStyleTags"></div>
-              </article>
-              <article class="recipe-card">
-                <span class="analysis-kind">Creative recipe</span>
-                <p id="creativeRecipe"></p>
-              </article>
-            </div>
-          </section>
-
-          <form class="composition-desk" id="compositionForm" aria-labelledby="composition-title">
-            <header>
-              <div>
-                <span class="micro-label">Composition brief</span>
-                <h3 id="composition-title">Direct the next song</h3>
-              </div>
-              <p>Everything here is an instruction, not a guess. Change the inherited recipe before you make a track.</p>
-            </header>
-
-            <div class="composition-layout">
-              <fieldset class="instrument-fieldset">
-                <legend>Main instruments</legend>
-                <div class="instrument-grid">
-                  <label><input type="checkbox" name="instrument" value="expressive solo fiddle" checked /><span>Fiddle</span></label>
-                  <label><input type="checkbox" name="instrument" value="resonant nyckelharpa" /><span>Nyckelharpa</span></label>
-                  <label><input type="checkbox" name="instrument" value="warm folk accordion" /><span>Accordion</span></label>
-                  <label><input type="checkbox" name="instrument" value="fingerpicked acoustic guitar" /><span>Guitar</span></label>
-                  <label><input type="checkbox" name="instrument" value="wooden transverse flute" /><span>Flute</span></label>
-                  <label><input type="checkbox" name="instrument" value="restrained frame drum" /><span>Frame drum</span></label>
-                  <label><input type="checkbox" name="instrument" value="upright bass" /><span>Bass</span></label>
-                  <label><input type="checkbox" name="instrument" value="wordless vocal drone" /><span>Vocal drone</span></label>
-                </div>
-              </fieldset>
-
-              <div class="brief-fields">
-                <label class="field-label" for="preserveMode">
-                  <span>What should carry forward?</span>
-                  <select id="preserveMode">
-                    <option value="the atmosphere, pacing, and instrumental character">Atmosphere &amp; character</option>
-                    <option value="the melodic contour as a transformed new motif">Main melodic contour</option>
-                    <option value="the rhythmic pulse and phrase lengths">Rhythm &amp; phrasing</option>
-                    <option value="the arrangement arc and dynamic shape">Arrangement &amp; dynamics</option>
-                  </select>
-                </label>
-
-                <div class="field-box">
-                  <div class="field-head">
-                    <label for="trackTheme">Main theme or scene</label>
-                    <div class="field-actions">
-                      <span class="copy-control">
-                        <button class="field-action-button" id="copyThemeButton" type="button" command="--copy" commandfor="trackTheme">Copy</button>
-                        <span class="copy-tip" role="status"></span>
-                      </span>
-                      <button class="field-action-button" id="saveThemeButton" type="button">Save</button>
-                    </div>
-                  </div>
-                  <textarea id="trackTheme" rows="3" placeholder="A winter road home, seen at first light…"></textarea>
-                </div>
-
-                <div class="field-trio">
-                  <label class="field-label" for="vocalMode">
-                    <span>Voice</span>
-                    <select id="vocalMode">
-                      <option value="instrumental">Instrumental</option>
-                      <option value="generated">Write lyrics from the theme</option>
-                      <option value="provided">Use my lyrics</option>
-                    </select>
-                  </label>
-                  <label class="field-label" for="vocalistGender">
-                    <span>Singer</span>
-                    <select id="vocalistGender" disabled>
-                      <option value="any">Any voice</option>
-                      <option value="female">Female</option>
-                      <option value="male">Male</option>
-                      <option value="duet">Male &amp; female duet</option>
-                    </select>
-                  </label>
-                  <label class="field-label" for="lyricLanguage">
-                    <span>Language</span>
-                    <input id="lyricLanguage" type="text" value="English" autocomplete="off" />
-                  </label>
-                </div>
-
-                <div class="duration-control">
-                  <label class="duration-field" for="trackDuration">
-                    <span>Length</span>
-                    <input id="trackDuration" type="range" min="15" max="600" value="60" step="5" />
-                    <output id="trackDurationOutput">1:00</output>
-                  </label>
-                  <div class="duration-presets" role="group" aria-label="Quick song length">
-                    <button class="duration-preset is-active" type="button" data-duration="60" aria-pressed="true">1:00</button>
-                    <button class="duration-preset" type="button" data-duration="120" aria-pressed="false">2:00</button>
-                    <button class="duration-preset" type="button" data-duration="180" aria-pressed="false">3:00</button>
-                    <button class="duration-preset" type="button" data-duration="300" aria-pressed="false">5:00</button>
-                    <button class="duration-preset" type="button" data-duration="480" aria-pressed="false">8:00</button>
-                    <button class="duration-preset" type="button" data-duration="600" aria-pressed="false">10:00</button>
-                  </div>
-                </div>
+                <span class="eyebrow">04 / Compose</span>
+                <h2 id="composition-title">A fragment. <em>A new direction.</em></h2>
+                <p>Carry the atmosphere forward. Arrange movable sections and render locally or with Eleven Music.</p>
               </div>
             </div>
 
-            <section class="lyrics-box" id="lyricsField" aria-labelledby="lyricsBoxLabel" hidden>
-              <div class="field-head">
-                <div class="lyrics-title-group">
-                  <label id="lyricsBoxLabel" for="trackLyrics">Lyrics</label>
-                  <span class="lyrics-mode-badge" id="lyricsModeBadge">Generated from theme</span>
-                </div>
-                <div class="field-actions">
-                  <span class="copy-control">
-                    <button class="field-action-button" id="copyLyricsButton" type="button" command="--copy" commandfor="trackLyrics">Copy</button>
-                    <span class="copy-tip" role="status"></span>
-                  </span>
-                  <button class="field-action-button" id="saveLyricsButton" type="button">Save</button>
-                </div>
-              </div>
-              <textarea id="trackLyrics" rows="7" placeholder="Generated lyrics will appear here after Eleven Music creates the track."></textarea>
-              <p class="lyrics-note" id="lyricsNote">
-                Eleven Music writes lyrics from your theme and populates this box when the track is created.
-              </p>
-            </section>
-
-            <section class="arrangement-suite" id="arrangementSuite" aria-labelledby="arrangement-title">
-              <header class="arrangement-header">
-                <div>
-                  <span class="micro-label">Song arrangement · daisy-chain sections</span>
-                  <h4 id="arrangement-title">Timeline &amp; section blocks</h4>
-                </div>
-                <div class="arrangement-meta">
-                  <div class="arrangement-totals">
-                    <strong id="arrangementTotalTime">01:00</strong>
-                    <span id="arrangementCount">4 sections · max 10:00</span>
-                  </div>
-                  <div class="arrangement-header-actions">
-                    <button class="field-action-button" id="buildArrangementButton" type="button">Auto-arrange</button>
-                    <button class="field-action-button is-accent" id="draftPlanButton" type="button">Draft with ElevenLabs</button>
-                  </div>
-                </div>
-              </header>
-
-              <div class="arrangement-add-bar" role="group" aria-label="Add section block">
-                <span class="micro-label">Add block</span>
-                <button class="add-block-chip" type="button" data-add-role="intro">+ Intro</button>
-                <button class="add-block-chip" type="button" data-add-role="verse">+ Verse</button>
-                <button class="add-block-chip" type="button" data-add-role="chorus">+ Chorus</button>
-                <button class="add-block-chip" type="button" data-add-role="buildup">+ Build-up</button>
-                <button class="add-block-chip" type="button" data-add-role="solo">+ Solo</button>
-                <button class="add-block-chip" type="button" data-add-role="slower">+ Slower</button>
-                <button class="add-block-chip" type="button" data-add-role="breakdown">+ Breakdown</button>
-                <button class="add-block-chip" type="button" data-add-role="outro">+ Outro</button>
-              </div>
-
-              <div class="timeline-viewport">
-                <div class="timeline-canvas" id="timelineCanvas">
-                  <div class="timeline-ruler" id="timelineRuler" aria-hidden="true"></div>
-                  <div class="timeline-track" id="timelineTrack" role="list" aria-label="Song section blocks"></div>
-                </div>
-              </div>
-              <p class="timeline-hint">
-                Drag blocks to reorder. Drag a block’s right edge to lengthen or shorten it (3s–2:00 per block; total length updates automatically).
-              </p>
-
-              <div class="section-inspector" id="sectionInspector" aria-labelledby="inspectorTitle">
-                <div class="inspector-head">
-                  <div>
-                    <span class="micro-label" id="inspectorRange">00:00 – 00:15</span>
-                    <h5 id="inspectorTitle">Intro</h5>
-                  </div>
-                  <div class="inspector-actions">
-                    <button class="field-action-button" id="moveSectionLeft" type="button" title="Move section earlier">← Earlier</button>
-                    <button class="field-action-button" id="moveSectionRight" type="button" title="Move section later">Later →</button>
-                    <button class="field-action-button" id="duplicateSectionButton" type="button">Duplicate</button>
-                    <button class="field-action-button is-danger" id="removeSectionButton" type="button">Remove</button>
-                  </div>
-                </div>
-
-                <div class="inspector-grid">
-                  <label class="field-label" for="sectionNameInput">
-                    <span>Section name</span>
-                    <input id="sectionNameInput" type="text" autocomplete="off" />
-                  </label>
-                  <label class="field-label" for="sectionRoleSelect">
-                    <span>Section type</span>
-                    <select id="sectionRoleSelect">
-                      <option value="intro">Intro</option>
-                      <option value="verse">Verse</option>
-                      <option value="chorus">Chorus</option>
-                      <option value="buildup">Build-up</option>
-                      <option value="solo">Solo / instrumental</option>
-                      <option value="slower">Slower / rubato</option>
-                      <option value="breakdown">Breakdown / sparse</option>
-                      <option value="outro">Outro</option>
-                    </select>
-                  </label>
-                  <label class="field-label" for="sectionCarrySelect">
-                    <span>Carry forward in this block</span>
-                    <select id="sectionCarrySelect">
+            <form id="compositionForm" aria-labelledby="composition-title">
+              <div class="compose-grid">
+                <div class="compose-card">
+                  <h3>The starting point</h3>
+                  <label class="field-label" for="preserveMode">
+                    <span>What should carry forward?</span>
+                    <select id="preserveMode">
                       <option value="the atmosphere, pacing, and instrumental character">Atmosphere &amp; character</option>
                       <option value="the melodic contour as a transformed new motif">Main melodic contour</option>
                       <option value="the rhythmic pulse and phrase lengths">Rhythm &amp; phrasing</option>
                       <option value="the arrangement arc and dynamic shape">Arrangement &amp; dynamics</option>
                     </select>
                   </label>
-                  <label class="field-label" for="sectionDurationInput">
-                    <span>Block length <output id="sectionDurationOutput">15s</output></span>
-                    <input id="sectionDurationInput" type="range" min="3" max="120" value="15" step="1" />
+
+                  <fieldset class="instrument-fieldset">
+                    <legend>Main instruments</legend>
+                    <div class="instrument-grid">
+                      <label><input type="checkbox" name="instrument" value="expressive solo fiddle" checked /><span>Fiddle</span></label>
+                      <label><input type="checkbox" name="instrument" value="resonant nyckelharpa" /><span>Nyckelharpa</span></label>
+                      <label><input type="checkbox" name="instrument" value="warm folk accordion" /><span>Accordion</span></label>
+                      <label><input type="checkbox" name="instrument" value="fingerpicked acoustic guitar" /><span>Guitar</span></label>
+                      <label><input type="checkbox" name="instrument" value="wooden transverse flute" /><span>Flute</span></label>
+                      <label><input type="checkbox" name="instrument" value="restrained frame drum" /><span>Frame drum</span></label>
+                      <label><input type="checkbox" name="instrument" value="upright bass" /><span>Bass</span></label>
+                      <label><input type="checkbox" name="instrument" value="wordless vocal drone" /><span>Vocal drone</span></label>
+                    </div>
+                  </fieldset>
+
+                  <div class="duration-control">
+                    <label class="duration-field" for="trackDuration">
+                      <span>Total length</span>
+                      <input id="trackDuration" type="range" min="15" max="600" value="60" step="5" />
+                      <output id="trackDurationOutput">1:00</output>
+                    </label>
+                    <div class="duration-presets" role="group" aria-label="Quick song length">
+                      <button class="duration-preset is-active" type="button" data-duration="60" aria-pressed="true">1:00</button>
+                      <button class="duration-preset" type="button" data-duration="120" aria-pressed="false">2:00</button>
+                      <button class="duration-preset" type="button" data-duration="180" aria-pressed="false">3:00</button>
+                      <button class="duration-preset" type="button" data-duration="300" aria-pressed="false">5:00</button>
+                      <button class="duration-preset" type="button" data-duration="480" aria-pressed="false">8:00</button>
+                      <button class="duration-preset" type="button" data-duration="600" aria-pressed="false">10:00</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="compose-card">
+                  <h3>Give it a scene.</h3>
+                  <div class="field-box">
+                    <div class="field-head">
+                      <label for="trackTheme">Main theme or scene</label>
+                      <div class="field-actions">
+                        <span class="copy-control">
+                          <button class="field-action-button" id="copyThemeButton" type="button" command="--copy" commandfor="trackTheme">Copy</button>
+                          <span class="copy-tip" role="status"></span>
+                        </span>
+                        <button class="field-action-button" id="saveThemeButton" type="button">Save</button>
+                      </div>
+                    </div>
+                    <textarea id="trackTheme" rows="4" placeholder="A winter road home, seen at first light…"></textarea>
+                  </div>
+
+                  <div class="field-trio">
+                    <label class="field-label" for="vocalMode">
+                      <span>Voice</span>
+                      <select id="vocalMode">
+                        <option value="instrumental">Instrumental</option>
+                        <option value="generated">Write lyrics from theme</option>
+                        <option value="provided">Use my lyrics</option>
+                      </select>
+                    </label>
+                    <label class="field-label" for="vocalistGender">
+                      <span>Singer</span>
+                      <select id="vocalistGender" disabled>
+                        <option value="any">Any voice</option>
+                        <option value="female">Female</option>
+                        <option value="male">Male</option>
+                        <option value="duet">Male &amp; female duet</option>
+                      </select>
+                    </label>
+                    <label class="field-label" for="lyricLanguage">
+                      <span>Language</span>
+                      <input id="lyricLanguage" type="text" value="English" autocomplete="off" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <section class="lyrics-box" id="lyricsField" aria-labelledby="lyricsBoxLabel" hidden>
+                <div class="field-head">
+                  <div class="lyrics-title-group">
+                    <label id="lyricsBoxLabel" for="trackLyrics">Lyrics</label>
+                    <span class="lyrics-mode-badge" id="lyricsModeBadge">Generated from theme</span>
+                  </div>
+                  <div class="field-actions">
+                    <span class="copy-control">
+                      <button class="field-action-button" id="copyLyricsButton" type="button" command="--copy" commandfor="trackLyrics">Copy</button>
+                      <span class="copy-tip" role="status"></span>
+                    </span>
+                    <button class="field-action-button" id="saveLyricsButton" type="button">Save</button>
+                  </div>
+                </div>
+                <textarea id="trackLyrics" rows="6" placeholder="Generated lyrics will appear here after Eleven Music creates the track."></textarea>
+                <p class="lyrics-note" id="lyricsNote">
+                  Eleven Music writes lyrics from your theme and populates this box when the track is created.
+                </p>
+              </section>
+
+              <section class="arrangement-suite" id="arrangementSuite" aria-labelledby="arrangement-title">
+                <div class="arrangement-top-studio">
+                  <header class="arrangement-header">
+                    <div>
+                      <span class="micro-label">Arrangement · daisy-chain sections</span>
+                      <h4 id="arrangement-title">Give the sound somewhere to go.</h4>
+                    </div>
+                    <div class="arrangement-meta">
+                      <div class="arrangement-totals">
+                        <strong id="arrangementTotalTime">01:00</strong>
+                        <span id="arrangementCount">5 sections · max 10:00</span>
+                      </div>
+                      <div class="arrangement-header-actions">
+                        <button class="field-action-button" id="buildArrangementButton" type="button">Auto-arrange</button>
+                        <button class="field-action-button is-accent" id="draftPlanButton" type="button">Draft with ElevenLabs</button>
+                      </div>
+                    </div>
+                  </header>
+
+                  <div class="arrangement-add-bar" role="group" aria-label="Add section block">
+                    <span class="micro-label">Add block</span>
+                    <button class="add-block-chip" type="button" data-add-role="intro">+ Intro</button>
+                    <button class="add-block-chip" type="button" data-add-role="verse">+ Verse</button>
+                    <button class="add-block-chip" type="button" data-add-role="chorus">+ Chorus</button>
+                    <button class="add-block-chip" type="button" data-add-role="buildup">+ Build-up</button>
+                    <button class="add-block-chip" type="button" data-add-role="solo">+ Solo</button>
+                    <button class="add-block-chip" type="button" data-add-role="slower">+ Slower</button>
+                    <button class="add-block-chip" type="button" data-add-role="breakdown">+ Breakdown</button>
+                    <button class="add-block-chip" type="button" data-add-role="outro">+ Outro</button>
+                  </div>
+
+                  <div class="timeline-viewport">
+                    <div class="timeline-canvas" id="timelineCanvas">
+                      <div class="timeline-ruler" id="timelineRuler" aria-hidden="true"></div>
+                      <div class="timeline-track" id="timelineTrack" role="list" aria-label="Song section blocks"></div>
+                    </div>
+                  </div>
+                  <p class="timeline-hint">
+                    Drag blocks to reorder, or use Earlier / Later below. Drag a block’s right edge to lengthen or shorten it (3s–2:00 per block).
+                  </p>
+                </div>
+
+                <div class="section-inspector" id="sectionInspector" aria-labelledby="inspectorTitle">
+                  <div class="inspector-head">
+                    <div>
+                      <span class="micro-label" id="inspectorRange">00:00 – 00:10</span>
+                      <h5 id="inspectorTitle">Intro</h5>
+                    </div>
+                    <div class="inspector-actions">
+                      <button class="field-action-button" id="moveSectionLeft" type="button">← Earlier</button>
+                      <button class="field-action-button" id="moveSectionRight" type="button">Later →</button>
+                      <button class="field-action-button" id="duplicateSectionButton" type="button">Duplicate</button>
+                      <button class="field-action-button is-danger" id="removeSectionButton" type="button">Remove</button>
+                    </div>
+                  </div>
+
+                  <div class="inspector-grid">
+                    <label class="field-label" for="sectionNameInput">
+                      <span>Section name</span>
+                      <input id="sectionNameInput" type="text" autocomplete="off" />
+                    </label>
+                    <label class="field-label" for="sectionRoleSelect">
+                      <span>Section type</span>
+                      <select id="sectionRoleSelect">
+                        <option value="intro">Intro</option>
+                        <option value="verse">Verse</option>
+                        <option value="chorus">Chorus</option>
+                        <option value="buildup">Build-up</option>
+                        <option value="solo">Solo / instrumental</option>
+                        <option value="slower">Slower / rubato</option>
+                        <option value="breakdown">Breakdown / sparse</option>
+                        <option value="outro">Outro</option>
+                      </select>
+                    </label>
+                    <label class="field-label" for="sectionCarrySelect">
+                      <span>Carry forward in this block</span>
+                      <select id="sectionCarrySelect">
+                        <option value="the atmosphere, pacing, and instrumental character">Atmosphere &amp; character</option>
+                        <option value="the melodic contour as a transformed new motif">Main melodic contour</option>
+                        <option value="the rhythmic pulse and phrase lengths">Rhythm &amp; phrasing</option>
+                        <option value="the arrangement arc and dynamic shape">Arrangement &amp; dynamics</option>
+                      </select>
+                    </label>
+                    <label class="field-label" for="sectionDurationInput">
+                      <span>Length / seconds <output id="sectionDurationOutput">10s</output></span>
+                      <input id="sectionDurationInput" type="range" min="3" max="120" value="10" step="1" />
+                    </label>
+                  </div>
+
+                  <div class="inspector-instruments">
+                    <span class="micro-label">Instruments active in this block</span>
+                    <div class="inspector-instrument-chips" id="sectionInstrumentChips"></div>
+                  </div>
+
+                  <div class="inspector-styles">
+                    <div class="style-chip-group">
+                      <span class="micro-label">Positive styles &amp; cues</span>
+                      <div class="style-chip-list" id="sectionPositiveTags"></div>
+                      <div class="style-tag-add">
+                        <input id="addPositiveTagInput" type="text" placeholder="Add style (e.g. rising fiddle, warm swell)…" autocomplete="off" />
+                        <button class="field-action-button" id="addPositiveTagButton" type="button">+ Add</button>
+                      </div>
+                    </div>
+                    <div class="style-chip-group">
+                      <span class="micro-label">Avoid in this block</span>
+                      <div class="style-chip-list" id="sectionNegativeTags"></div>
+                      <div class="style-tag-add">
+                        <input id="addNegativeTagInput" type="text" placeholder="Avoid (e.g. drums, heavy distortion)…" autocomplete="off" />
+                        <button class="field-action-button" id="addNegativeTagButton" type="button">+ Add</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <label class="field-label" for="sectionLyricsInput">
+                    <span>Section lyrics or performance cue</span>
+                    <textarea id="sectionLyricsInput" rows="3" placeholder="Leave empty for instrumental, write lyrics lines, or add cues like {solo fiddle enters}…"></textarea>
                   </label>
                 </div>
+              </section>
 
-                <div class="inspector-instruments">
-                  <span class="micro-label">Instruments active in this block</span>
-                  <div class="inspector-instrument-chips" id="sectionInstrumentChips"></div>
-                </div>
-
-                <div class="inspector-styles">
-                  <div class="style-chip-group">
-                    <span class="micro-label">✓ Positive styles &amp; cues</span>
-                    <div class="style-chip-list" id="sectionPositiveTags"></div>
-                    <div class="style-tag-add">
-                      <input id="addPositiveTagInput" type="text" placeholder="Add style (e.g. rising fiddle, warm swell)…" autocomplete="off" />
-                      <button class="field-action-button" id="addPositiveTagButton" type="button">+ Add</button>
-                    </div>
+              <div class="render-panel">
+                <fieldset class="renderer-fieldset">
+                  <legend>Ready to hear where it goes?</legend>
+                  <div class="renderer-options">
+                    <label class="renderer-option">
+                      <input type="radio" name="renderer" value="local" checked />
+                      <span class="renderer-index">A</span>
+                      <span><strong>Rynell Local</strong><small>Private browser synthesis · instrumental WAV · no credits</small></span>
+                    </label>
+                    <label class="renderer-option">
+                      <input type="radio" name="renderer" value="elevenlabs" />
+                      <span class="renderer-index">B</span>
+                      <span><strong>Eleven Music v2.5</strong><small>Cloud arrangement · vocals &amp; lyrics · account credits</small></span>
+                    </label>
                   </div>
-                  <div class="style-chip-group">
-                    <span class="micro-label">− Avoid in this block</span>
-                    <div class="style-chip-list" id="sectionNegativeTags"></div>
-                    <div class="style-tag-add">
-                      <input id="addNegativeTagInput" type="text" placeholder="Avoid (e.g. drums, heavy distortion)…" autocomplete="off" />
-                      <button class="field-action-button" id="addNegativeTagButton" type="button">+ Add</button>
-                    </div>
+                </fieldset>
+
+                <div class="generation-bar">
+                  <div>
+                    <span class="generation-light" id="generationLight" aria-hidden="true"></span>
+                    <p id="generationStatus">Rynell Local renders privately in this browser with no credits.</p>
+                  </div>
+                  <button class="generate-button" id="generateTrackButton" type="submit">
+                    Render local WAV →
+                  </button>
+                </div>
+              </div>
+
+              <section class="generated-take" id="generatedTake" aria-labelledby="generated-title" hidden>
+                <div>
+                  <span class="micro-label" id="generatedProvider">Finished track</span>
+                  <h3 id="generated-title">A new road from the old thread.</h3>
+                  <p id="generatedSummary"></p>
+                </div>
+                <div class="generated-player">
+                  <audio id="generatedAudio" controls preload="metadata"></audio>
+                  <div class="generated-actions">
+                    <a class="download-button" id="downloadGenerated" href="#" download="rynell-new-composition.mp3">Download new track</a>
+                    <button class="secondary-action" id="saveGeneratedToLibraryButton" type="button">Save to library</button>
                   </div>
                 </div>
+              </section>
 
-                <label class="field-label" for="sectionLyricsInput">
-                  <span>Section lyrics or performance cue</span>
-                  <textarea id="sectionLyricsInput" rows="3" placeholder="Leave empty for instrumental, write lyrics lines, or add cues like {solo fiddle enters}…"></textarea>
-                </label>
-              </div>
-            </section>
+              <details class="brief-disclosure">
+                <summary>Composition brief</summary>
+                <p id="promptPreview">Load and analyze a fragment to inherit its useful musical evidence.</p>
+              </details>
+            </form>
 
-            <div class="prompt-ledger">
-              <span class="micro-label">Composition instruction</span>
-              <p id="promptPreview">Load and analyze a fragment to inherit its useful musical evidence.</p>
-            </div>
-
-            <fieldset class="renderer-fieldset">
-              <legend>Choose the rendering desk</legend>
-              <div class="renderer-options">
-                <label class="renderer-option">
-                  <input type="radio" name="renderer" value="local" checked />
-                  <span class="renderer-index">A</span>
-                  <span><strong>Rynell Local</strong><small>Private browser synthesis · instrumental WAV · no credits</small></span>
-                </label>
-                <label class="renderer-option">
-                  <input type="radio" name="renderer" value="elevenlabs" />
-                  <span class="renderer-index">B</span>
-                  <span><strong>Eleven Music v2.5</strong><small>AI arrangement · lyrics and vocals · account credits</small></span>
-                </label>
-              </div>
-            </fieldset>
-
-            <div class="generation-bar">
-              <div>
-                <span class="generation-light" id="generationLight" aria-hidden="true"></span>
-                <p id="generationStatus">Local analysis is ready. Add an ElevenLabs key to generate finished audio.</p>
-              </div>
-              <button class="generate-button" id="generateTrackButton" type="submit">
-                Render local WAV <span aria-hidden="true">↗</span>
-              </button>
-            </div>
-          </form>
-
-          <section class="generated-take" id="generatedTake" aria-labelledby="generated-title" hidden>
-            <div>
-              <span class="micro-label" id="generatedProvider">Finished track</span>
-              <h3 id="generated-title">A new road from the old thread.</h3>
-              <p id="generatedSummary"></p>
-            </div>
-            <div class="generated-player">
-              <audio id="generatedAudio" controls preload="metadata"></audio>
-              <div class="generated-actions">
-                <a class="download-button" id="downloadGenerated" href="#" download="rynell-new-composition.mp3">Download new track</a>
-                <button class="secondary-action" id="saveGeneratedToLibraryButton" type="button">Save to library</button>
-              </div>
-            </div>
-          </section>
-
-          <p class="rights-note">
-            <strong>Source responsibility:</strong> use your own, licensed, Creative Commons-compatible, or public-domain audio.
-            Cloud analysis sends only the marked excerpt, can use account credits, and ElevenLabs screens reference material for copyright compliance.
-          </p>
-        </section>
-
-        <section class="take-panel" id="takePanel" aria-labelledby="take-title" hidden>
-          <div class="take-heading">
-            <div>
-              <span class="micro-label">Latest take</span>
-              <h2 id="take-title">The recording is ready.</h2>
-            </div>
-            <span class="take-duration" id="takeDuration">00:00.0</span>
+            <p class="rights-note">
+              <strong>Source responsibility:</strong> use your own, licensed, Creative Commons-compatible, or public-domain audio.
+              Cloud listening sends only the marked excerpt after your explicit action and can use account credits.
+            </p>
           </div>
-
-          <div class="take-player">
-            <audio id="audioPreview" controls preload="metadata"></audio>
-            <div class="take-player-actions">
-              <a class="download-button" id="downloadButton" href="#" download>
-                Download recording
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" /></svg>
-              </a>
-              <button class="secondary-action" id="saveTakeToLibraryButton" type="button">Save to library</button>
-            </div>
-          </div>
-        </section>
-
-        <section class="instructions" id="recorderInstructions" aria-labelledby="instructions-title">
-          <div class="instructions-heading">
-            <h2 id="instructions-title">Three moves.<br />One clean take.</h2>
-          </div>
-
-          <ol>
-            <li>
-              <span>01</span>
-              <div><strong>Pick a source or tab</strong><p>Paste any music URL above to scan for direct audio files or open it in a tab—or use any tab already playing music.</p></div>
-            </li>
-            <li>
-              <span>02</span>
-              <div><strong>Choose file, then tab</strong><p>Pick the output file first. On the next click, select your playing music tab and enable Share tab audio.</p></div>
-            </li>
-            <li>
-              <span>03</span>
-              <div><strong>Capture, save, compose</strong><p>Audio buffers directly to disk as it plays. Stop to finalize, save to your D1 library, or open in Analyze &amp; create.</p></div>
-            </li>
-          </ol>
         </section>
       </main>
 
-      <footer>
-        <span>Local first</span>
-        <p>Capture stays here. Cloud creation happens only when you ask.</p>
-        <span>Built for long roads</span>
+      <footer class="app-footer">
+        <span>Keep the passing sound.</span>
+        <span>Capture. Study. Create.</span>
       </footer>
     </div>
 
-    <div class="toast" id="toast" role="alert" aria-live="assertive" hidden></div>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>
