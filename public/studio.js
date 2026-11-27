@@ -1433,7 +1433,16 @@ function bindTrackRowPlayback(row) {
 
   const stopVisual = () => row.classList.remove("is-playing");
   audio.addEventListener("pause", stopVisual);
-  audio.addEventListener("ended", stopVisual);
+  audio.addEventListener("ended", () => {
+    stopVisual();
+    const queue = [...document.querySelectorAll("#sourceLibrary .track-row audio")];
+    const currentIndex = queue.indexOf(audio);
+    const nextAudio = currentIndex >= 0 ? queue[currentIndex + 1] : null;
+    if (!nextAudio) return;
+    nextAudio.currentTime = 0;
+    nextAudio.closest(".track-row")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    nextAudio.play().catch(() => {});
+  });
 }
 
 function renderSavedLibrary() {
