@@ -407,7 +407,10 @@
                   <div class="field-head">
                     <label for="trackTheme">Main theme or scene</label>
                     <div class="field-actions">
-                      <button class="field-action-button" id="copyThemeButton" type="button">Copy</button>
+                      <span class="copy-control">
+                        <button class="field-action-button" id="copyThemeButton" type="button" command="--copy" commandfor="trackTheme">Copy</button>
+                        <span class="copy-tip" role="status"></span>
+                      </span>
                       <button class="field-action-button" id="saveThemeButton" type="button">Save</button>
                     </div>
                   </div>
@@ -463,7 +466,10 @@
                   <span class="lyrics-mode-badge" id="lyricsModeBadge">Generated from theme</span>
                 </div>
                 <div class="field-actions">
-                  <button class="field-action-button" id="copyLyricsButton" type="button">Copy</button>
+                  <span class="copy-control">
+                    <button class="field-action-button" id="copyLyricsButton" type="button" command="--copy" commandfor="trackLyrics">Copy</button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
                   <button class="field-action-button" id="saveLyricsButton" type="button">Save</button>
                 </div>
               </div>

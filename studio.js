@@ -557,28 +557,41 @@ function base64ToBlob(base64, mimeType) {
   return new Blob([bytes], { type: mimeType || "audio/mpeg" });
 }
 
-async function copyFieldText(textarea, button, label) {
-  const text = textarea.value.trim();
+const copyTimers = new WeakMap();
+let lastCopyMessage = "";
+
+function reportCopyStatus(button, ok, customMessage = "") {
+  const tip = button.nextElementSibling;
+  window.clearTimeout(copyTimers.get(button));
+  button.removeAttribute("data-copied");
+  button.removeAttribute("data-failed");
+  let message = customMessage || (ok ? "Copied" : "Copy failed");
+  if (message === lastCopyMessage) message += "\u00A0";
+  lastCopyMessage = message;
+  if (tip) tip.textContent = "";
+  void button.offsetWidth;
+  button.setAttribute(ok ? "data-copied" : "data-failed", "");
+  window.requestAnimationFrame(() => {
+    if (tip) tip.textContent = message;
+  });
+  copyTimers.set(button, window.setTimeout(() => {
+    button.removeAttribute("data-copied");
+    button.removeAttribute("data-failed");
+    if (tip) tip.textContent = "";
+  }, 2000));
+}
+
+async function copyTargetText(button, target) {
+  const text = target.matches("input, textarea") ? target.value.trim() : target.innerText.trim();
   if (!text) {
-    studioToast(`Nothing in ${label} to copy yet.`);
+    reportCopyStatus(button, false, "Nothing to copy");
     return;
   }
   try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      textarea.select();
-      document.execCommand("copy");
-    }
-    const original = button.textContent;
-    button.textContent = "Copied";
-    button.classList.add("is-copied");
-    window.setTimeout(() => {
-      button.textContent = original;
-      button.classList.remove("is-copied");
-    }, 1800);
+    await navigator.clipboard.writeText(text);
+    reportCopyStatus(button, true);
   } catch {
-    studioToast(`Could not copy ${label}. You can select and copy it manually.`);
+    reportCopyStatus(button, false);
   }
 }
 
@@ -852,9 +865,20 @@ studio.preview.addEventListener("click", async () => {
 });
 
 studio.analyze.addEventListener("click", analyzeSelection);
-studio.copyTheme.addEventListener("click", () => copyFieldText(studio.theme, studio.copyTheme, "main theme or scene"));
+if ("CommandEvent" in window) {
+  document.addEventListener("command", (event) => {
+    if (event.command === "--copy") copyTargetText(event.source, event.target);
+  }, true);
+} else {
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented) return;
+    const button = event.target.closest('button[command="--copy"]');
+    if (!button) return;
+    const target = document.getElementById(button.getAttribute("commandfor"));
+    if (target) copyTargetText(button, target);
+  });
+}
 studio.saveTheme.addEventListener("click", () => saveFieldText(studio.theme, "rynell-theme", "main theme or scene"));
-studio.copyLyrics.addEventListener("click", () => copyFieldText(studio.lyrics, studio.copyLyrics, "lyrics"));
 studio.saveLyrics.addEventListener("click", () => saveFieldText(studio.lyrics, "rynell-lyrics", "lyrics"));
 studio.durationPresets.forEach((button) => {
   button.addEventListener("click", () => {

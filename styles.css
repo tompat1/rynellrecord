@@ -717,8 +717,10 @@ a { color: inherit; }
   line-height: 1.5;
 }
 .field-actions { display: inline-flex; gap: 0.4rem; align-items: center; }
+.copy-control { position: relative; display: inline-flex; align-items: center; }
 .field-action-button {
-  min-height: 2rem;
+  min-inline-size: 2.5rem;
+  min-block-size: 2rem;
   padding: 0.3rem 0.65rem;
   color: var(--ink);
   background: var(--paper);
@@ -732,7 +734,30 @@ a { color: inherit; }
   transition: background 140ms var(--ease), color 140ms var(--ease);
 }
 .field-action-button:hover { background: var(--acid); }
-.field-action-button.is-copied { color: var(--paper-bright); background: var(--ink); }
+.field-action-button[data-copied] { color: var(--paper-bright); background: var(--ink); }
+.field-action-button[data-failed] { color: var(--paper-bright); background: var(--signal-dark); }
+.copy-tip {
+  position: absolute;
+  inset-block-end: calc(100% + 0.35rem);
+  inset-inline-end: 0;
+  z-index: 5;
+  padding: 0.25rem 0.5rem;
+  color: var(--paper-bright);
+  background: var(--ink);
+  border: 1px solid var(--ink);
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms var(--ease);
+}
+.field-action-button[data-copied] + .copy-tip,
+.field-action-button[data-failed] + .copy-tip { opacity: 1; }
+.field-action-button[data-failed] + .copy-tip { background: var(--signal-dark); }
 
 .lyrics-box {
   display: flex;
