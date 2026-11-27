@@ -5,6 +5,39 @@ const path = require("node:path");
 const requestedPort = process.env.PORT ? Number(process.env.PORT) : null;
 const defaultPort = 4173;
 const root = __dirname;
+const hotReloadEnabled = process.env.HOT_RELOAD === "1";
+const hotReloadClients = new Set();
+let hotReloadWatcher = null;
+let hotReloadDebounce = null;
+const serverBootId = Date.now();
+
+function broadcastHotReload(payload) {
+  const message = `data: ${JSON.stringify(payload)}\n\n`;
+  for (const client of hotReloadClients) {
+    try {
+      client.write(message);
+    } catch {
+      hotReloadClients.delete(client);
+    }
+  }
+}
+
+if (hotReloadEnabled) {
+  const publicDir = path.join(root, "public");
+  let pendingFile = "";
+  hotReloadWatcher = fs.watch(publicDir, { recursive: true }, (_eventType, filename) => {
+    if (!filename) return;
+    const normalized = String(filename).replace(/\\/g, "/");
+    if (normalized.startsWith(".") || normalized.endsWith("~")) return;
+    pendingFile = normalized;
+    clearTimeout(hotReloadDebounce);
+    hotReloadDebounce = setTimeout(() => {
+      const isCss = pendingFile.endsWith(".css");
+      broadcastHotReload({ type: isCss ? "css" : "reload", file: `/${pendingFile}`, ts: Date.now() });
+      console.log(`[hot-reload] ${isCss ? "CSS updated" : "Reloading"}: /${pendingFile}`);
+    }, 60);
+  });
+}
 
 function loadLocalEnvironment() {
   const filename = path.join(root, ".env");
@@ -387,6 +420,18 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (pathname === "/__hot-reload" && hotReloadEnabled) {
+    response.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+    });
+    response.write(`data: ${JSON.stringify({ type: "connected", bootId: serverBootId })}\n\n`);
+    hotReloadClients.add(response);
+    request.on("close", () => hotReloadClients.delete(response));
+    return;
+  }
+
   if (pathname.startsWith("/download/track/")) {
     const name = decodeURIComponent(pathname.slice("/download/track/".length));
     if (!tracks.includes(name)) {
@@ -475,6 +520,9 @@ server.on("listening", () => {
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
+    clearTimeout(hotReloadDebounce);
+    if (hotReloadWatcher) hotReloadWatcher.close();
+    for (const client of hotReloadClients) client.end();
     server.close(() => process.exit(0));
   });
 }

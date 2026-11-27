@@ -43,10 +43,10 @@
 
 :root[data-theme="studio"] .mode-button:hover:not(.is-active),
 :root[data-theme="studio"] .side-project-link:hover,
-:root[data-theme="studio"] .btn:hover:not(:disabled),
+:root[data-theme="studio"] .btn:hover:not(:disabled):not(.btn-primary):not(.btn-dark),
 :root[data-theme="studio"] .secondary-action:hover:not(:disabled),
 :root[data-theme="studio"] .track-analyze:hover:not(:disabled),
-:root[data-theme="studio"] .field-action-button:hover:not(:disabled),
+:root[data-theme="studio"] .field-action-button:hover:not(:disabled):not(.is-accent):not(.is-danger):not([aria-pressed="true"]):not([data-copied]):not([data-failed]),
 :root[data-theme="studio"] .track-play-button:hover,
 :root[data-theme="studio"] .instrument-grid span:hover,
 :root[data-theme="studio"] .source-preset-chip:hover {
@@ -140,7 +140,8 @@ button { cursor: pointer; }
   left: 12px;
   padding: 10px 16px;
   border-radius: var(--radius-control);
-  background: var(--ink);
+  background: var(--studio-raised);
+  border: 1px solid var(--studio-border);
   color: var(--on-studio);
   font-weight: 600;
 }
@@ -606,12 +607,13 @@ button:disabled {
 .field-action-button.is-accent:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+  color: var(--accent-ink);
 }
 .field-action-button.is-danger:hover:not(:disabled),
 .track-delete:hover:not(:disabled) {
   background: var(--danger);
   border-color: var(--danger);
-  color: var(--surface);
+  color: var(--on-studio);
 }
 
 .icon-svg {
@@ -1091,6 +1093,11 @@ select:disabled {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+.deck-loop-button[aria-pressed="true"]:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-ink);
+}
 .deck-thumb {
   transition: opacity 280ms var(--ease);
 }
@@ -1159,6 +1166,12 @@ select:disabled {
 .library-loop-button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.library-liked-filter[aria-pressed="true"]:hover,
+.library-loop-button[aria-pressed="true"]:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
   color: var(--accent-ink);
 }
 .library-liked-filter[aria-pressed="true"] svg path { fill: currentColor; }
@@ -1714,12 +1727,12 @@ select:disabled {
 .field-action-button[data-copied] {
   background: var(--success);
   border-color: var(--success);
-  color: var(--surface);
+  color: var(--on-studio);
 }
 .field-action-button[data-failed] {
   background: var(--danger);
   border-color: var(--danger);
-  color: var(--surface);
+  color: var(--on-studio);
 }
 .copy-tip {
   position: absolute;
@@ -1728,7 +1741,8 @@ select:disabled {
   z-index: 5;
   padding: 4px 8px;
   border-radius: 6px;
-  background: var(--ink);
+  background: var(--studio-raised);
+  border: 1px solid var(--studio-border);
   color: var(--on-studio);
   font: 11px var(--font-mono);
   white-space: nowrap;
@@ -2689,11 +2703,18 @@ select:disabled {
   max-width: min(440px, calc(100vw - 32px));
   padding: 12px 18px;
   border-radius: var(--radius-control);
-  background: var(--ink);
+  background: var(--studio-raised);
+  border: 1px solid var(--studio-border);
   color: var(--on-studio);
-  box-shadow: 0 8px 24px rgba(40, 27, 22, 0.22);
+  box-shadow: 0 12px 28px rgba(12, 8, 6, 0.38);
   font-size: 13px;
   line-height: 1.45;
+}
+:root[data-theme="studio"] .toast {
+  background: #2E211A;
+  border-color: #634E42;
+  color: var(--on-studio);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52);
 }
 .toast[hidden] { display: none; }
 

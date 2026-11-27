@@ -3801,6 +3801,67 @@ studio.saveTakeToLibraryButton?.addEventListener("click", async () => {
   }
 });
 
+function initDevHotReload() {
+  const host = window.location.hostname;
+  if (host !== "localhost" && host !== "127.0.0.1") return;
+  if (typeof window.EventSource !== "function") return;
+
+  const endpoints = ["/__hot-reload", "http://127.0.0.1:4179/__hot-reload"];
+  let index = 0;
+  let lastBootId = null;
+  let source = null;
+
+  const swapStylesheets = (changedFile) => {
+    const stamp = Date.now();
+    let swapped = false;
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
+      const href = link.getAttribute("href");
+      if (!href) return;
+      const url = new URL(href, window.location.href);
+      if (!changedFile || url.pathname === changedFile) {
+        url.searchParams.set("hot", String(stamp));
+        link.href = url.href;
+        swapped = true;
+      }
+    });
+    if (!swapped) window.location.reload();
+  };
+
+  const connect = () => {
+    const endpoint = endpoints[index];
+    if (!endpoint) return;
+    source = new EventSource(endpoint);
+    source.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "connected") {
+          if (lastBootId && data.bootId && data.bootId !== lastBootId) {
+            window.location.reload();
+          }
+          if (data.bootId) lastBootId = data.bootId;
+          return;
+        }
+        if (data.type === "css") {
+          swapStylesheets(data.file);
+        } else if (data.type === "reload") {
+          window.location.reload();
+        }
+      } catch {
+        // Ignore malformed SSE payloads.
+      }
+    };
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED && index + 1 < endpoints.length) {
+        source.close();
+        index += 1;
+        connect();
+      }
+    };
+  };
+
+  connect();
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
@@ -3810,3 +3871,4 @@ document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();
 checkStudioApi();
+initDevHotReload();

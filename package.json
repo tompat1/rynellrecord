@@ -8,14 +8,15 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "dev": "wrangler dev",
-    "dev:node": "node --watch server.js",
+    "dev": "node scripts/dev.mjs",
+    "dev:wrangler": "wrangler dev --live-reload",
+    "dev:node": "HOT_RELOAD=1 node --watch server.js",
     "start": "node server.js",
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply rynellrecord-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply rynellrecord-db --remote",
     "images:webp": "node scripts/convert-webp.mjs",
-    "check": "node --check worker.js && node --check server.js && node --check scripts/convert-webp.mjs && node --check public/app.js && node --check public/local-renderer.js && node --check public/studio.js",
+    "check": "node --check worker.js && node --check server.js && node --check scripts/dev.mjs && node --check scripts/convert-webp.mjs && node --check public/app.js && node --check public/local-renderer.js && node --check public/studio.js",
     "test": "npm run check"
   },
   "devDependencies": {
