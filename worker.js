@@ -117,6 +117,44 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
+function base64ToBytes(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function generateTrackThumbnail(env, filenameOrTitle) {
+  if (!env.AI || !env.DB) return null;
+  const cleanName = String(filenameOrTitle || "Nordic folk song")
+    .replace(/\.[^.]+$/, "")
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const prompt = `Square album cover artwork inspired by "${cleanName}". Atmospheric editorial film photography, tactile analog grain, rich shadows with subtle warm amber and vermilion highlights, square composition, no text, no letters, no watermark.`;
+  try {
+    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
+    let bytes = null;
+    if (result && typeof result.image === "string") {
+      bytes = base64ToBytes(result.image);
+    } else if (result instanceof Uint8Array) {
+      bytes = result;
+    } else if (result instanceof ArrayBuffer) {
+      bytes = new Uint8Array(result);
+    } else if (result && typeof result.getReader === "function") {
+      bytes = new Uint8Array(await new Response(result).arrayBuffer());
+    }
+    if (!bytes || !bytes.byteLength) return null;
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60) || "track";
+    const stored = await storeMediaBytes(env.DB, bytes, `${slug}-thumb.jpg`, "image/jpeg");
+    return stored.id;
+  } catch {
+    return null;
+  }
+}
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -367,7 +405,7 @@ export default {
     if (pathname === "/api/library" && request.method === "GET") {
       if (!env.DB) return jsonResponse({ tracks: [] });
       const { results } = await env.DB.prepare(
-        "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, project_id, created_at FROM library_tracks ORDER BY created_at DESC LIMIT 200"
+        "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, created_at FROM library_tracks ORDER BY created_at DESC LIMIT 200"
       ).all();
       return jsonResponse({
         tracks: (results || []).map((row) => ({
@@ -379,6 +417,8 @@ export default {
           durationSec: row.duration_sec,
           sourceKind: row.source_kind,
           mediaId: row.media_id,
+          thumbMediaId: row.thumb_media_id || null,
+          thumbUrl: row.thumb_media_id ? `/api/media/${row.thumb_media_id}` : null,
           projectId: row.project_id,
           url: `/api/media/${row.media_id}`,
           downloadUrl: `/api/media/${row.media_id}?download=1`,
@@ -428,9 +468,10 @@ export default {
 
         const id = crypto.randomUUID();
         const createdAt = new Date().toISOString();
+        const thumbMediaId = await generateTrackThumbnail(env, media.filename || title);
         await env.DB.prepare(
-          "INSERT INTO library_tracks (id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, project_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(id, title, media.filename, media.mimeType, media.sizeBytes, durationSec, sourceKind, media.id, projectId, createdAt).run();
+          "INSERT INTO library_tracks (id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(id, title, media.filename, media.mimeType, media.sizeBytes, durationSec, sourceKind, media.id, thumbMediaId, projectId, createdAt).run();
 
         return jsonResponse({
           id,
@@ -441,6 +482,8 @@ export default {
           durationSec,
           sourceKind,
           mediaId: media.id,
+          thumbMediaId,
+          thumbUrl: thumbMediaId ? `/api/media/${thumbMediaId}` : null,
           projectId,
           url: `/api/media/${media.id}`,
           downloadUrl: `/api/media/${media.id}?download=1`,
@@ -449,6 +492,18 @@ export default {
       } catch (error) {
         return jsonResponse({ error: error.message || "Could not save library track." }, error.status || 500);
       }
+    }
+
+    if (pathname.startsWith("/api/library/") && pathname.endsWith("/thumb") && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
+      const trackId = pathname.slice("/api/library/".length, -"/thumb".length);
+      const track = await env.DB.prepare("SELECT id, title, filename FROM library_tracks WHERE id = ?").bind(trackId).first();
+      if (!track) return jsonResponse({ error: "Library track not found." }, 404);
+      const thumbMediaId = await generateTrackThumbnail(env, track.filename || track.title);
+      if (!thumbMediaId) return jsonResponse({ error: "Could not generate AI thumbnail." }, 502);
+      await env.DB.prepare("UPDATE library_tracks SET thumb_media_id = ? WHERE id = ?").bind(thumbMediaId, trackId).run();
+      return jsonResponse({ thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}` });
     }
 
     if (pathname.startsWith("/api/library/") && request.method === "DELETE") {

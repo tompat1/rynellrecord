@@ -1424,6 +1424,38 @@ function renderSavedLibrary() {
     num.className = "track-number";
     num.textContent = String(index + 1).padStart(2, "0");
 
+    let thumbNode;
+    if (track.thumbUrl) {
+      thumbNode = document.createElement("img");
+      thumbNode.className = "track-thumb";
+      thumbNode.src = track.thumbUrl;
+      thumbNode.alt = `Cover art for ${track.title}`;
+      thumbNode.width = 64;
+      thumbNode.height = 64;
+      thumbNode.loading = "lazy";
+    } else {
+      thumbNode = document.createElement("button");
+      thumbNode.type = "button";
+      thumbNode.className = "track-thumb-button";
+      thumbNode.title = `Generate AI cover art from "${track.filename}"`;
+      thumbNode.textContent = "AI cover";
+      thumbNode.addEventListener("click", async () => {
+        thumbNode.disabled = true;
+        thumbNode.textContent = "…";
+        try {
+          const res = await fetch(`/api/library/${encodeURIComponent(track.id)}/thumb`, { method: "POST" });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(payload.error || `Thumb returned ${res.status}`);
+          await refreshSavedLibrary();
+          studioToast(`Generated AI cover art for "${track.title}".`);
+        } catch (error) {
+          thumbNode.disabled = false;
+          thumbNode.textContent = "AI cover";
+          studioToast(`Could not generate cover art: ${error.message}`);
+        }
+      });
+    }
+
     const titleWrap = document.createElement("div");
     titleWrap.className = "track-title";
     const title = document.createElement("strong");
@@ -1481,7 +1513,7 @@ function renderSavedLibrary() {
       }
     });
 
-    item.append(num, titleWrap, audio, sizeStat, download, analyzeBtn, deleteBtn);
+    item.append(num, thumbNode, titleWrap, audio, sizeStat, download, analyzeBtn, deleteBtn);
     return item;
   }));
 }

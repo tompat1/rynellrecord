@@ -32,6 +32,9 @@ const types = {
   ".json": "application/json; charset=utf-8",
   ".mp3": "audio/mpeg",
   ".wav": "audio/wav",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
   ".svg": "image/svg+xml; charset=utf-8",
 };
 
