@@ -2260,11 +2260,40 @@ select:disabled {
   color: var(--muted);
 }
 
-/* 05 Merch Store & Bag Dialog */
+/* 05 Merch Store, Zoom Lightbox & Checkout Bag Drawer */
+.merch-filter-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.merch-filter-chip {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.merch-filter-chip:hover { background: #EAE2D7; }
+:root[data-theme="studio"] .merch-filter-chip:hover { background: #33251E; }
+.merch-filter-chip.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--canvas);
+}
+:root[data-theme="studio"] .merch-filter-chip.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
 .merch-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  gap: 22px;
 }
 .merch-card {
   display: flex;
@@ -2276,33 +2305,47 @@ select:disabled {
 }
 .merch-stage {
   position: relative;
-  height: 210px;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--stage-bg, #281B16);
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  padding: 0;
+  border: 0;
   border-bottom: 1px solid var(--line);
-}
-.merch-stage img {
-  max-width: 140px;
-  max-height: 90px;
+  background: var(--canvas);
+  overflow: hidden;
+  cursor: zoom-in;
   display: block;
 }
+.merch-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 240ms var(--ease);
+}
+.merch-stage:hover img { transform: scale(1.04); }
 .merch-edition {
   position: absolute;
   top: 12px;
   left: 12px;
-  padding: 3px 8px;
+  padding: 4px 9px;
   border-radius: 999px;
-  background: rgba(245, 235, 220, 0.14);
+  background: rgba(30, 21, 16, 0.82);
   color: #F5EBDC;
   font: 10px var(--font-mono);
   letter-spacing: 0.6px;
   text-transform: uppercase;
+  pointer-events: none;
 }
-.merch-stage.is-light .merch-edition {
-  background: rgba(40, 27, 22, 0.1);
-  color: #281B16;
+.merch-zoom-badge {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(30, 21, 16, 0.84);
+  color: #F5EBDC;
+  font: 600 11px var(--font-mono);
+  pointer-events: none;
 }
 .merch-body {
   padding: 18px 20px 20px;
@@ -2320,6 +2363,39 @@ select:disabled {
 .merch-title-row h3 { margin: 0; font-size: 16px; }
 .merch-price { font: 700 15px var(--font-mono); color: var(--ink); }
 .merch-desc { margin: 0; font-size: 13px; color: var(--muted); flex: 1 1 auto; }
+.merch-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.merch-color-label {
+  font: 11px var(--font-mono);
+  color: var(--muted);
+}
+.merch-swatches {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.merch-swatch {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--swatch, #281B16);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  transition: transform var(--duration-fast), border-color var(--duration-fast);
+}
+.merch-swatch:hover { transform: scale(1.1); }
+.merch-swatch.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
 .merch-sizes {
   display: flex;
   gap: 6px;
@@ -2344,16 +2420,162 @@ select:disabled {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+.merch-card-actions {
+  display: flex;
+  gap: 8px;
+}
+.merch-card-actions .btn-primary { flex: 1 1 auto; }
 
-.merch-bag-dialog {
-  width: min(480px, calc(100vw - 32px));
-  padding: 24px;
+/* Product Zoom Lightbox */
+.merch-lightbox-dialog {
+  width: min(1120px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--surface);
   color: var(--ink);
+  overflow: hidden;
 }
-.merch-bag-dialog::backdrop { background: rgba(22, 16, 13, 0.65); }
+.merch-lightbox-dialog::backdrop { background: rgba(17, 12, 9, 0.78); }
+.lightbox-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.75fr);
+  max-height: calc(100dvh - 24px);
+}
+.lightbox-stage-col {
+  display: flex;
+  flex-direction: column;
+  background: #16100D;
+  color: #F5EBDC;
+  min-width: 0;
+}
+.lightbox-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid #3C2D25;
+}
+.lightbox-topbar .field-action-button {
+  background: #281B16;
+  border-color: #544239;
+  color: #F5EBDC;
+}
+.lightbox-topbar .field-action-button:hover { background: #3E2D24; }
+.lightbox-nav,
+.lightbox-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lightbox-index {
+  font: 12px var(--font-mono);
+  color: #BDB0A2;
+  padding: 0 4px;
+}
+.lightbox-zoom-controls input[type="range"] {
+  width: 96px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+}
+.lightbox-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 360px;
+  max-height: 62dvh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+  cursor: zoom-in;
+}
+.lightbox-canvas[data-zoomed="true"] { cursor: grab; }
+.lightbox-canvas[data-zoomed="true"]:active { cursor: grabbing; }
+.lightbox-canvas img {
+  max-width: 100%;
+  max-height: 62dvh;
+  object-fit: contain;
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+}
+.lightbox-pan-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(22, 16, 13, 0.82);
+  color: #BDB0A2;
+  font: 11px var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.lightbox-thumbs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 16px;
+  border-top: 1px solid #3C2D25;
+}
+.lightbox-thumb {
+  flex: 0 0 54px;
+  height: 54px;
+  padding: 0;
+  border-radius: 7px;
+  border: 2px solid transparent;
+  overflow: hidden;
+  background: #281B16;
+}
+.lightbox-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lightbox-thumb.is-active { border-color: var(--accent); }
+
+.lightbox-details {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+.lightbox-details h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+.lightbox-price { margin: 0; font: 700 22px var(--font-mono); color: var(--accent); }
+.lightbox-desc { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.55; }
+.lightbox-option-group { display: grid; gap: 8px; }
+.lightbox-cta-row {
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+/* Slide-over Checkout Shopping Bag Drawer */
+.merch-bag-dialog {
+  width: min(460px, 100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+.merch-bag-dialog::backdrop { background: rgba(17, 12, 9, 0.68); }
+.bag-drawer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 22px 24px max(22px, env(safe-area-inset-bottom));
+}
 .bag-head {
   display: flex;
   justify-content: space-between;
@@ -2364,27 +2586,36 @@ select:disabled {
 }
 .bag-head h2 { margin: 4px 0 0; font-size: 22px; }
 .bag-items {
-  display: grid;
-  gap: 12px;
-  margin: 18px 0;
-  max-height: 320px;
+  flex: 1 1 auto;
   overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 16px 0;
 }
-.bag-empty { margin: 16px 0; color: var(--muted); font-size: 14px; text-align: center; }
+.bag-empty { margin: 32px 0; color: var(--muted); font-size: 14px; text-align: center; }
 .bag-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
-  padding-bottom: 12px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
 }
+.bag-item-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
 .bag-row strong { display: block; font-size: 14px; }
-.bag-row small { color: var(--muted); font: 11px var(--font-mono); }
+.bag-row small { display: block; color: var(--muted); font: 11px var(--font-mono); margin-top: 2px; }
+.bag-row-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .bag-qty { display: inline-flex; align-items: center; gap: 6px; font: 13px var(--font-mono); }
 .bag-qty button {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -2392,20 +2623,31 @@ select:disabled {
   color: var(--ink);
   font-weight: 700;
 }
-.bag-footer {
+.bag-checkout-form {
   padding-top: 14px;
   border-top: 1px solid var(--line);
   display: grid;
-  gap: 14px;
+  gap: 12px;
+}
+.bag-summary-rows { display: grid; gap: 6px; }
+.bag-summary-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
 }
 .bag-total {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: 14px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
 }
-.bag-total strong { font: 700 20px var(--font-mono); }
+.bag-total strong { font: 700 22px var(--font-mono); }
+.bag-contact-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .bag-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.bag-actions .btn-primary { flex: 1 1 auto; }
 
 /* Footer & Toast */
 .app-footer {
@@ -2487,6 +2729,11 @@ select:disabled {
     padding-bottom: 12px;
   }
   .merch-grid { grid-template-columns: 1fr; }
+  .lightbox-shell { grid-template-columns: 1fr; overflow-y: auto; }
+  .lightbox-canvas { min-height: 260px; max-height: 45dvh; }
+  .lightbox-canvas img { max-height: 45dvh; }
+  .lightbox-details { padding: 16px; }
+  .bag-contact-fields { grid-template-columns: 1fr; }
   .mode-button {
     flex-direction: column;
     justify-content: center;

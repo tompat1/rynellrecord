@@ -900,34 +900,106 @@
             <div>
               <span class="eyebrow">05 / Recorder Merch · Picker Family</span>
               <h2 id="merch-title">Wear the <em>passing sound.</em></h2>
-              <p>Small-batch studio essentials crafted for long sessions, late-night listening, and field recording.</p>
+              <p>Small-batch apparel, headwear, framed prints, and studio objects. Tap any product to zoom in and inspect details.</p>
             </div>
             <button class="btn btn-dark" id="openBagDrawerButton" type="button">
-              View bag <span id="merchBagButtonCount">(0)</span>
+              Shopping bag <span id="merchBagButtonCount">(0)</span>
             </button>
+          </div>
+
+          <div class="merch-filter-bar" id="merchFilterBar" role="group" aria-label="Filter merch category">
+            <button class="merch-filter-chip is-active" type="button" data-merch-category="all" aria-pressed="true">All (14)</button>
+            <button class="merch-filter-chip" type="button" data-merch-category="apparel" aria-pressed="false">Apparel</button>
+            <button class="merch-filter-chip" type="button" data-merch-category="headwear" aria-pressed="false">Headwear</button>
+            <button class="merch-filter-chip" type="button" data-merch-category="objects" aria-pressed="false">Bags, Prints &amp; Studio</button>
           </div>
 
           <div class="merch-grid" id="merchGrid"></div>
         </section>
       </main>
 
-      <dialog class="merch-bag-dialog" id="merchBagDialog" aria-labelledby="merchBagTitle">
-        <div class="bag-head">
-          <div>
-            <span class="eyebrow">Recorder Merch</span>
-            <h2 id="merchBagTitle">Your studio bag</h2>
+      <!-- Product Zoom Lightbox -->
+      <dialog class="merch-lightbox-dialog" id="merchLightboxDialog" aria-labelledby="lightboxTitle">
+        <div class="lightbox-shell">
+          <div class="lightbox-stage-col">
+            <div class="lightbox-topbar">
+              <div class="lightbox-nav">
+                <button class="field-action-button" id="lightboxPrevProduct" type="button" aria-label="Previous product">← Prev</button>
+                <span class="lightbox-index" id="lightboxIndex">1 / 14</span>
+                <button class="field-action-button" id="lightboxNextProduct" type="button" aria-label="Next product">Next →</button>
+              </div>
+              <div class="lightbox-zoom-controls" aria-label="Image zoom controls">
+                <button class="field-action-button" id="lightboxZoomOut" type="button" aria-label="Zoom out">−</button>
+                <input id="lightboxZoomRange" type="range" min="1" max="3.5" step="0.1" value="1" aria-label="Zoom level" />
+                <button class="field-action-button" id="lightboxZoomIn" type="button" aria-label="Zoom in">+</button>
+                <button class="field-action-button" id="lightboxZoomReset" type="button">1×</button>
+              </div>
+              <button class="field-action-button" id="closeLightboxButton" type="button" aria-label="Close zoom preview">Close ✕</button>
+            </div>
+
+            <div class="lightbox-canvas" id="lightboxCanvas" data-zoomed="false">
+              <img id="lightboxImage" src="" alt="" draggable="false" />
+              <span class="lightbox-pan-hint" id="lightboxPanHint">Pinch, scroll, or use + to zoom · drag to pan</span>
+            </div>
+
+            <div class="lightbox-thumbs" id="lightboxThumbs" aria-label="Product color previews"></div>
           </div>
-          <button class="field-action-button" id="closeBagDialogButton" type="button">Close</button>
+
+          <div class="lightbox-details">
+            <span class="eyebrow" id="lightboxEdition"></span>
+            <h2 id="lightboxTitle"></h2>
+            <p class="lightbox-price" id="lightboxPrice"></p>
+            <p class="lightbox-desc" id="lightboxDesc"></p>
+
+            <div class="lightbox-option-group">
+              <span class="micro-label">Color: <b id="lightboxColorName"></b></span>
+              <div class="merch-swatches" id="lightboxSwatches"></div>
+            </div>
+
+            <div class="lightbox-option-group">
+              <span class="micro-label">Size / Variant</span>
+              <div class="merch-sizes" id="lightboxSizes"></div>
+            </div>
+
+            <div class="lightbox-cta-row">
+              <button class="btn btn-primary" id="lightboxAddToBag" type="button">Add to shopping bag</button>
+              <button class="btn btn-dark" id="lightboxViewBag" type="button">View bag</button>
+            </div>
+          </div>
         </div>
-        <div class="bag-items" id="merchBagItems"></div>
-        <div class="bag-footer">
-          <div class="bag-total">
-            <span>Estimated total</span>
-            <strong id="merchBagTotal">€0</strong>
+      </dialog>
+
+      <!-- Slide-over Checkout Shopping Bag Panel -->
+      <dialog class="merch-bag-dialog" id="merchBagDialog" aria-labelledby="merchBagTitle">
+        <div class="bag-drawer">
+          <div class="bag-head">
+            <div>
+              <span class="eyebrow">Recorder Merch · Checkout</span>
+              <h2 id="merchBagTitle">Shopping bag</h2>
+            </div>
+            <button class="field-action-button" id="closeBagDialogButton" type="button">Close ✕</button>
           </div>
-          <div class="bag-actions">
-            <button class="secondary-action" id="clearBagButton" type="button">Clear bag</button>
-            <button class="btn btn-primary" id="checkoutBagButton" type="button">Copy order summary</button>
+          <div class="bag-items" id="merchBagItems"></div>
+          <div class="bag-checkout-form">
+            <div class="bag-summary-rows">
+              <div class="bag-summary-line"><span>Subtotal</span><strong id="merchBagSubtotal">€0</strong></div>
+              <div class="bag-summary-line"><span>Studio shipping</span><strong id="merchBagShipping">Free over €75</strong></div>
+              <div class="bag-total"><span>Total</span><strong id="merchBagTotal">€0</strong></div>
+            </div>
+            <div class="bag-contact-fields">
+              <label class="field-label" for="bagCustomerName">
+                <span>Name (optional for order note)</span>
+                <input id="bagCustomerName" type="text" placeholder="Your name…" autocomplete="name" />
+              </label>
+              <label class="field-label" for="bagCustomerEmail">
+                <span>Email</span>
+                <input id="bagCustomerEmail" type="text" placeholder="you@example.com" autocomplete="email" />
+              </label>
+            </div>
+            <div class="bag-actions">
+              <button class="secondary-action" id="clearBagButton" type="button">Clear bag</button>
+              <button class="btn btn-primary" id="checkoutBagButton" type="button">Copy checkout order</button>
+            </div>
           </div>
         </div>
       </dialog>

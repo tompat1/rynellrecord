@@ -2336,82 +2336,232 @@ try {
   applyTheme("daylight");
 }
 
-// --- Recorder Merch Store & Persistent Bag ---
+// --- Recorder Merch Store (14 unique products, 51 colorway WebP photos), Zoom/Pan Lightbox & Checkout Bag ---
 const MERCH_CATALOG = [
   {
-    id: "recorder-tee",
-    name: "Recorder Heavyweight Tee",
-    edition: "240 GSM · Espresso",
+    id: "waveform-heavy-tee",
+    category: "apparel",
+    name: "Waveform Graphic Heavyweight Tee",
+    edition: "240 GSM · Organic Cotton",
+    price: 42,
+    desc: "Relaxed-fit heavyweight cotton tee featuring the signature R/play mark, “Keep the passing sound.” editorial script, and an orange-highlighted audio waveform print.",
+    sizes: ["XS", "S", "M", "L", "XL", "XXL"],
+    colors: [
+      { name: "Espresso", hex: "#281B16", image: "/merch/premium-recorder-play-logo-t-shirt-2.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/premium-recorder-t-shirt-with-play-logo-1.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-recorder-r-play-t-shirt-3.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/recorder-r-play-premium-graphic-tee-4.webp" },
+    ],
+  },
+  {
+    id: "classic-logo-tee",
+    category: "apparel",
+    name: "Classic Chest-Logo Tee",
+    edition: "220 GSM · Combed Cotton",
     price: 38,
-    desc: "Organic heavyweight cotton tee in deep espresso with the orange R/play mark on chest and “Keep the passing sound.” back print.",
-    sizes: ["S", "M", "L", "XL"],
-    stageBg: "#281B16",
-    art: "/assets/recorder-mark-orange.svg",
-    lightStage: false,
+    desc: "Clean everyday studio tee with the crisp orange R/play Recorder lockup printed across the chest and a woven neck label.",
+    sizes: ["XS", "S", "M", "L", "XL", "XXL"],
+    colors: [
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-t-shirt-with-orange-recorder-logo-1.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/recorder-white-tee-with-orange-chest-logo-2.webp" },
+    ],
+  },
+  {
+    id: "waveform-crewneck",
+    category: "apparel",
+    name: "Waveform Graphic Crewneck",
+    edition: "400 GSM · Brushed Fleece",
+    price: 68,
+    desc: "Structured French terry crewneck sweatshirt with full-front R/play waveform graphic and an embroidered R cuff detail.",
+    sizes: ["S", "M", "L", "XL", "XXL"],
+    colors: [
+      { name: "Espresso", hex: "#281B16", image: "/merch/recorder-espresso-crewneck-with-play-emblem-9.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/recorder-crewneck-with-r-play-print-10.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/recorder-crewneck-with-signature-r-play-11.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-recorder-play-crewneck-12.webp" },
+    ],
+  },
+  {
+    id: "classic-crewneck",
+    category: "apparel",
+    name: "Classic Logo Crewneck",
+    edition: "380 GSM · Loopback Cotton",
+    price: 64,
+    desc: "Minimal studio pullover sweatshirt with a clean orange R/play chest lockup, rib-knit cuffs, and soft brushed interior.",
+    sizes: ["S", "M", "L", "XL", "XXL"],
+    colors: [
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-sweatshirt-with-orange-recorder-logo-8.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/white-recorder-logo-crewneck-sweatshirt-9.webp" },
+    ],
   },
   {
     id: "studio-hoodie",
-    name: "Late-Night Studio Hoodie",
-    edition: "420 GSM · Fleece",
-    price: 74,
-    desc: "Brushed cotton fleece pullover built for long mixing sessions, finished with the embroidered Recorder lockup.",
-    sizes: ["S", "M", "L", "XL"],
-    stageBg: "#1E1510",
-    art: "/assets/recorder-logo-light.svg",
-    lightStage: false,
+    category: "apparel",
+    name: "Back-Graphic Studio Hoodie",
+    edition: "440 GSM · Heavy Fleece",
+    price: 82,
+    desc: "Oversized late-night mixing hoodie with double-lined hood, kangaroo pocket, and bold Recorder waveform/logo artwork.",
+    sizes: ["S", "M", "L", "XL", "XXL"],
+    colors: [
+      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-recorder-hoodie-with-play-graphic-18.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-hoodie-with-orange-waveform-branding-20.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-r-play-hoodie-rear-view-19.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-r-play-hoodie-back-21.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-recorder-hoodie-with-orange-back-graphic-11.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/recorder-logo-white-pullover-hoodie-10.webp" },
+    ],
   },
   {
-    id: "analog-tote",
-    name: "Analog Tape Canvas Tote",
-    edition: "Heavy Duck · Cream",
-    price: 24,
-    desc: "Reinforced natural cream tote sized for 12-inch records, field mics, and cables with dark espresso Recorder print.",
-    sizes: ["One Size"],
-    stageBg: "#EFE7DB",
-    art: "/assets/recorder-logo-dark.svg",
-    lightStage: true,
+    id: "pique-polo",
+    category: "apparel",
+    name: "Embroidered Piqué Polo",
+    edition: "240 GSM · Cotton Piqué",
+    price: 58,
+    desc: "Breathable textured cotton piqué polo finished with a two-button placket and high-density embroidered R/play chest emblem.",
+    sizes: ["S", "M", "L", "XL", "XXL"],
+    colors: [
+      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-recorder-pique-polo-14.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-polo-with-orange-r-embroidery-17.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-polo-espresso-branding-15.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-polo-with-espresso-branding-16.webp" },
+    ],
   },
   {
-    id: "field-cap",
-    name: "Field Recorder Cap",
-    edition: "Washed Twill",
+    id: "twill-cap",
+    category: "headwear",
+    name: "Twill Studio Cap",
+    edition: "Brushed Cotton Twill",
+    price: 34,
+    desc: "Unstructured six-panel dad cap with curved brim, contrast woven side tag, and raised R/play front embroidery.",
+    sizes: ["One Size (Adjustable)"],
+    colors: [
+      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-twill-cap-with-orange-play-embroidery-4.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-colorway-with-espresso-orange-branding-9.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-signature-collection-12.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-product-set-with-espresso-accents-11.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-cap-with-orange-r-embroidery-3.webp" },
+    ],
+  },
+  {
+    id: "rib-knit-beanie",
+    category: "headwear",
+    name: "Rib-Knit Studio Beanie",
+    edition: "Merino-Cotton Blend",
     price: 32,
-    desc: "Unstructured six-panel cap with tonal brass buckle and orange R/play embroidery on the front panel.",
-    sizes: ["Adjustable"],
-    stageBg: "#352720",
-    art: "/assets/recorder-mark-orange.svg",
-    lightStage: false,
+    desc: "Warm fisherman-cuff rib-knit beanie built for cold-morning field recording, topped with an embroidered Recorder emblem.",
+    sizes: ["One Size"],
+    colors: [
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-rib-knit-beanie-with-embroidered-recorder-logo-13.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-recorder-beanie-with-espresso-logo-14.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/white-recorder-beanie-orange-play-icon-15.webp" },
+    ],
   },
   {
-    id: "studio-mug",
-    name: "Enamel Studio Mug",
-    edition: "350 ml · Cream",
-    price: 22,
-    desc: "Speckled cream camp enamel mug with dark espresso rim and debossed R/play mark for cabin or desk sessions.",
+    id: "canvas-tote",
+    category: "objects",
+    name: "Heavy Canvas Waveform Tote",
+    edition: "16 oz Duck Canvas · 15L",
+    price: 28,
+    desc: "Gusseted heavyweight canvas record bag sized for 12-inch vinyl, headphones, and field gear with screen-printed Recorder graphics.",
+    sizes: ["One Size (15L)"],
+    colors: [
+      { name: "Cream Waveform", hex: "#F5F0E8", image: "/merch/cream-recorder-tote-with-waveform-graphic-2.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-variant-with-orange-and-cream-accents-4.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-colorway-with-espresso-accents-5.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-colorway-with-espresso-and-orange-accents-6.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/recorder-black-canvas-tote-with-orange-logo-4.webp" },
+      { name: "Cream Editorial", hex: "#EFE7DB", image: "/merch/recorder-canvas-tote-with-bold-editorial-print-5.webp" },
+    ],
+  },
+  {
+    id: "enamel-mug",
+    category: "objects",
+    name: "Speckled Enamel Camp Mug",
+    edition: "350 ml · Kiln-Fired Steel",
+    price: 24,
+    desc: "Speckled enamel studio mug with cream interior, rolled espresso rim, and bold R/play Recorder emblem.",
     sizes: ["350 ml"],
-    stageBg: "#F5F0E8",
-    art: "/assets/recorder-mark-espresso.svg",
-    lightStage: true,
+    colors: [
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/recorder-orange-r-enamel-camp-mug-3.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-variant-with-orange-and-cream-accents-7.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-branded-collection-colorway-8.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-product-set-with-espresso-accents-10.webp" },
+    ],
   },
   {
-    id: "vinyl-slipmat",
+    id: "felt-slipmats",
+    category: "objects",
     name: "Felt Turntable Slipmat Pair",
-    edition: "12\" · Anti-Static",
-    price: 26,
-    desc: "Dense espresso wool-blend slipmats screen-printed in studio orange for smooth cueing and low noise.",
+    edition: "12\" · Anti-Static Wool Blend",
+    price: 28,
+    desc: "Matched pair of dense 12-inch anti-static felt turntable slipmats screen-printed with the Recorder R/play mark and concentric border.",
     sizes: ["12\" Pair"],
-    stageBg: "#211611",
-    art: "/assets/recorder-mark-cream.svg",
-    lightStage: false,
+    colors: [
+      { name: "Espresso", hex: "#281B16", image: "/merch/premium-espresso-felt-slipmats-1.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-color-variant-with-espresso-and-orange-accents-2.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-colorway-with-signature-r-branding-1.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-colorway-with-contrasting-brand-accents-3.webp" },
+    ],
+  },
+  {
+    id: "framed-art-print",
+    category: "objects",
+    name: "Framed Soundwave Art Print",
+    edition: "Archival Giclée · Solid Oak",
+    price: 65,
+    desc: "Museum-grade archival giclée art print on 310 gsm matte cotton rag, framed under anti-reflective glass in natural studio oak.",
+    sizes: ["30×40 cm", "50×70 cm", "70×100 cm"],
+    colors: [
+      { name: "Espresso Waveform", hex: "#281B16", image: "/merch/framed-recorder-soundwave-art-print-6.webp" },
+      { name: "Cream Waveform", hex: "#F5F0E8", image: "/merch/framed-recorder-print-with-waveform-5.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/recorder-orange-framed-art-print-7.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-recorder-framed-art-print-8.webp" },
+      { name: "Sunlit Cream R", hex: "#EFE7DB", image: "/merch/recorder-r-framed-print-in-sunlight-7.webp" },
+    ],
+  },
+  {
+    id: "iphone-17-case",
+    category: "objects",
+    name: "Matte Black iPhone 17 Case",
+    edition: "MagSafe · Soft-Touch",
+    price: 36,
+    desc: "Shock-absorbing matte black protective case with microfiber lining, MagSafe ring, and debossed orange R/play Recorder logo.",
+    sizes: ["iPhone 17", "iPhone 17 Pro", "iPhone 17 Pro Max"],
+    colors: [
+      { name: "Matte Black", hex: "#1A1817", image: "/merch/matte-black-iphone-17-recorder-case-12.webp" },
+    ],
+  },
+  {
+    id: "vinyl-sticker",
+    category: "objects",
+    name: "Satin Vinyl Logo Sticker",
+    edition: "Weatherproof · Die-Cut",
+    price: 6,
+    desc: "Thick UV-resistant satin vinyl die-cut sticker for laptops, flight cases, synth racks, and field recorders.",
+    sizes: ["8 cm Single", "3-Pack"],
+    colors: [
+      { name: "Espresso & Orange", hex: "#281B16", image: "/merch/recorder-logo-satin-vinyl-sticker-6.webp" },
+    ],
   },
 ];
 
+let merchCategory = "all";
+const merchSelections = new Map(); // productId -> { colorIndex, size }
 let merchBag = [];
 try {
   const savedBag = JSON.parse(window.localStorage.getItem("rynell.merchBag") || "[]");
   if (Array.isArray(savedBag)) merchBag = savedBag;
 } catch {
   merchBag = [];
+}
+
+function getMerchSelection(product) {
+  let state = merchSelections.get(product.id);
+  if (!state) {
+    state = { colorIndex: 0, size: product.sizes[0] };
+    merchSelections.set(product.id, state);
+  }
+  return state;
 }
 
 function saveMerchBag() {
@@ -2422,24 +2572,67 @@ function saveMerchBag() {
   }
 }
 
+function addProductToBag(product, colorIndex, size) {
+  const color = product.colors[colorIndex] || product.colors[0];
+  const existing = merchBag.find((entry) => entry.id === product.id && entry.color === color.name && entry.size === size);
+  if (existing) existing.qty += 1;
+  else {
+    merchBag.push({
+      id: product.id,
+      name: product.name,
+      color: color.name,
+      image: color.image,
+      size,
+      price: product.price,
+      qty: 1,
+    });
+  }
+  saveMerchBag();
+  renderMerchBag();
+  studioToast(`Added ${product.name} (${color.name}, ${size}) to your bag.`);
+}
+
 function renderMerchBag() {
   const totalItems = merchBag.reduce((sum, item) => sum + item.qty, 0);
-  const totalPrice = merchBag.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const subtotal = merchBag.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const shipping = subtotal === 0 || subtotal >= 75 ? 0 : 8;
+  const total = subtotal + shipping;
+
   if (headerBagCount) headerBagCount.textContent = `( ${totalItems} )`;
   if (merchBagButtonCount) merchBagButtonCount.textContent = `(${totalItems})`;
-  if (merchBagTotal) merchBagTotal.textContent = `€${totalPrice}`;
+  const subtotalEl = document.querySelector("#merchBagSubtotal");
+  const shippingEl = document.querySelector("#merchBagShipping");
+  if (subtotalEl) subtotalEl.textContent = `€${subtotal}`;
+  if (shippingEl) shippingEl.textContent = subtotal === 0 ? "Free over €75" : (shipping === 0 ? "Free" : `€${shipping}`);
+  if (merchBagTotal) merchBagTotal.textContent = `€${total}`;
 
   if (!merchBagItems) return;
   if (!merchBag.length) {
-    merchBagItems.innerHTML = '<p class="bag-empty">Your studio bag is empty. Add any item from the merch shelf.</p>';
+    merchBagItems.innerHTML = '<p class="bag-empty">Your shopping bag is empty. Pick a color and size on any item to add it here.</p>';
     return;
   }
 
   merchBagItems.replaceChildren(...merchBag.map((entry, index) => {
     const row = document.createElement("div");
     row.className = "bag-row";
+
+    const thumb = document.createElement("img");
+    thumb.className = "bag-item-thumb";
+    thumb.src = entry.image || "/assets/recorder-mark-orange.svg";
+    thumb.alt = entry.name;
+
     const info = document.createElement("div");
-    info.innerHTML = `<strong>${entry.name}</strong><small>${entry.size} · €${entry.price} each</small>`;
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = entry.name;
+    const metaEl = document.createElement("small");
+    metaEl.textContent = `${entry.color || "Standard"} · ${entry.size} · €${entry.price}`;
+    info.append(titleEl, metaEl);
+
+    const right = document.createElement("div");
+    right.className = "bag-row-right";
+    const lineTotal = document.createElement("strong");
+    lineTotal.textContent = `€${entry.price * entry.qty}`;
+
     const qtyWrap = document.createElement("div");
     qtyWrap.className = "bag-qty";
     const dec = document.createElement("button");
@@ -2464,80 +2657,325 @@ function renderMerchBag() {
       renderMerchBag();
     });
     qtyWrap.append(dec, count, inc);
+    right.append(lineTotal, qtyWrap);
 
-    const subtotal = document.createElement("strong");
-    subtotal.textContent = `€${entry.price * entry.qty}`;
-    row.append(info, qtyWrap, subtotal);
+    row.append(thumb, info, right);
     return row;
   }));
 }
 
+// --- Interactive Product Zoom & Pan Lightbox ---
+const lightbox = {
+  dialog: document.querySelector("#merchLightboxDialog"),
+  canvas: document.querySelector("#lightboxCanvas"),
+  img: document.querySelector("#lightboxImage"),
+  hint: document.querySelector("#lightboxPanHint"),
+  thumbs: document.querySelector("#lightboxThumbs"),
+  indexLabel: document.querySelector("#lightboxIndex"),
+  edition: document.querySelector("#lightboxEdition"),
+  title: document.querySelector("#lightboxTitle"),
+  price: document.querySelector("#lightboxPrice"),
+  desc: document.querySelector("#lightboxDesc"),
+  colorName: document.querySelector("#lightboxColorName"),
+  swatches: document.querySelector("#lightboxSwatches"),
+  sizes: document.querySelector("#lightboxSizes"),
+  prevBtn: document.querySelector("#lightboxPrevProduct"),
+  nextBtn: document.querySelector("#lightboxNextProduct"),
+  zoomOut: document.querySelector("#lightboxZoomOut"),
+  zoomIn: document.querySelector("#lightboxZoomIn"),
+  zoomReset: document.querySelector("#lightboxZoomReset"),
+  zoomRange: document.querySelector("#lightboxZoomRange"),
+  closeBtn: document.querySelector("#closeLightboxButton"),
+  addBtn: document.querySelector("#lightboxAddToBag"),
+  viewBagBtn: document.querySelector("#lightboxViewBag"),
+  productIndex: 0,
+  scale: 1,
+  panX: 0,
+  panY: 0,
+  dragging: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  panStartX: 0,
+  panStartY: 0,
+};
+
+function applyLightboxTransform() {
+  if (!lightbox.img || !lightbox.canvas) return;
+  if (lightbox.scale <= 1.01) {
+    lightbox.scale = 1;
+    lightbox.panX = 0;
+    lightbox.panY = 0;
+  } else {
+    const maxPanX = (lightbox.canvas.clientWidth * (lightbox.scale - 1)) * 0.55;
+    const maxPanY = (lightbox.canvas.clientHeight * (lightbox.scale - 1)) * 0.55;
+    lightbox.panX = Math.max(-maxPanX, Math.min(maxPanX, lightbox.panX));
+    lightbox.panY = Math.max(-maxPanY, Math.min(maxPanY, lightbox.panY));
+  }
+  lightbox.img.style.transform = `translate(${lightbox.panX}px, ${lightbox.panY}px) scale(${lightbox.scale})`;
+  lightbox.canvas.dataset.zoomed = String(lightbox.scale > 1.01);
+  if (lightbox.zoomRange) lightbox.zoomRange.value = String(lightbox.scale);
+  if (lightbox.zoomReset) lightbox.zoomReset.textContent = `${lightbox.scale.toFixed(1).replace(/\.0$/, "")}×`;
+  if (lightbox.hint) {
+    lightbox.hint.textContent = lightbox.scale > 1.01
+      ? "Drag image to inspect details · double-tap or 1× to reset"
+      : "Double-tap, scroll, or use + to zoom · drag to pan";
+  }
+}
+
+function setLightboxZoom(nextScale) {
+  lightbox.scale = Math.max(1, Math.min(3.5, Math.round(nextScale * 10) / 10));
+  applyLightboxTransform();
+}
+
+function renderLightboxProduct() {
+  const product = MERCH_CATALOG[lightbox.productIndex];
+  if (!product) return;
+  const sel = getMerchSelection(product);
+  const color = product.colors[sel.colorIndex] || product.colors[0];
+
+  lightbox.indexLabel.textContent = `${lightbox.productIndex + 1} / ${MERCH_CATALOG.length}`;
+  lightbox.edition.textContent = product.edition;
+  lightbox.title.textContent = product.name;
+  lightbox.price.textContent = `€${product.price}`;
+  lightbox.desc.textContent = product.desc;
+  lightbox.colorName.textContent = color.name;
+  lightbox.img.src = color.image;
+  lightbox.img.alt = `${product.name} — ${color.name}`;
+  setLightboxZoom(1);
+
+  lightbox.thumbs.replaceChildren(...product.colors.map((variant, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `lightbox-thumb${idx === sel.colorIndex ? " is-active" : ""}`;
+    btn.title = variant.name;
+    btn.setAttribute("aria-label", `View ${variant.name}`);
+    const thumbImg = document.createElement("img");
+    thumbImg.src = variant.image;
+    thumbImg.alt = variant.name;
+    btn.append(thumbImg);
+    btn.addEventListener("click", () => {
+      sel.colorIndex = idx;
+      renderLightboxProduct();
+      renderMerchStore();
+    });
+    return btn;
+  }));
+
+  lightbox.swatches.replaceChildren(...product.colors.map((variant, idx) => {
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.className = `merch-swatch${idx === sel.colorIndex ? " is-active" : ""}`;
+    sw.style.setProperty("--swatch", variant.hex);
+    sw.title = variant.name;
+    sw.setAttribute("aria-label", `Select color ${variant.name}`);
+    sw.addEventListener("click", () => {
+      sel.colorIndex = idx;
+      renderLightboxProduct();
+      renderMerchStore();
+    });
+    return sw;
+  }));
+
+  lightbox.sizes.replaceChildren(...product.sizes.map((size) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `merch-size-chip${size === sel.size ? " is-active" : ""}`;
+    btn.textContent = size;
+    btn.addEventListener("click", () => {
+      sel.size = size;
+      renderLightboxProduct();
+      renderMerchStore();
+    });
+    return btn;
+  }));
+}
+
+function openMerchLightbox(productId) {
+  const idx = MERCH_CATALOG.findIndex((item) => item.id === productId);
+  lightbox.productIndex = idx >= 0 ? idx : 0;
+  renderLightboxProduct();
+  lightbox.dialog?.showModal();
+}
+
+lightbox.prevBtn?.addEventListener("click", () => {
+  lightbox.productIndex = (lightbox.productIndex - 1 + MERCH_CATALOG.length) % MERCH_CATALOG.length;
+  renderLightboxProduct();
+});
+lightbox.nextBtn?.addEventListener("click", () => {
+  lightbox.productIndex = (lightbox.productIndex + 1) % MERCH_CATALOG.length;
+  renderLightboxProduct();
+});
+lightbox.zoomIn?.addEventListener("click", () => setLightboxZoom(lightbox.scale + 0.5));
+lightbox.zoomOut?.addEventListener("click", () => setLightboxZoom(lightbox.scale - 0.5));
+lightbox.zoomReset?.addEventListener("click", () => setLightboxZoom(1));
+lightbox.zoomRange?.addEventListener("input", () => setLightboxZoom(Number(lightbox.zoomRange.value)));
+lightbox.closeBtn?.addEventListener("click", () => lightbox.dialog?.close());
+lightbox.addBtn?.addEventListener("click", () => {
+  const product = MERCH_CATALOG[lightbox.productIndex];
+  if (!product) return;
+  const sel = getMerchSelection(product);
+  addProductToBag(product, sel.colorIndex, sel.size);
+});
+lightbox.viewBagBtn?.addEventListener("click", () => {
+  lightbox.dialog?.close();
+  merchBagDialog?.showModal();
+});
+
+lightbox.canvas?.addEventListener("dblclick", () => {
+  setLightboxZoom(lightbox.scale > 1.1 ? 1 : 2.2);
+});
+lightbox.canvas?.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  setLightboxZoom(lightbox.scale + (event.deltaY < 0 ? 0.25 : -0.25));
+}, { passive: false });
+lightbox.canvas?.addEventListener("pointerdown", (event) => {
+  if (lightbox.scale <= 1.01) return;
+  lightbox.dragging = true;
+  lightbox.dragStartX = event.clientX;
+  lightbox.dragStartY = event.clientY;
+  lightbox.panStartX = lightbox.panX;
+  lightbox.panStartY = lightbox.panY;
+  lightbox.canvas.setPointerCapture(event.pointerId);
+});
+lightbox.canvas?.addEventListener("pointermove", (event) => {
+  if (!lightbox.dragging) return;
+  lightbox.panX = lightbox.panStartX + (event.clientX - lightbox.dragStartX);
+  lightbox.panY = lightbox.panStartY + (event.clientY - lightbox.dragStartY);
+  applyLightboxTransform();
+});
+const stopLightboxDrag = () => { lightbox.dragging = false; };
+lightbox.canvas?.addEventListener("pointerup", stopLightboxDrag);
+lightbox.canvas?.addEventListener("pointercancel", stopLightboxDrag);
+
+lightbox.dialog?.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    lightbox.prevBtn?.click();
+  } else if (event.key === "ArrowRight") {
+    event.preventDefault();
+    lightbox.nextBtn?.click();
+  }
+});
+
 function renderMerchStore() {
   if (!merchGrid) return;
-  merchGrid.replaceChildren(...MERCH_CATALOG.map((item) => {
-    let selectedSize = item.sizes[0];
+  const visible = merchCategory === "all"
+    ? MERCH_CATALOG
+    : MERCH_CATALOG.filter((item) => item.category === merchCategory);
+
+  merchGrid.replaceChildren(...visible.map((item) => {
+    const sel = getMerchSelection(item);
+    const activeColor = item.colors[sel.colorIndex] || item.colors[0];
+
     const card = document.createElement("article");
     card.className = "merch-card";
 
-    const stage = document.createElement("div");
-    stage.className = `merch-stage${item.lightStage ? " is-light" : ""}`;
-    stage.style.setProperty("--stage-bg", item.stageBg);
+    const stage = document.createElement("button");
+    stage.type = "button";
+    stage.className = "merch-stage";
+    stage.setAttribute("aria-label", `Zoom in on ${item.name}`);
     const badge = document.createElement("span");
     badge.className = "merch-edition";
     badge.textContent = item.edition;
     const img = document.createElement("img");
-    img.src = item.art;
-    img.alt = item.name;
-    stage.append(badge, img);
+    img.src = activeColor.image;
+    img.alt = `${item.name} — ${activeColor.name}`;
+    img.loading = "lazy";
+    const zoomBadge = document.createElement("span");
+    zoomBadge.className = "merch-zoom-badge";
+    zoomBadge.textContent = "Zoom ⊕";
+    stage.append(img, badge, zoomBadge);
+    stage.addEventListener("click", () => openMerchLightbox(item.id));
 
     const body = document.createElement("div");
     body.className = "merch-body";
+
     const titleRow = document.createElement("div");
     titleRow.className = "merch-title-row";
     titleRow.innerHTML = `<h3>${item.name}</h3><span class="merch-price">€${item.price}</span>`;
+
     const desc = document.createElement("p");
     desc.className = "merch-desc";
     desc.textContent = item.desc;
 
+    const colorRow = document.createElement("div");
+    colorRow.className = "merch-color-row";
+    const colorLabel = document.createElement("span");
+    colorLabel.className = "merch-color-label";
+    colorLabel.textContent = `${activeColor.name}${item.colors.length > 1 ? ` · ${item.colors.length} colors` : ""}`;
+    const swatchGroup = document.createElement("div");
+    swatchGroup.className = "merch-swatches";
+    item.colors.forEach((variant, idx) => {
+      const sw = document.createElement("button");
+      sw.type = "button";
+      sw.className = `merch-swatch${idx === sel.colorIndex ? " is-active" : ""}`;
+      sw.style.setProperty("--swatch", variant.hex);
+      sw.title = variant.name;
+      sw.setAttribute("aria-label", `${item.name} in ${variant.name}`);
+      sw.addEventListener("click", () => {
+        sel.colorIndex = idx;
+        img.src = variant.image;
+        img.alt = `${item.name} — ${variant.name}`;
+        colorLabel.textContent = `${variant.name}${item.colors.length > 1 ? ` · ${item.colors.length} colors` : ""}`;
+        swatchGroup.querySelectorAll(".merch-swatch").forEach((el, elIdx) => el.classList.toggle("is-active", elIdx === idx));
+      });
+      swatchGroup.append(sw);
+    });
+    colorRow.append(colorLabel, swatchGroup);
+
     const sizeGroup = document.createElement("div");
     sizeGroup.className = "merch-sizes";
-    item.sizes.forEach((size, idx) => {
+    item.sizes.forEach((size) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `merch-size-chip${idx === 0 ? " is-active" : ""}`;
+      btn.className = `merch-size-chip${size === sel.size ? " is-active" : ""}`;
       btn.textContent = size;
       btn.addEventListener("click", () => {
-        selectedSize = size;
+        sel.size = size;
         sizeGroup.querySelectorAll(".merch-size-chip").forEach((el) => el.classList.toggle("is-active", el === btn));
       });
       sizeGroup.append(btn);
     });
 
+    const actions = document.createElement("div");
+    actions.className = "merch-card-actions";
     const addBtn = document.createElement("button");
     addBtn.type = "button";
     addBtn.className = "btn btn-primary";
     addBtn.textContent = "Add to bag";
-    addBtn.addEventListener("click", () => {
-      const existing = merchBag.find((entry) => entry.id === item.id && entry.size === selectedSize);
-      if (existing) existing.qty += 1;
-      else merchBag.push({ id: item.id, name: item.name, size: selectedSize, price: item.price, qty: 1 });
-      saveMerchBag();
-      renderMerchBag();
-      studioToast(`Added ${item.name} (${selectedSize}) to your bag.`);
-    });
+    addBtn.addEventListener("click", () => addProductToBag(item, sel.colorIndex, sel.size));
 
-    body.append(titleRow, desc, sizeGroup, addBtn);
+    const inspectBtn = document.createElement("button");
+    inspectBtn.type = "button";
+    inspectBtn.className = "secondary-action";
+    inspectBtn.textContent = "Zoom";
+    inspectBtn.addEventListener("click", () => openMerchLightbox(item.id));
+
+    actions.append(addBtn, inspectBtn);
+    body.append(titleRow, desc, colorRow, sizeGroup, actions);
     card.append(stage, body);
     return card;
   }));
 }
+
+document.querySelectorAll("[data-merch-category]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    merchCategory = btn.dataset.merchCategory || "all";
+    document.querySelectorAll("[data-merch-category]").forEach((el) => {
+      const active = el === btn;
+      el.classList.toggle("is-active", active);
+      el.setAttribute("aria-pressed", String(active));
+    });
+    renderMerchStore();
+  });
+});
 
 headerSearchButton?.addEventListener("click", () => {
   window.recorderSwitchMode?.("library");
   window.requestAnimationFrame(() => librarySearchInput?.focus());
 });
 headerBagButton?.addEventListener("click", () => {
-  if (merchBag.length && merchBagDialog && !document.querySelector("#merchView")?.hidden) {
+  if (merchBag.length && merchBagDialog) {
     merchBagDialog.showModal();
   } else {
     window.recorderSwitchMode?.("merch");
@@ -2549,21 +2987,31 @@ clearBagButton?.addEventListener("click", () => {
   merchBag = [];
   saveMerchBag();
   renderMerchBag();
-  studioToast("Cleared your studio bag.");
+  studioToast("Cleared your shopping bag.");
 });
 checkoutBagButton?.addEventListener("click", async () => {
   if (!merchBag.length) {
-    studioToast("Your bag is empty.");
+    studioToast("Your shopping bag is empty.");
     return;
   }
-  const summary = [
-    "Recorder Merch Order Summary",
-    ...merchBag.map((entry) => `- ${entry.qty}x ${entry.name} (${entry.size}) — €${entry.price * entry.qty}`),
-    `Total: €${merchBag.reduce((sum, item) => sum + item.price * item.qty, 0)}`,
-  ].join("\n");
+  const customerName = document.querySelector("#bagCustomerName")?.value.trim();
+  const customerEmail = document.querySelector("#bagCustomerEmail")?.value.trim();
+  const subtotal = merchBag.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const shipping = subtotal >= 75 ? 0 : 8;
+  const lines = [
+    "Recorder Merch Checkout Order",
+    ...(customerName ? [`Customer: ${customerName}`] : []),
+    ...(customerEmail ? [`Email: ${customerEmail}`] : []),
+    "",
+    ...merchBag.map((entry) => `- ${entry.qty}x ${entry.name} (${entry.color || "Standard"}, ${entry.size}) — €${entry.price * entry.qty}`),
+    "",
+    `Subtotal: €${subtotal}`,
+    `Shipping: ${shipping === 0 ? "Free" : `€${shipping}`}`,
+    `Total: €${subtotal + shipping}`,
+  ];
   try {
-    await navigator.clipboard.writeText(summary);
-    studioToast("Order summary copied to clipboard.");
+    await navigator.clipboard.writeText(lines.join("\n"));
+    studioToast("Checkout order summary copied to clipboard.");
   } catch {
     studioToast("Could not copy order summary.");
   }
