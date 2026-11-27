@@ -180,15 +180,34 @@
             </div>
           </header>
 
+          <div class="library-deck" id="libraryDeck" aria-label="Shared library player">
+            <div class="deck-now-playing">
+              <img class="deck-thumb" id="deckThumb" src="/thumbs/the-fiddles-last-bow.jpg" alt="" width="44" height="44" />
+              <div class="deck-meta">
+                <span class="micro-label" id="deckCounter">Shared output · ready</span>
+                <strong id="deckTitle">Select any track to play through the list</strong>
+              </div>
+            </div>
+            <div class="deck-controls">
+              <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">⏮</button>
+              <audio id="libraryMasterPlayer" controls preload="metadata" x-webkit-airplay="allow"></audio>
+              <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">⏭</button>
+              <button class="deck-output-button" id="libraryOutputButton" type="button" hidden>Speakers</button>
+            </div>
+          </div>
+
           <ol class="track-list">
-            <li class="track-row" data-file="the-fiddles-last-bow.m4a">
+            <li class="track-row" data-file="the-fiddles-last-bow.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow.m4a">
               <span class="track-number">01</span>
               <div class="track-thumb-wrap">
                 <img class="track-thumb" src="/thumbs/the-fiddles-last-bow.jpg" alt="Cover art for The Fiddle’s Last Bow" width="64" height="64" loading="lazy" />
                 <button class="thumb-refresh" type="button" data-refresh-original="the-fiddles-last-bow.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for The Fiddle’s Last Bow">↻</button>
               </div>
               <div class="track-title"><strong>The Fiddle’s Last Bow</strong><span>the-fiddles-last-bow.m4a</span></div>
-              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow.m4a" aria-label="Preview The Fiddle’s Last Bow"></audio>
+              <div class="track-play-control">
+                <button class="track-play-button" type="button" aria-label="Play The Fiddle’s Last Bow"><span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span></button>
+                <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
+              </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
               <div class="track-stat"><span>File size</span><strong title="3,870,365 bytes">3.87 MB</strong></div>
               <a class="track-download" href="/download/track/the-fiddles-last-bow.m4a" download aria-label="Download The Fiddle’s Last Bow">
@@ -196,14 +215,17 @@
               </a>
               <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
-            <li class="track-row" data-file="the-fiddles-last-bow-2.m4a">
+            <li class="track-row" data-file="the-fiddles-last-bow-2.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow-2.m4a">
               <span class="track-number">02</span>
               <div class="track-thumb-wrap">
                 <img class="track-thumb" src="/thumbs/the-fiddles-last-bow-2.jpg" alt="Cover art for The Fiddle’s Last Bow 2" width="64" height="64" loading="lazy" />
                 <button class="thumb-refresh" type="button" data-refresh-original="the-fiddles-last-bow-2.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for The Fiddle’s Last Bow 2">↻</button>
               </div>
               <div class="track-title"><strong>The Fiddle’s Last Bow 2</strong><span>the-fiddles-last-bow-2.m4a</span></div>
-              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/the-fiddles-last-bow-2.m4a" aria-label="Preview The Fiddle’s Last Bow 2"></audio>
+              <div class="track-play-control">
+                <button class="track-play-button" type="button" aria-label="Play The Fiddle’s Last Bow 2"><span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span></button>
+                <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
+              </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
               <div class="track-stat"><span>File size</span><strong title="3,892,287 bytes">3.89 MB</strong></div>
               <a class="track-download" href="/download/track/the-fiddles-last-bow-2.m4a" download aria-label="Download The Fiddle’s Last Bow 2">
@@ -211,14 +233,17 @@
               </a>
               <button class="track-analyze" type="button" data-source-file="the-fiddles-last-bow-2.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
-            <li class="track-row" data-file="hargalaten.m4a">
+            <li class="track-row" data-file="hargalaten.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/hargalaten.m4a">
               <span class="track-number">03</span>
               <div class="track-thumb-wrap">
                 <img class="track-thumb" src="/thumbs/hargalaten.jpg" alt="Cover art for Hargalåten" width="64" height="64" loading="lazy" />
                 <button class="thumb-refresh" type="button" data-refresh-original="hargalaten.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Hargalåten">↻</button>
               </div>
               <div class="track-title"><strong>Hargalåten</strong><span>hargalaten.m4a</span></div>
-              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/hargalaten.m4a" aria-label="Preview Hargalåten"></audio>
+              <div class="track-play-control">
+                <button class="track-play-button" type="button" aria-label="Play Hargalåten"><span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span></button>
+                <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
+              </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
               <div class="track-stat"><span>File size</span><strong title="3,607,484 bytes">3.61 MB</strong></div>
               <a class="track-download" href="/download/track/hargalaten.m4a" download aria-label="Download Hargalåten">
@@ -226,14 +251,17 @@
               </a>
               <button class="track-analyze" type="button" data-source-file="hargalaten.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
-            <li class="track-row" data-file="nattens-kall.m4a">
+            <li class="track-row" data-file="nattens-kall.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/nattens-kall.m4a">
               <span class="track-number">04</span>
               <div class="track-thumb-wrap">
                 <img class="track-thumb" src="/thumbs/nattens-kall.jpg" alt="Cover art for Nattens Kall" width="64" height="64" loading="lazy" />
                 <button class="thumb-refresh" type="button" data-refresh-original="nattens-kall.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Nattens Kall">↻</button>
               </div>
               <div class="track-title"><strong>Nattens Kall</strong><span>nattens-kall.m4a</span></div>
-              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/nattens-kall.m4a" aria-label="Preview Nattens Kall"></audio>
+              <div class="track-play-control">
+                <button class="track-play-button" type="button" aria-label="Play Nattens Kall"><span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span></button>
+                <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
+              </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
               <div class="track-stat"><span>File size</span><strong title="3,624,841 bytes">3.62 MB</strong></div>
               <a class="track-download" href="/download/track/nattens-kall.m4a" download aria-label="Download Nattens Kall">
@@ -241,14 +269,17 @@
               </a>
               <button class="track-analyze" type="button" data-source-file="nattens-kall.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
-            <li class="track-row" data-file="nattens-sang-dalarna.m4a">
+            <li class="track-row" data-file="nattens-sang-dalarna.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/nattens-sang-dalarna.m4a">
               <span class="track-number">05</span>
               <div class="track-thumb-wrap">
                 <img class="track-thumb" src="/thumbs/nattens-sang-dalarna.jpg" alt="Cover art for Nattens Sång Dalarna" width="64" height="64" loading="lazy" />
                 <button class="thumb-refresh" type="button" data-refresh-original="nattens-sang-dalarna.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Nattens Sång Dalarna">↻</button>
               </div>
               <div class="track-title"><strong>Nattens Sång Dalarna</strong><span>nattens-sang-dalarna.m4a</span></div>
-              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/nattens-sang-dalarna.m4a" aria-label="Preview Nattens Sång Dalarna"></audio>
+              <div class="track-play-control">
+                <button class="track-play-button" type="button" aria-label="Play Nattens Sång Dalarna"><span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span></button>
+                <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
+              </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
               <div class="track-stat"><span>File size</span><strong title="3,749,383 bytes">3.75 MB</strong></div>
               <a class="track-download" href="/download/track/nattens-sang-dalarna.m4a" download aria-label="Download Nattens Sång Dalarna">
@@ -256,14 +287,17 @@
               </a>
               <button class="track-analyze" type="button" data-source-file="nattens-sang-dalarna.m4a">Analyze <span aria-hidden="true">→</span></button>
             </li>
-            <li class="track-row" data-file="frost-on-the-wire.m4a">
+            <li class="track-row" data-file="frost-on-the-wire.m4a" data-src="https://landsvag.magnusengstrom.com/assets/music/frost-on-the-wire.m4a">
               <span class="track-number">06</span>
               <div class="track-thumb-wrap">
                 <img class="track-thumb" src="/thumbs/frost-on-the-wire.jpg" alt="Cover art for Frost on the Wire" width="64" height="64" loading="lazy" />
                 <button class="thumb-refresh" type="button" data-refresh-original="frost-on-the-wire.m4a" title="Regenerate cover art with Cloudflare AI" aria-label="Regenerate cover art for Frost on the Wire">↻</button>
               </div>
               <div class="track-title"><strong>Frost on the Wire</strong><span>frost-on-the-wire.m4a</span></div>
-              <audio controls preload="metadata" src="https://landsvag.magnusengstrom.com/assets/music/frost-on-the-wire.m4a" aria-label="Preview Frost on the Wire"></audio>
+              <div class="track-play-control">
+                <button class="track-play-button" type="button" aria-label="Play Frost on the Wire"><span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span></button>
+                <div class="track-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="track-progress-fill"></i></div>
+              </div>
               <div class="track-stat"><span>Length</span><strong class="track-duration">Loading…</strong></div>
               <div class="track-stat"><span>File size</span><strong title="3,556,097 bytes">3.56 MB</strong></div>
               <a class="track-download" href="/download/track/frost-on-the-wire.m4a" download aria-label="Download Frost on the Wire">

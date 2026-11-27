@@ -81,6 +81,13 @@ const studio = {
   savedTrackList: document.querySelector("#savedTrackList"),
   savedLibraryEmpty: document.querySelector("#savedLibraryEmpty"),
   libraryUploadInput: document.querySelector("#libraryUploadInput"),
+  libraryMasterPlayer: document.querySelector("#libraryMasterPlayer"),
+  deckThumb: document.querySelector("#deckThumb"),
+  deckCounter: document.querySelector("#deckCounter"),
+  deckTitle: document.querySelector("#deckTitle"),
+  deckPrevButton: document.querySelector("#deckPrevButton"),
+  deckNextButton: document.querySelector("#deckNextButton"),
+  libraryOutputButton: document.querySelector("#libraryOutputButton"),
   projectTitleInput: document.querySelector("#projectTitleInput"),
   savedProjectsSelect: document.querySelector("#savedProjectsSelect"),
   saveProjectButton: document.querySelector("#saveProjectButton"),
@@ -120,6 +127,9 @@ const studioState = {
   sectionCounter: 0,
   arrangementFromPlan: false,
   dragSectionId: null,
+  activeLibraryRow: null,
+  selectedOutputSinkId: "",
+  selectedOutputLabel: "",
 };
 
 const PX_PER_SECOND = 5.5;
@@ -1417,32 +1427,186 @@ function ensurePlayingBars(row) {
   else row.prepend(bars);
 }
 
+function libraryTrackRows() {
+  return [...document.querySelectorAll("#sourceLibrary .track-row[data-src]")];
+}
+
+function updateLibraryRowButton(row, isPlaying) {
+  const glyph = row?.querySelector(".play-glyph");
+  const label = row?.querySelector(".play-label");
+  if (glyph) glyph.textContent = isPlaying ? "❚❚" : "▶";
+  if (label) label.textContent = isPlaying ? "Pause" : "Play";
+}
+
+function syncActiveLibraryVisuals() {
+  const player = studio.libraryMasterPlayer;
+  const isPlaying = Boolean(player && !player.paused && !player.ended && studioState.activeLibraryRow);
+  const rows = libraryTrackRows();
+  rows.forEach((row) => {
+    const active = row === studioState.activeLibraryRow;
+    row.classList.toggle("is-playing", active && isPlaying);
+    updateLibraryRowButton(row, active && isPlaying);
+    if (!active) {
+      const fill = row.querySelector(".track-progress-fill");
+      if (fill) fill.style.width = "0%";
+      const bar = row.querySelector(".track-progress");
+      if (bar) bar.setAttribute("aria-valuenow", "0");
+    }
+  });
+
+  if (studioState.activeLibraryRow) {
+    const index = rows.indexOf(studioState.activeLibraryRow);
+    const title = studioState.activeLibraryRow.querySelector(".track-title strong")?.textContent || "Playing track";
+    const thumb = studioState.activeLibraryRow.querySelector(".track-thumb")?.getAttribute("src");
+    studio.deckTitle.textContent = title;
+    const outputSuffix = studioState.selectedOutputLabel ? ` · ${studioState.selectedOutputLabel}` : "";
+    studio.deckCounter.textContent = `${isPlaying ? "Playing" : "Paused"} · ${String(index + 1).padStart(2, "0")} / ${String(rows.length).padStart(2, "0")}${outputSuffix}`;
+    if (thumb && studio.deckThumb) studio.deckThumb.src = thumb;
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist: "Rynell Library",
+        artwork: thumb ? [{ src: new URL(thumb, window.location.href).href, sizes: "256x256", type: "image/jpeg" }] : [],
+      });
+      navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+    }
+  }
+}
+
+async function playLibraryRow(row, { restart = false } = {}) {
+  const player = studio.libraryMasterPlayer;
+  if (!player || !row?.dataset.src) return;
+  const src = row.dataset.src;
+  const sameRow = studioState.activeLibraryRow === row;
+
+  if (sameRow && !restart) {
+    if (player.paused) {
+      await player.play().catch(() => {});
+    } else {
+      player.pause();
+    }
+    syncActiveLibraryVisuals();
+    return;
+  }
+
+  studioState.activeLibraryRow = row;
+  // Reusing the single persistent <audio> element preserves AirPlay / Cast / sinkId speaker routing.
+  if (player.getAttribute("src") !== src) {
+    player.src = src;
+  }
+  if (studioState.selectedOutputSinkId && typeof player.setSinkId === "function" && player.sinkId !== studioState.selectedOutputSinkId) {
+    await player.setSinkId(studioState.selectedOutputSinkId).catch(() => {});
+  }
+  player.currentTime = 0;
+  row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  await player.play().catch(() => {});
+  syncActiveLibraryVisuals();
+}
+
+function stepLibraryTrack(delta) {
+  const rows = libraryTrackRows();
+  if (!rows.length) return;
+  const currentIndex = rows.indexOf(studioState.activeLibraryRow);
+  const nextIndex = currentIndex < 0 ? 0 : currentIndex + delta;
+  if (nextIndex < 0 || nextIndex >= rows.length) return;
+  playLibraryRow(rows[nextIndex], { restart: true });
+}
+
 function bindTrackRowPlayback(row) {
   if (!row || row.dataset.playbackBound === "true") return;
-  const audio = row.querySelector("audio");
-  if (!audio) return;
   row.dataset.playbackBound = "true";
   ensurePlayingBars(row);
 
-  audio.addEventListener("play", () => {
-    document.querySelectorAll(".track-row audio").forEach((other) => {
-      if (other !== audio && !other.paused) other.pause();
+  const playButton = row.querySelector(".track-play-button");
+  if (playButton) {
+    playButton.addEventListener("click", () => playLibraryRow(row));
+  }
+  const progress = row.querySelector(".track-progress");
+  if (progress) {
+    progress.addEventListener("click", (event) => {
+      const player = studio.libraryMasterPlayer;
+      const bounds = progress.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / Math.max(1, bounds.width)));
+      if (studioState.activeLibraryRow !== row) {
+        playLibraryRow(row, { restart: true }).then(() => {
+          if (Number.isFinite(player.duration) && player.duration > 0) {
+            player.currentTime = ratio * player.duration;
+          }
+        });
+      } else if (Number.isFinite(player.duration) && player.duration > 0) {
+        player.currentTime = ratio * player.duration;
+      }
     });
-    row.classList.add("is-playing");
+  }
+}
+
+function initSharedLibraryDeck() {
+  const player = studio.libraryMasterPlayer;
+  if (!player) return;
+
+  player.addEventListener("play", syncActiveLibraryVisuals);
+  player.addEventListener("pause", syncActiveLibraryVisuals);
+  player.addEventListener("timeupdate", () => {
+    const row = studioState.activeLibraryRow;
+    if (!row || !Number.isFinite(player.duration) || player.duration <= 0) return;
+    const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
+    const fill = row.querySelector(".track-progress-fill");
+    const bar = row.querySelector(".track-progress");
+    if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+    if (bar) bar.setAttribute("aria-valuenow", String(Math.round(pct)));
+  });
+  player.addEventListener("ended", () => {
+    const rows = libraryTrackRows();
+    const currentIndex = rows.indexOf(studioState.activeLibraryRow);
+    const nextRow = currentIndex >= 0 ? rows[currentIndex + 1] : null;
+    if (nextRow) {
+      playLibraryRow(nextRow, { restart: true });
+    } else {
+      syncActiveLibraryVisuals();
+    }
   });
 
-  const stopVisual = () => row.classList.remove("is-playing");
-  audio.addEventListener("pause", stopVisual);
-  audio.addEventListener("ended", () => {
-    stopVisual();
-    const queue = [...document.querySelectorAll("#sourceLibrary .track-row audio")];
-    const currentIndex = queue.indexOf(audio);
-    const nextAudio = currentIndex >= 0 ? queue[currentIndex + 1] : null;
-    if (!nextAudio) return;
-    nextAudio.currentTime = 0;
-    nextAudio.closest(".track-row")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    nextAudio.play().catch(() => {});
-  });
+  studio.deckPrevButton?.addEventListener("click", () => stepLibraryTrack(-1));
+  studio.deckNextButton?.addEventListener("click", () => stepLibraryTrack(1));
+
+  // Expose native AirPlay (Safari) or selectAudioOutput/setSinkId (Chrome/Edge) picker on the shared player.
+  const supportsAirPlay = typeof player.webkitShowPlaybackTargetPicker === "function";
+  const supportsSelectOutput = Boolean(navigator.mediaDevices?.selectAudioOutput && typeof player.setSinkId === "function");
+  if (studio.libraryOutputButton && (supportsAirPlay || supportsSelectOutput)) {
+    studio.libraryOutputButton.hidden = false;
+    studio.libraryOutputButton.textContent = supportsAirPlay ? "AirPlay / Speakers" : "Speakers";
+    studio.libraryOutputButton.addEventListener("click", async () => {
+      if (supportsAirPlay) {
+        player.webkitShowPlaybackTargetPicker();
+        return;
+      }
+      try {
+        const device = await navigator.mediaDevices.selectAudioOutput();
+        if (device?.deviceId) {
+          await player.setSinkId(device.deviceId);
+          studioState.selectedOutputSinkId = device.deviceId;
+          studioState.selectedOutputLabel = device.label || "External speakers";
+          syncActiveLibraryVisuals();
+          studioToast(`Playing library through ${studioState.selectedOutputLabel}.`);
+        }
+      } catch (error) {
+        if (error?.name !== "AbortError") {
+          studioToast(`Could not switch speakers: ${error.message}`);
+        }
+      }
+    });
+  }
+
+  if ("mediaSession" in navigator) {
+    try {
+      navigator.mediaSession.setActionHandler("previoustrack", () => stepLibraryTrack(-1));
+      navigator.mediaSession.setActionHandler("nexttrack", () => stepLibraryTrack(1));
+      navigator.mediaSession.setActionHandler("play", () => player.play().catch(() => {}));
+      navigator.mediaSession.setActionHandler("pause", () => player.pause());
+    } catch {
+      // Ignore unsupported mediaSession actions.
+    }
+  }
 }
 
 function renderSavedLibrary() {
@@ -1459,6 +1623,7 @@ function renderSavedLibrary() {
   studio.savedTrackList.replaceChildren(...tracks.map((track, index) => {
     const item = document.createElement("li");
     item.className = "track-row is-saved";
+    item.dataset.src = track.url;
     const num = document.createElement("span");
     num.className = "track-number";
     num.textContent = String(index + 1).padStart(2, "0");
@@ -1531,11 +1696,21 @@ function renderSavedLibrary() {
     badge.textContent = track.sourceKind || "saved";
     titleWrap.append(title, file, badge);
 
-    const audio = document.createElement("audio");
-    audio.controls = true;
-    audio.preload = "metadata";
-    audio.src = track.url;
-    audio.setAttribute("aria-label", `Preview ${track.title}`);
+    const playControl = document.createElement("div");
+    playControl.className = "track-play-control";
+    const playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "track-play-button";
+    playBtn.setAttribute("aria-label", `Play ${track.title}`);
+    playBtn.innerHTML = '<span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span>';
+    const progress = document.createElement("div");
+    progress.className = "track-progress";
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-valuemin", "0");
+    progress.setAttribute("aria-valuemax", "100");
+    progress.setAttribute("aria-valuenow", "0");
+    progress.innerHTML = '<i class="track-progress-fill"></i>';
+    playControl.append(playBtn, progress);
 
     const sizeStat = document.createElement("div");
     sizeStat.className = "track-stat";
@@ -1577,7 +1752,7 @@ function renderSavedLibrary() {
       }
     });
 
-    item.append(num, thumbNode, titleWrap, audio, sizeStat, download, analyzeBtn, deleteBtn);
+    item.append(num, thumbNode, titleWrap, playControl, sizeStat, download, analyzeBtn, deleteBtn);
     bindTrackRowPlayback(item);
     return item;
   }));
@@ -2294,6 +2469,7 @@ window.addEventListener("beforeunload", () => {
   if (studioState.generatedUrl) URL.revokeObjectURL(studioState.generatedUrl);
 });
 
+initSharedLibraryDeck();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();

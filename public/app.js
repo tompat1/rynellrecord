@@ -101,22 +101,22 @@ function formatTrackDuration(seconds) {
 function configureSourceLibrary() {
   const serverBase = window.location.protocol === "file:" ? "http://localhost:4173" : "";
   elements.downloadAll.href = `${serverBase}/download/all`;
-  document.querySelectorAll(".track-row").forEach((row) => {
-    const audio = row.querySelector("audio");
+  document.querySelectorAll(".track-row[data-file]").forEach((row) => {
     const duration = row.querySelector(".track-duration");
     const download = row.querySelector(".track-download");
-    download.href = `${serverBase}/download/track/${encodeURIComponent(row.dataset.file)}`;
-    audio.addEventListener("loadedmetadata", () => {
-      duration.textContent = formatTrackDuration(audio.duration);
-    }, { once: true });
-    audio.addEventListener("error", () => {
-      duration.textContent = "Unavailable";
-    }, { once: true });
-    audio.addEventListener("play", () => {
-      document.querySelectorAll(".track-row audio").forEach((otherAudio) => {
-        if (otherAudio !== audio) otherAudio.pause();
-      });
-    });
+    const src = row.dataset.src;
+    if (download) download.href = `${serverBase}/download/track/${encodeURIComponent(row.dataset.file)}`;
+    if (src && duration) {
+      const probe = new Audio();
+      probe.preload = "metadata";
+      probe.src = src;
+      probe.addEventListener("loadedmetadata", () => {
+        duration.textContent = formatTrackDuration(probe.duration);
+      }, { once: true });
+      probe.addEventListener("error", () => {
+        duration.textContent = "Unavailable";
+      }, { once: true });
+    }
   });
 
   if (window.location.protocol === "file:") {
