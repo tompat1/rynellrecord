@@ -2526,7 +2526,7 @@ function findDuplicateLibraryTrack(file, customTitle = "") {
   }) || null;
 }
 
-async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title } = {}) {
+async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title, onProgress } = {}) {
   if (!studioState.dbAvailable) {
     studioToast("Start with `npm run dev` (Cloudflare Wrangler) to persist files in D1.");
     return null;
@@ -2540,9 +2540,36 @@ async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title } = 
   form.append("title", (title || file.name.replace(/\.[^.]+$/, "")).trim());
   form.append("sourceKind", sourceKind);
   if (studioState.currentProjectId) form.append("projectId", studioState.currentProjectId);
-  const response = await fetch("/api/library", { method: "POST", body: form });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || `Library upload returned ${response.status}`);
+
+  const payload = await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/library");
+    xhr.upload.onprogress = (event) => {
+      if (typeof onProgress === "function" && event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(0.88, (event.loaded / event.total) * 0.88), "uploading");
+      }
+    };
+    xhr.upload.onload = () => {
+      if (typeof onProgress === "function") onProgress(0.9, "processing");
+    };
+    xhr.onload = () => {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(xhr.responseText || "{}");
+      } catch {
+        parsed = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof onProgress === "function") onProgress(1, "done");
+        resolve(parsed);
+      } else {
+        reject(new Error(parsed.error || `Library upload returned ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Network error while uploading audio."));
+    xhr.send(form);
+  });
+
   if (!payload.duplicate) await refreshSavedLibrary();
   return payload;
 }
@@ -3739,18 +3766,63 @@ studio.upload.addEventListener("change", async () => {
 studio.libraryUploadInput.addEventListener("change", async () => {
   const files = Array.from(studio.libraryUploadInput.files || []);
   if (!files.length) return;
+
+  const progressCard = document.querySelector("#libraryImportProgress");
+  const progressLabel = document.querySelector("#libraryImportLabel");
+  const progressDetail = document.querySelector("#libraryImportDetail");
+  const progressPct = document.querySelector("#libraryImportPct");
+  const progressTrack = document.querySelector("#libraryImportTrack");
+  const progressFill = document.querySelector("#libraryImportFill");
+  const uploadBtn = document.querySelector("#libraryUploadButton");
+  const uploadBtnLabel = document.querySelector("#libraryUploadButtonLabel");
+  const topbarStatus = document.querySelector("#topbarStatus");
+  const prevTopbarText = topbarStatus?.textContent || "";
+
+  const setImportProgress = (pct, label, detail, processing = false) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    if (progressCard) {
+      progressCard.hidden = false;
+      progressCard.classList.toggle("is-processing", processing);
+    }
+    if (progressLabel) progressLabel.textContent = label;
+    if (progressDetail) progressDetail.textContent = detail;
+    if (progressPct) progressPct.textContent = `${clamped}%`;
+    if (progressFill) progressFill.style.width = `${clamped}%`;
+    if (progressTrack) progressTrack.setAttribute("aria-valuenow", String(clamped));
+    if (topbarStatus) topbarStatus.textContent = `${label} (${clamped}%)`;
+  };
+
+  if (uploadBtn) uploadBtn.classList.add("is-busy");
+  if (uploadBtnLabel) uploadBtnLabel.textContent = "Importing…";
+
   let added = 0;
   let skipped = 0;
   let lastTitle = "";
   let lastSkippedTitle = "";
   const failed = [];
-  if (files.length > 1) {
-    studioToast(`Checking & importing ${files.length} audio files…`);
-  }
+
   try {
-    for (const file of files) {
+    for (let idx = 0; idx < files.length; idx += 1) {
+      const file = files[idx];
+      const prefix = files.length > 1 ? `Importing ${idx + 1} of ${files.length}` : "Importing audio";
+      setImportProgress(
+        (idx / files.length) * 100,
+        `${prefix} · ${file.name}`,
+        "Checking library & uploading…",
+        false,
+      );
       try {
-        const saved = await addFileToSavedLibrary(file, "uploaded");
+        const saved = await addFileToSavedLibrary(file, "uploaded", {
+          onProgress: (fraction, stage) => {
+            const overall = ((idx + fraction) / files.length) * 100;
+            setImportProgress(
+              overall,
+              `${prefix} · ${file.name}`,
+              stage === "processing" ? "Saving to Cloudflare D1 & generating AI cover art…" : `Uploading (${humanFileSize(file.size)})…`,
+              stage === "processing",
+            );
+          },
+        });
         if (saved?.duplicate) {
           skipped += 1;
           lastSkippedTitle = saved.title;
@@ -3762,6 +3834,7 @@ studio.libraryUploadInput.addEventListener("change", async () => {
         failed.push(`${file.name} (${error.message})`);
       }
     }
+    setImportProgress(100, "Import complete", `${added} added${skipped ? ` · ${skipped} already in library` : ""}`, false);
     if (added === 1 && !skipped && !failed.length) {
       studioToast(`Added "${lastTitle}" to your persistent library.`);
     } else if (added > 1 && !skipped && !failed.length) {
@@ -3777,6 +3850,15 @@ studio.libraryUploadInput.addEventListener("change", async () => {
     }
   } finally {
     studio.libraryUploadInput.value = "";
+    if (uploadBtn) uploadBtn.classList.remove("is-busy");
+    if (uploadBtnLabel) uploadBtnLabel.textContent = "Import audio";
+    window.setTimeout(() => {
+      if (progressCard) {
+        progressCard.hidden = true;
+        progressCard.classList.remove("is-processing");
+      }
+      if (topbarStatus && prevTopbarText) topbarStatus.textContent = prevTopbarText;
+    }, 900);
   }
 });
 

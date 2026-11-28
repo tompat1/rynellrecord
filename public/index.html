@@ -348,11 +348,25 @@
                 <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#download"></use></svg>
                 Download all · ZIP
               </a>
-              <label class="add-library-button" for="libraryUploadInput">
+              <label class="add-library-button" id="libraryUploadButton" for="libraryUploadInput">
                 <input id="libraryUploadInput" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" multiple />
                 <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#plus"></use></svg>
-                <span>Import audio</span>
+                <span id="libraryUploadButtonLabel">Import audio</span>
               </label>
+            </div>
+          </div>
+
+          <div class="import-progress-card" id="libraryImportProgress" role="status" aria-live="polite" hidden>
+            <div class="import-progress-head">
+              <span class="import-spinner" aria-hidden="true"></span>
+              <div class="import-progress-meta">
+                <strong id="libraryImportLabel">Importing audio…</strong>
+                <span id="libraryImportDetail">Uploading to Cloudflare D1 &amp; generating cover art</span>
+              </div>
+              <span class="import-progress-pct" id="libraryImportPct">0%</span>
+            </div>
+            <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="libraryImportTrack">
+              <div class="import-progress-fill" id="libraryImportFill"></div>
             </div>
           </div>
 
