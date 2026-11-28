@@ -3158,6 +3158,10 @@ select:disabled {
   pointer-events: none;
 }
 .stage-weather-canvas { z-index: 1; }
+.now-playing-stage[data-stage-weather="aurora"] .stage-weather-canvas {
+  filter: blur(26px);
+  transform: scale(1.06);
+}
 /* Subtle dusk twilight veil at the upper sky when Aurora Borealis is active so northern lights pop naturally */
 .now-playing-stage[data-stage-weather="aurora"] .stage-vignette {
   background:

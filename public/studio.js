@@ -4612,39 +4612,55 @@ function initNowPlayingStage() {
 
     const t = now * 0.001;
     if (weather === "aurora") {
-      // Sky-confined Aurora Borealis: 3 translucent silk curtains strictly in the upper sky (0% -> 48% height)
+      // Seamless silk-ribbon Aurora Borealis strictly in the upper sky (0% -> 48% height), zero vertical slice lines
       weatherCtx.save();
       weatherCtx.globalCompositeOperation = "screen";
       const curtains = [
-        { baseY: 0.14, height: 0.30, freq: 2.2, speed: 0.22, phase: 0.0, core: "rgba(76, 224, 179, 0.24)", tip: "rgba(125, 91, 166, 0.14)" },
-        { baseY: 0.19, height: 0.26, freq: 3.1, speed: -0.17, phase: 2.1, core: "rgba(145, 189, 181, 0.22)", tip: "rgba(88, 130, 193, 0.12)" },
-        { baseY: 0.10, height: 0.24, freq: 1.7, speed: 0.14, phase: 4.3, core: "rgba(47, 198, 152, 0.18)", tip: "rgba(154, 106, 176, 0.11)" },
+        { baseY: 0.14, height: 0.28, freq: 2.1, speed: 0.22, phase: 0.0, core: "rgba(76, 224, 179, 0.34)", tip: "rgba(125, 91, 166, 0.18)" },
+        { baseY: 0.20, height: 0.25, freq: 2.9, speed: -0.17, phase: 2.1, core: "rgba(145, 189, 181, 0.30)", tip: "rgba(88, 130, 193, 0.15)" },
+        { baseY: 0.10, height: 0.23, freq: 1.6, speed: 0.14, phase: 4.3, core: "rgba(47, 198, 152, 0.26)", tip: "rgba(154, 106, 176, 0.14)" },
       ];
-      const cols = 64;
-      const colW = ww / cols + 1.5 * dpr;
-      const glowBoost = 0.82 + energy * 0.42 + beat * 0.28;
+      const steps = 48;
+      const glowBoost = 0.78 + energy * 0.38 + beat * 0.24;
 
       for (const c of curtains) {
-        for (let i = 0; i < cols; i += 1) {
-          const u = i / (cols - 1);
+        const topPts = [];
+        const botPts = [];
+        let minTop = wh;
+        let maxBot = 0;
+
+        for (let i = 0; i <= steps; i += 1) {
+          const u = i / steps;
+          const x = u * ww;
           const edgeFade = Math.sin(u * Math.PI);
-          const shimmer = 0.55 + 0.45 * Math.sin(u * 14 + t * c.speed * 4.5 + c.phase);
-          const waveY = (c.baseY + Math.sin(u * Math.PI * c.freq + t * c.speed + c.phase) * 0.055 + Math.cos(u * 5 - t * 0.19) * 0.025) * wh;
-          const bandH = c.height * wh * (0.72 + shimmer * 0.45) * (0.9 + beat * 0.16);
+          const waveY = (c.baseY + Math.sin(u * Math.PI * c.freq + t * c.speed + c.phase) * 0.06 + Math.cos(u * 4.5 - t * 0.18) * 0.025) * wh;
+          const bandH = c.height * wh * (0.45 + 0.55 * edgeFade) * (0.85 + 0.2 * Math.sin(u * 8 + t * c.speed * 3 + c.phase)) * (0.92 + beat * 0.15);
           const topY = Math.max(0, waveY - bandH * 0.35);
-          const botY = Math.min(wh * 0.54, topY + bandH);
-          if (botY <= topY) continue;
-
-          const grad = weatherCtx.createLinearGradient(0, topY, 0, botY);
-          grad.addColorStop(0, "rgba(0, 0, 0, 0)");
-          grad.addColorStop(0.24, c.tip);
-          grad.addColorStop(0.62, c.core);
-          grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-
-          weatherCtx.globalAlpha = Math.min(1, edgeFade * shimmer * glowBoost);
-          weatherCtx.fillStyle = grad;
-          weatherCtx.fillRect(u * ww - colW * 0.5, topY, colW, botY - topY);
+          const botY = Math.min(wh * 0.52, topY + bandH);
+          if (topY < minTop) minTop = topY;
+          if (botY > maxBot) maxBot = botY;
+          topPts.push([x, topY]);
+          botPts.push([x, botY]);
         }
+
+        const grad = weatherCtx.createLinearGradient(0, minTop, 0, Math.max(minTop + 1, maxBot));
+        grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+        grad.addColorStop(0.26, c.tip);
+        grad.addColorStop(0.62, c.core);
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+        weatherCtx.beginPath();
+        weatherCtx.moveTo(topPts[0][0], topPts[0][1]);
+        for (let i = 1; i < topPts.length; i += 1) {
+          weatherCtx.lineTo(topPts[i][0], topPts[i][1]);
+        }
+        for (let i = botPts.length - 1; i >= 0; i -= 1) {
+          weatherCtx.lineTo(botPts[i][0], botPts[i][1]);
+        }
+        weatherCtx.closePath();
+        weatherCtx.globalAlpha = Math.min(1, glowBoost);
+        weatherCtx.fillStyle = grad;
+        weatherCtx.fill();
       }
       weatherCtx.restore();
       return;
