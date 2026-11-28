@@ -104,7 +104,7 @@ function setStartLabel(label) {
 }
 
 function formatTrackDuration(seconds) {
-  if (!Number.isFinite(seconds)) return "Unavailable";
+  if (!Number.isFinite(seconds)) return "—";
   const wholeSeconds = Math.floor(seconds);
   const minutes = Math.floor(wholeSeconds / 60);
   return `${minutes}:${String(wholeSeconds % 60).padStart(2, "0")}`;
@@ -118,7 +118,8 @@ function configureSourceLibrary() {
     const download = row.querySelector(".track-download");
     const src = row.dataset.src;
     if (download) download.href = `${serverBase}/download/track/${encodeURIComponent(row.dataset.file)}`;
-    if (src && duration) {
+    const needsProbe = duration && (!duration.textContent.trim() || duration.textContent.includes("Loading"));
+    if (src && needsProbe) {
       const probe = new Audio();
       probe.preload = "metadata";
       probe.src = src;
@@ -126,7 +127,7 @@ function configureSourceLibrary() {
         duration.textContent = formatTrackDuration(probe.duration);
       }, { once: true });
       probe.addEventListener("error", () => {
-        duration.textContent = "Unavailable";
+        duration.textContent = "—";
       }, { once: true });
     }
   });

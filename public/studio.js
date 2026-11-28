@@ -1882,6 +1882,16 @@ function initSharedLibraryDeck() {
         syncActiveLibraryVisuals();
       }
     });
+    player.addEventListener("error", () => {
+      if (player !== getDeckPlayers().active) return;
+      cancelDeckFade();
+      studioState.deckDissolving = false;
+      if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
+      player.volume = studioState.deckBaseVolume;
+      const title = studioState.activeLibraryRow?.querySelector(".track-title strong")?.textContent || "This track";
+      syncActiveLibraryVisuals();
+      studioToast(`"${title}" could not be loaded — the remote audio host may be offline. Try importing audio or scanning another URL.`);
+    });
   }
 
   // Transition mode selector: Dissolve (fade out -> fade in), Crossfade (overlapping equal-power blend), Cut (off)
