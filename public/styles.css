@@ -1370,7 +1370,48 @@ select:disabled {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .track-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.track-title strong { font-size: 15px; font-weight: 600; color: var(--ink); }
+.track-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+.track-title strong { font-size: 15px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-rename-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast), background var(--duration-fast);
+}
+.track-rename-button svg { width: 13px; height: 13px; }
+.track-rename-button:hover,
+.track-rename-button:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+  border-color: var(--line);
+  background: var(--surface);
+}
+.track-title-input {
+  width: min(260px, 100%);
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
 .track-title span {
   overflow: hidden;
   font: 12px var(--font-mono);

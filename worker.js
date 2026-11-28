@@ -609,6 +609,18 @@ export default {
       return jsonResponse({ thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}` });
     }
 
+    if (pathname.startsWith("/api/library/") && request.method === "PATCH") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const trackId = pathname.slice("/api/library/".length);
+      const existing = await env.DB.prepare("SELECT id FROM library_tracks WHERE id = ?").bind(trackId).first();
+      if (!existing) return jsonResponse({ error: "Library track not found." }, 404);
+      const input = await request.json().catch(() => ({}));
+      const newTitle = String(input.title || "").trim().slice(0, 120);
+      if (!newTitle) return jsonResponse({ error: "A track title is required." }, 400);
+      await env.DB.prepare("UPDATE library_tracks SET title = ? WHERE id = ?").bind(newTitle, trackId).run();
+      return jsonResponse({ id: trackId, title: newTitle });
+    }
+
     if (pathname.startsWith("/api/library/") && request.method === "DELETE") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
       const trackId = pathname.slice("/api/library/".length);

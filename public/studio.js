@@ -2352,14 +2352,89 @@ function renderSavedLibrary() {
 
     const titleWrap = document.createElement("div");
     titleWrap.className = "track-title";
+    const titleRow = document.createElement("div");
+    titleRow.className = "track-title-row";
     const title = document.createElement("strong");
     title.textContent = track.title;
+    title.title = "Double-click to rename";
+
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "track-rename-button";
+    renameBtn.title = `Rename "${track.title}"`;
+    renameBtn.setAttribute("aria-label", `Rename ${track.title}`);
+    renameBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    const startInlineRename = () => {
+      if (titleRow.querySelector(".track-title-input")) return;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "track-title-input";
+      input.value = track.title;
+      input.maxLength = 120;
+      input.setAttribute("aria-label", "Track title");
+
+      let finished = false;
+      const finish = async (commit) => {
+        if (finished) return;
+        finished = true;
+        const nextTitle = input.value.trim();
+        input.remove();
+        title.hidden = false;
+        renameBtn.hidden = false;
+        if (!commit || !nextTitle || nextTitle === track.title) return;
+        const prevTitle = track.title;
+        track.title = nextTitle;
+        title.textContent = nextTitle;
+        renameBtn.title = `Rename "${nextTitle}"`;
+        renameBtn.setAttribute("aria-label", `Rename ${nextTitle}`);
+        try {
+          const res = await fetch(`/api/library/${encodeURIComponent(track.id)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: nextTitle }),
+          });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(payload.error || `Rename returned ${res.status}`);
+          const opt = studio.savedLibraryOptgroup.querySelector(`option[value="saved:${track.mediaId}"]`);
+          if (opt) opt.textContent = `${nextTitle} (${track.sourceKind})`;
+          syncActiveLibraryVisuals();
+          studioToast(`Renamed track to "${nextTitle}".`);
+        } catch (error) {
+          track.title = prevTitle;
+          title.textContent = prevTitle;
+          studioToast(`Could not rename track: ${error.message}`);
+        }
+      };
+
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finish(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener("blur", () => finish(true));
+
+      title.hidden = true;
+      renameBtn.hidden = true;
+      titleRow.prepend(input);
+      input.focus();
+      input.select();
+    };
+
+    renameBtn.addEventListener("click", startInlineRename);
+    title.addEventListener("dblclick", startInlineRename);
+    titleRow.append(title, renameBtn);
+
     const file = document.createElement("span");
     file.textContent = track.filename;
     const badge = document.createElement("span");
     badge.className = "track-kind-badge";
     badge.textContent = track.sourceKind || "saved";
-    titleWrap.append(title, file, badge);
+    titleWrap.append(titleRow, file, badge);
 
     const playControl = document.createElement("div");
     playControl.className = "track-play-control";
@@ -3644,13 +3719,35 @@ studio.upload.addEventListener("change", async () => {
 });
 
 studio.libraryUploadInput.addEventListener("change", async () => {
-  const file = studio.libraryUploadInput.files?.[0];
-  if (!file) return;
+  const files = Array.from(studio.libraryUploadInput.files || []);
+  if (!files.length) return;
+  let added = 0;
+  let lastTitle = "";
+  const failed = [];
+  if (files.length > 1) {
+    studioToast(`Importing ${files.length} audio files to your library…`);
+  }
   try {
-    const saved = await addFileToSavedLibrary(file, "uploaded");
-    if (saved) studioToast(`Added "${saved.title}" to your persistent library.`);
-  } catch (error) {
-    studioToast(`Could not add file to library: ${error.message}`);
+    for (const file of files) {
+      try {
+        const saved = await addFileToSavedLibrary(file, "uploaded");
+        if (saved) {
+          added += 1;
+          lastTitle = saved.title;
+        }
+      } catch (error) {
+        failed.push(`${file.name} (${error.message})`);
+      }
+    }
+    if (added === 1 && !failed.length) {
+      studioToast(`Added "${lastTitle}" to your persistent library.`);
+    } else if (added > 1 && !failed.length) {
+      studioToast(`Added ${added} audio files to your persistent library.`);
+    } else if (added > 0 && failed.length) {
+      studioToast(`Added ${added} file(s); ${failed.length} failed.`);
+    } else if (failed.length) {
+      studioToast(`Could not import: ${failed[0]}`);
+    }
   } finally {
     studio.libraryUploadInput.value = "";
   }
