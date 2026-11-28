@@ -2886,6 +2886,7 @@ select:disabled {
   .take-panel { padding: 16px; }
   .source-picker-form { grid-template-columns: 1fr; gap: 8px; }
   .source-picker-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .source-picker-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .source-presets { gap: 6px; }
   .source-preset-chip { font-size: 11px; padding: 6px 10px; }
   .signal-head { grid-template-columns: 1fr 1fr; padding: 14px 16px; gap: 10px; }
@@ -2953,8 +2954,8 @@ select:disabled {
   }
   .track-play-button { min-height: 40px; padding: 6px 14px; }
   .track-stat { grid-row: 3; }
-  .track-row > .track-stat:first-of-type { grid-column: 1 / 3; }
-  .track-row > .track-stat:last-of-type { grid-column: 3 / -1; }
+  .track-row > .track-stat:has(.track-duration) { grid-column: 1 / 3; }
+  .track-row > .track-stat:not(:has(.track-duration)) { grid-column: 3 / -1; }
   .track-icon-actions {
     grid-column: 1 / 3;
     grid-row: 4;
@@ -3005,6 +3006,17 @@ select:disabled {
   .compose-card,
   .arrangement-card,
   .project-bar { padding: 14px; }
+  .project-bar-actions {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+  .project-bar-actions .db-status {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+  .project-bar-actions button { width: 100%; justify-content: center; }
   .waveform-header,
   .arrangement-header,
   .section-editor-head,
@@ -3026,7 +3038,7 @@ select:disabled {
   .duration-preset { min-height: 38px; justify-content: center; }
 
   /* Merch shop, full-bleed mobile lightbox & checkout bag */
-  .merch-filters {
+  .merch-filter-bar {
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -3034,7 +3046,7 @@ select:disabled {
     padding-bottom: 4px;
     margin-bottom: 14px;
   }
-  .merch-filters::-webkit-scrollbar { display: none; }
+  .merch-filter-bar::-webkit-scrollbar { display: none; }
   .merch-filter-chip { flex: 0 0 auto; min-height: 38px; }
   .merch-grid { grid-template-columns: 1fr; gap: 14px; }
   .merch-card-body { padding: 14px; }

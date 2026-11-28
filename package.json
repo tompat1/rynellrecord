@@ -16,10 +16,12 @@
     "db:migrate:local": "wrangler d1 migrations apply rynellrecord-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply rynellrecord-db --remote",
     "images:webp": "node scripts/convert-webp.mjs",
-    "check": "node --check worker.js && node --check server.js && node --check scripts/dev.mjs && node --check scripts/convert-webp.mjs && node --check public/app.js && node --check public/local-renderer.js && node --check public/studio.js",
+    "audit:mobile": "node scripts/audit-mobile.mjs",
+    "check": "node --check worker.js && node --check server.js && node --check scripts/dev.mjs && node --check scripts/audit-mobile.mjs && node --check scripts/convert-webp.mjs && node --check public/app.js && node --check public/local-renderer.js && node --check public/studio.js",
     "test": "npm run check"
   },
   "devDependencies": {
+    "playwright-core": "^1.65.1",
     "wrangler": "^4.168.0"
   }
 }
