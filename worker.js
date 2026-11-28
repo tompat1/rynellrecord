@@ -604,23 +604,45 @@ export default {
 
     if (pathname === "/api/thumbs/original" && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
-      if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
       const input = await request.json().catch(() => ({}));
       const file = String(input.file || "");
       if (!LANDSVAG_TRACKS.includes(file)) return jsonResponse({ error: "Unknown original track." }, 404);
-      const thumbMediaId = await generateTrackThumbnail(env, input.title || file, `orig-thumb_${file}`, true);
+      if (input.acceptThumbMediaId) {
+        const acceptedId = String(input.acceptThumbMediaId);
+        await env.DB.prepare("UPDATE media_files SET filename = ? WHERE id = ?")
+          .bind(`orig-thumb_${file}`, acceptedId).run();
+        return jsonResponse({ file, thumbMediaId: acceptedId, thumbUrl: `/api/media/${acceptedId}` });
+      }
+      if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
+      const targetName = input.preview ? `orig-thumb-preview_${file}` : `orig-thumb_${file}`;
+      const thumbMediaId = await generateTrackThumbnail(env, input.title || file, targetName, true);
       if (!thumbMediaId) return jsonResponse({ error: "Could not generate AI thumbnail." }, 502);
-      return jsonResponse({ file, thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}` });
+      return jsonResponse({ file, thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}`, preview: Boolean(input.preview) });
     }
 
     if (pathname.startsWith("/api/library/") && pathname.endsWith("/thumb") && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
-      if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
       const trackId = pathname.slice("/api/library/".length, -"/thumb".length);
       const track = await env.DB.prepare("SELECT id, title, filename, thumb_media_id FROM library_tracks WHERE id = ?").bind(trackId).first();
       if (!track) return jsonResponse({ error: "Library track not found." }, 404);
+      const input = await request.json().catch(() => ({}));
+      if (input.acceptThumbMediaId) {
+        const acceptedId = String(input.acceptThumbMediaId);
+        await env.DB.prepare("UPDATE library_tracks SET thumb_media_id = ? WHERE id = ?").bind(acceptedId, trackId).run();
+        if (track.thumb_media_id && track.thumb_media_id !== acceptedId) {
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(track.thumb_media_id),
+            env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(track.thumb_media_id),
+          ]);
+        }
+        return jsonResponse({ thumbMediaId: acceptedId, thumbUrl: `/api/media/${acceptedId}` });
+      }
+      if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
       const thumbMediaId = await generateTrackThumbnail(env, track.title || track.filename, null, true);
       if (!thumbMediaId) return jsonResponse({ error: "Could not generate AI thumbnail." }, 502);
+      if (input.preview) {
+        return jsonResponse({ thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}`, preview: true });
+      }
       await env.DB.prepare("UPDATE library_tracks SET thumb_media_id = ? WHERE id = ?").bind(thumbMediaId, trackId).run();
       if (track.thumb_media_id && track.thumb_media_id !== thumbMediaId) {
         await env.DB.batch([

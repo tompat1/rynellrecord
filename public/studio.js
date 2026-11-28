@@ -2319,15 +2319,37 @@ function renderSavedLibrary() {
         refreshBtn.disabled = true;
         refreshBtn.classList.add("is-busy");
         try {
-          const res = await fetch(`/api/library/${encodeURIComponent(track.id)}/thumb`, { method: "POST" });
-          const payload = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(payload.error || `Thumb returned ${res.status}`);
-          await refreshSavedLibrary();
-          studioToast(`Refreshed cover art for "${track.title}".`);
+          await openThumbReviewModal({
+            title: track.title,
+            currentUrl: track.thumbUrl,
+            generateCandidate: async () => {
+              const res = await fetch(`/api/library/${encodeURIComponent(track.id)}/thumb`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ preview: true }),
+              });
+              const payload = await res.json().catch(() => ({}));
+              if (!res.ok) throw new Error(payload.error || `Thumb returned ${res.status}`);
+              return payload;
+            },
+            acceptCandidate: async (candidateId) => {
+              const res = await fetch(`/api/library/${encodeURIComponent(track.id)}/thumb`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ acceptThumbMediaId: candidateId }),
+              });
+              const payload = await res.json().catch(() => ({}));
+              if (!res.ok) throw new Error(payload.error || `Accept returned ${res.status}`);
+              await refreshSavedLibrary();
+              syncActiveLibraryVisuals();
+              studioToast(`Updated cover art for "${track.title}".`);
+            },
+          });
         } catch (error) {
+          studioToast(`Could not refresh cover art: ${error.message}`);
+        } finally {
           refreshBtn.disabled = false;
           refreshBtn.classList.remove("is-busy");
-          studioToast(`Could not refresh cover art: ${error.message}`);
         }
       });
       wrap.append(img, refreshBtn);
@@ -3717,15 +3739,32 @@ document.querySelectorAll("[data-refresh-original]").forEach((button) => {
     button.disabled = true;
     button.classList.add("is-busy");
     try {
-      const res = await fetch("/api/thumbs/original", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file, title }),
+      await openThumbReviewModal({
+        title,
+        currentUrl: img?.getAttribute("src") || "",
+        generateCandidate: async () => {
+          const res = await fetch("/api/thumbs/original", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ file, title, preview: true }),
+          });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(payload.error || `Thumb returned ${res.status}`);
+          return payload;
+        },
+        acceptCandidate: async (candidateId) => {
+          const res = await fetch("/api/thumbs/original", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ file, acceptThumbMediaId: candidateId }),
+          });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(payload.error || `Accept returned ${res.status}`);
+          if (img && payload.thumbUrl) img.src = payload.thumbUrl;
+          syncActiveLibraryVisuals();
+          studioToast(`Updated cover art for "${title}".`);
+        },
       });
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(payload.error || `Thumb returned ${res.status}`);
-      if (img && payload.thumbUrl) img.src = payload.thumbUrl;
-      studioToast(`Refreshed cover art for "${title}" with Cloudflare Workers AI.`);
     } catch (error) {
       studioToast(`Could not refresh cover art: ${error.message}`);
     } finally {
@@ -3734,6 +3773,108 @@ document.querySelectorAll("[data-refresh-original]").forEach((button) => {
     }
   });
 });
+
+async function openThumbReviewModal({ title, currentUrl, generateCandidate, acceptCandidate }) {
+  const dialog = document.querySelector("#thumbReviewDialog");
+  const titleEl = document.querySelector("#thumbReviewTitle");
+  const oldImg = document.querySelector("#thumbReviewOldImg");
+  const newImg = document.querySelector("#thumbReviewNewImg");
+  const loadingEl = document.querySelector("#thumbReviewLoading");
+  const acceptBtn = document.querySelector("#thumbReviewAcceptBtn");
+  const rejectBtn = document.querySelector("#thumbReviewRejectBtn");
+  const retryBtn = document.querySelector("#thumbReviewRetryBtn");
+  const closeBtn = document.querySelector("#closeThumbReviewButton");
+  if (!dialog) return;
+
+  let candidateId = null;
+  let busy = false;
+  if (titleEl) titleEl.textContent = `Happy with the new cover for “${title}”?`;
+  if (oldImg) oldImg.src = currentUrl || "/assets/recorder-mark-orange.svg";
+  if (newImg) newImg.src = currentUrl || "/assets/recorder-mark-orange.svg";
+
+  const discardCandidate = async (id) => {
+    if (!id) return;
+    await fetch(`/api/media/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+  };
+
+  const setBusy = (state) => {
+    busy = state;
+    if (loadingEl) loadingEl.hidden = !state;
+    if (acceptBtn) acceptBtn.disabled = state || !candidateId;
+    if (retryBtn) retryBtn.disabled = state;
+  };
+
+  const runGenerate = async () => {
+    const prevId = candidateId;
+    candidateId = null;
+    setBusy(true);
+    if (prevId) discardCandidate(prevId);
+    try {
+      const payload = await generateCandidate();
+      candidateId = payload.thumbMediaId;
+      if (newImg && payload.thumbUrl) newImg.src = payload.thumbUrl;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!dialog.open) dialog.showModal();
+
+  await new Promise((resolve, reject) => {
+    const cleanup = () => {
+      acceptBtn?.removeEventListener("click", onAccept);
+      rejectBtn?.removeEventListener("click", onReject);
+      retryBtn?.removeEventListener("click", onRetry);
+      closeBtn?.removeEventListener("click", onReject);
+      dialog.removeEventListener("cancel", onCancel);
+    };
+    const onCancel = (event) => {
+      event.preventDefault();
+      onReject();
+    };
+    const onAccept = async () => {
+      if (busy || !candidateId) return;
+      const acceptedId = candidateId;
+      candidateId = null;
+      setBusy(true);
+      try {
+        await acceptCandidate(acceptedId);
+        cleanup();
+        if (dialog.open) dialog.close();
+        resolve();
+      } catch (err) {
+        cleanup();
+        if (dialog.open) dialog.close();
+        reject(err);
+      }
+    };
+    const onReject = () => {
+      const toDelete = candidateId;
+      candidateId = null;
+      cleanup();
+      if (dialog.open) dialog.close();
+      if (toDelete) discardCandidate(toDelete);
+      studioToast(`Kept previous cover for "${title}".`);
+      resolve();
+    };
+    const onRetry = () => {
+      if (busy) return;
+      runGenerate().catch((err) => studioToast(`Could not generate another cover: ${err.message}`));
+    };
+
+    acceptBtn?.addEventListener("click", onAccept);
+    rejectBtn?.addEventListener("click", onReject);
+    retryBtn?.addEventListener("click", onRetry);
+    closeBtn?.addEventListener("click", onReject);
+    dialog.addEventListener("cancel", onCancel);
+
+    runGenerate().catch((err) => {
+      cleanup();
+      if (dialog.open) dialog.close();
+      reject(err);
+    });
+  });
+}
 
 studio.librarySelect.addEventListener("change", () => {
   const value = studio.librarySelect.value;

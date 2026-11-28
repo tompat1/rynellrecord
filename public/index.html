@@ -1298,6 +1298,40 @@
         </div>
       </dialog>
 
+      <!-- Cover Art Regeneration Review Modal -->
+      <dialog class="thumb-review-dialog" id="thumbReviewDialog" aria-labelledby="thumbReviewTitle">
+        <div class="thumb-review-shell">
+          <div class="thumb-review-head">
+            <div>
+              <span class="eyebrow">Cover Art Preview</span>
+              <h2 id="thumbReviewTitle">Happy with the new cover?</h2>
+            </div>
+            <button class="field-action-button" id="closeThumbReviewButton" type="button" aria-label="Keep previous cover">✕</button>
+          </div>
+          <div class="thumb-review-grid">
+            <figure class="thumb-review-card">
+              <span class="micro-label">Current cover</span>
+              <img id="thumbReviewOldImg" src="" alt="Current track cover" />
+            </figure>
+            <figure class="thumb-review-card is-new">
+              <span class="micro-label">New generated cover</span>
+              <div class="thumb-review-new-wrap">
+                <img id="thumbReviewNewImg" src="" alt="New generated track cover" />
+                <div class="thumb-review-loading" id="thumbReviewLoading" hidden>
+                  <span class="import-spinner" aria-hidden="true"></span>
+                  <span>Generating cover…</span>
+                </div>
+              </div>
+            </figure>
+          </div>
+          <div class="thumb-review-actions">
+            <button class="secondary-action" id="thumbReviewRejectBtn" type="button">No, keep previous</button>
+            <button class="secondary-action" id="thumbReviewRetryBtn" type="button">↻ Try another</button>
+            <button class="btn btn-primary" id="thumbReviewAcceptBtn" type="button">Yes, use new cover</button>
+          </div>
+        </div>
+      </dialog>
+
       <footer class="app-footer">
         <span>Keep the passing sound.</span>
         <span>Capture. Study. Create.</span>

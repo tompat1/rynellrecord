@@ -3075,6 +3075,72 @@ select:disabled {
   border-top: 1px solid var(--line);
 }
 
+/* Cover Art Regeneration Review Modal */
+.thumb-review-dialog {
+  width: min(620px, calc(100vw - 24px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.thumb-review-dialog::backdrop { background: rgba(17, 12, 9, 0.72); backdrop-filter: blur(4px); }
+.thumb-review-shell { display: grid; gap: 16px; padding: 20px 22px 22px; }
+.thumb-review-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.thumb-review-head h2 { margin: 4px 0 0; font-size: 20px; }
+.thumb-review-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.thumb-review-card {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.thumb-review-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  display: block;
+}
+.thumb-review-card.is-new img { border-color: var(--accent); }
+.thumb-review-new-wrap { position: relative; }
+.thumb-review-loading {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: rgba(20, 14, 11, 0.78);
+  color: var(--recorder-cream);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font: 600 12px var(--font-mono);
+}
+.thumb-review-loading[hidden] { display: none; }
+.thumb-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  .thumb-review-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .thumb-review-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .thumb-review-actions .btn-primary { grid-column: 1 / -1; }
+}
+
 /* Full-Screen Hi-Res Now Playing Stage & Beat-Synced Visualizer */
 .now-playing-stage {
   position: fixed;
