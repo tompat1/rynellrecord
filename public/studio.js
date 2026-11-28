@@ -1514,6 +1514,9 @@ function syncActiveLibraryVisuals() {
     const outputSuffix = studioState.selectedOutputLabel ? ` · ${studioState.selectedOutputLabel}` : "";
     studio.deckCounter.textContent = `${isPlaying ? "Playing" : "Paused"} · ${String(index + 1).padStart(2, "0")} / ${String(rows.length).padStart(2, "0")}${outputSuffix}`;
     if (thumb && studio.deckThumb) studio.deckThumb.src = thumb;
+    if (typeof window.syncNowPlayingStageMeta === "function") {
+      window.syncNowPlayingStageMeta();
+    }
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title,
@@ -4203,11 +4206,435 @@ function initDevHotReload() {
   connect();
 }
 
+function initNowPlayingStage() {
+  const dialog = document.querySelector("#nowPlayingStage");
+  const openBtn = document.querySelector("#openStageButton");
+  const closeBtn = document.querySelector("#closeStageButton");
+  const fullscreenBtn = document.querySelector("#stageFullscreenButton");
+  const shell = document.querySelector("#stageShell");
+  const backdrop = document.querySelector("#stageBackdrop");
+  const artworkImg = document.querySelector("#stageArtworkImg");
+  const counterEl = document.querySelector("#stageTrackCounter");
+  const titleEl = document.querySelector("#stageTrackTitle");
+  const waveCanvas = document.querySelector("#stageWaveformCanvas");
+  const haloCanvas = document.querySelector("#stageHaloCanvas");
+  const timeCurrentEl = document.querySelector("#stageTimeCurrent");
+  const timeTotalEl = document.querySelector("#stageTimeTotal");
+  const progressTrack = document.querySelector("#stageProgressTrack");
+  const progressFill = document.querySelector("#stageProgressFill");
+  const prevBtn = document.querySelector("#stagePrevButton");
+  const playBtn = document.querySelector("#stagePlayButton");
+  const nextBtn = document.querySelector("#stageNextButton");
+  const modeButtons = [...document.querySelectorAll("[data-stage-mode-choice]")];
+  if (!dialog || !openBtn || !waveCanvas || !haloCanvas) return;
+
+  const waveCtx = waveCanvas.getContext("2d");
+  const haloCtx = haloCanvas.getContext("2d");
+  let rafId = null;
+  let hudTimer = null;
+  let smoothBeat = 0;
+  let rollingBass = 0.08;
+  let lastBeatTime = 0;
+  const rings = [];
+  const splashes = [];
+
+  const spawnBeatSplashes = (intensity, waveOriginY = 0.74) => {
+    const count = Math.round(10 + intensity * 18);
+    const palette = ["#FF742E", "#FF8F57", "#F5EBDC", "#91BDB5"];
+    for (let i = 0; i < count; i += 1) {
+      const spreadX = 0.32 + Math.random() * 0.36;
+      const angle = -Math.PI * (0.12 + Math.random() * 0.76);
+      const speed = (0.0028 + Math.random() * 0.0075) * (0.75 + intensity * 0.85);
+      splashes.push({
+        x: spreadX,
+        y: waveOriginY + (Math.random() - 0.5) * 0.05,
+        vx: Math.cos(angle) * speed * (Math.random() > 0.5 ? 1.15 : 0.85),
+        vy: Math.sin(angle) * speed * 1.35,
+        radius: 2.2 + Math.random() * (4.5 + intensity * 4.5),
+        alpha: 0.78 + Math.random() * 0.22,
+        color: palette[Math.floor(Math.random() * palette.length)],
+        drag: 0.968 + Math.random() * 0.015,
+      });
+    }
+    if (splashes.length > 140) splashes.splice(0, splashes.length - 140);
+  };
+
+  const formatSec = (sec) => {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const total = Math.floor(sec);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  };
+
+  const setMode = (mode) => {
+    const valid = ["waveform", "cinema", "halo"].includes(mode) ? mode : "waveform";
+    dialog.dataset.stageMode = valid;
+    for (const btn of modeButtons) {
+      const active = btn.dataset.stageModeChoice === valid;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+    try {
+      window.localStorage.setItem("rynell.stageMode", valid);
+    } catch {
+      // Ignore storage restrictions.
+    }
+  };
+  try {
+    setMode(window.localStorage.getItem("rynell.stageMode") || "waveform");
+  } catch {
+    setMode("waveform");
+  }
+  for (const btn of modeButtons) {
+    btn.addEventListener("click", () => setMode(btn.dataset.stageModeChoice));
+  }
+
+  const syncMeta = () => {
+    const player = studio.libraryMasterPlayer;
+    const row = studioState.activeLibraryRow || libraryTrackRows()[0];
+    const rows = libraryTrackRows();
+    const index = row ? rows.indexOf(row) : 0;
+    const title = row?.querySelector(".track-title strong")?.textContent || studio.deckTitle?.textContent || "Recorder Stage";
+    const thumb = row?.querySelector(".track-thumb")?.getAttribute("src")
+      || studio.deckThumb?.getAttribute("src")
+      || "/thumbs/the-fiddles-last-bow.webp";
+    const isPlaying = Boolean(player && !player.paused && !player.ended);
+
+    if (artworkImg && artworkImg.getAttribute("src") !== thumb) artworkImg.src = thumb;
+    if (backdrop) backdrop.style.backgroundImage = `url("${thumb}")`;
+    if (titleEl) titleEl.textContent = title;
+    if (counterEl) {
+      const num = String(Math.max(1, index + 1)).padStart(2, "0");
+      const total = String(Math.max(1, rows.length)).padStart(2, "0");
+      counterEl.textContent = `${isPlaying ? "NOW PLAYING" : "PAUSED"} · ${num} / ${total}`;
+    }
+    if (playBtn) playBtn.textContent = isPlaying ? "❚❚ Pause" : "▶ Play";
+    shell?.classList.toggle("is-paused", !isPlaying);
+
+    if (dialog.open && row?.dataset.src && !decodedTrackCache.has(row.dataset.src)) {
+      decodeLibraryTrack(row.dataset.src);
+    }
+  };
+  window.syncNowPlayingStageMeta = syncMeta;
+
+  const revealHud = () => {
+    if (!shell) return;
+    shell.classList.remove("is-hud-hidden");
+    window.clearTimeout(hudTimer);
+    const player = studio.libraryMasterPlayer;
+    if (dialog.open && player && !player.paused) {
+      hudTimer = window.setTimeout(() => {
+        if (dialog.open && studio.libraryMasterPlayer && !studio.libraryMasterPlayer.paused) {
+          shell.classList.add("is-hud-hidden");
+        }
+      }, 3600);
+    }
+  };
+
+  // Sample real-time PCM directly from decodedTrackCache (100% AirPlay-safe, no createMediaElementSource)
+  const analyzeAudioAtTime = (now) => {
+    const player = studio.libraryMasterPlayer;
+    const row = studioState.activeLibraryRow;
+    const isPlaying = Boolean(player && !player.paused && !player.ended);
+    const barCount = 84;
+    const bars = new Float32Array(barCount);
+
+    const decoded = row?.dataset.src ? decodedTrackCache.get(row.dataset.src) : null;
+    if (decoded && isPlaying && Number.isFinite(player.currentTime)) {
+      const channel = decoded.getChannelData(0);
+      const sr = decoded.sampleRate;
+      const centerSample = Math.floor(player.currentTime * sr);
+
+      // 1-pole low-pass energy (~180 Hz) over a 42ms window for crisp kick/bass beat detection
+      const winLen = Math.floor(sr * 0.042);
+      const winStart = Math.max(0, Math.min(channel.length - winLen - 1, centerSample));
+      let lp = 0;
+      let bassSum = 0;
+      let rmsSum = 0;
+      const alpha = 0.06;
+      for (let i = 0; i < winLen; i += 2) {
+        const s = channel[winStart + i] || 0;
+        lp += alpha * (s - lp);
+        bassSum += lp * lp;
+        rmsSum += s * s;
+      }
+      const bass = Math.sqrt(bassSum / Math.max(1, winLen / 2));
+      const energy = Math.min(1, Math.sqrt(rmsSum / Math.max(1, winLen / 2)) * 2.8);
+      rollingBass = rollingBass * 0.94 + bass * 0.06;
+
+      if (bass > Math.max(0.055, rollingBass * 1.26) && now - lastBeatTime > 210) {
+        smoothBeat = Math.min(1, Math.max(smoothBeat, Math.min(1, (bass / Math.max(0.04, rollingBass)) * 0.62)));
+        lastBeatTime = now;
+        rings.push({
+          radius: 0.14,
+          alpha: 0.68,
+          color: rings.length % 3 === 0 ? "#91BDB5" : "#FF742E",
+        });
+        if (rings.length > 8) rings.shift();
+        spawnBeatSplashes(smoothBeat);
+      } else {
+        smoothBeat *= 0.88;
+      }
+
+      // Live scrolling waveform window: 3.4 seconds centered on currentTime
+      const spanSamples = Math.floor(sr * 3.4);
+      const halfSpan = Math.floor(spanSamples / 2);
+      const samplesPerBar = Math.max(1, Math.floor(spanSamples / barCount));
+      const stride = Math.max(1, Math.floor(samplesPerBar / 24));
+      for (let b = 0; b < barCount; b += 1) {
+        const segStart = centerSample - halfSpan + b * samplesPerBar;
+        let peak = 0;
+        for (let k = 0; k < samplesPerBar; k += stride) {
+          const idx = segStart + k;
+          if (idx >= 0 && idx < channel.length) {
+            const v = Math.abs(channel[idx]);
+            if (v > peak) peak = v;
+          }
+        }
+        // Subtle live punch inside the center marked fragment
+        const distFromCenter = Math.abs(b / (barCount - 1) - 0.5);
+        const boost = distFromCenter < 0.17 ? (1 + smoothBeat * 0.35) : 1;
+        bars[b] = Math.min(1, Math.max(0.06, peak * 1.15 * boost));
+      }
+      return { bars, beat: smoothBeat, energy };
+    }
+
+    // Smooth breathing idle/loading fallback waveform
+    const t = now * 0.0022;
+    smoothBeat *= 0.9;
+    const activeAmp = isPlaying ? 0.55 : 0.24;
+    for (let b = 0; b < barCount; b += 1) {
+      const norm = b / (barCount - 1);
+      const env = Math.sin(norm * Math.PI);
+      const wave = 0.5 + 0.5 * Math.sin(norm * 18 - t * (isPlaying ? 2.4 : 0.8)) * Math.cos(norm * 7 + t * 0.7);
+      bars[b] = Math.max(0.07, env * (0.15 + wave * activeAmp));
+    }
+    return { bars, beat: isPlaying ? 0.12 + 0.08 * Math.sin(t * 2.6) : 0, energy: isPlaying ? 0.35 : 0.1 };
+  };
+
+  const drawFrame = (now) => {
+    if (!dialog.open) {
+      rafId = null;
+      return;
+    }
+
+    const player = studio.libraryMasterPlayer;
+    if (player && Number.isFinite(player.duration) && player.duration > 0) {
+      const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
+      if (progressFill) progressFill.style.width = `${pct.toFixed(2)}%`;
+      if (progressTrack) progressTrack.setAttribute("aria-valuenow", String(Math.round(pct)));
+      if (timeCurrentEl) timeCurrentEl.textContent = formatSec(player.currentTime);
+      if (timeTotalEl) timeTotalEl.textContent = formatSec(player.duration);
+    }
+
+    const { bars, beat, energy } = analyzeAudioAtTime(now);
+    shell?.style.setProperty("--beat", beat.toFixed(3));
+    shell?.style.setProperty("--energy", energy.toFixed(3));
+
+    // 1. Draw beat-synced Halo rings on full-screen halo canvas
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const hw = Math.max(1, Math.floor(haloCanvas.clientWidth * dpr));
+    const hh = Math.max(1, Math.floor(haloCanvas.clientHeight * dpr));
+    if (haloCanvas.width !== hw || haloCanvas.height !== hh) {
+      haloCanvas.width = hw;
+      haloCanvas.height = hh;
+    }
+    haloCtx.clearRect(0, 0, hw, hh);
+    const mode = dialog.dataset.stageMode;
+    const cx = hw / 2;
+    const cy = hh * 0.41;
+    const maxR = Math.min(hw, hh) * 0.52;
+    for (let i = rings.length - 1; i >= 0; i -= 1) {
+      const ring = rings[i];
+      ring.radius += mode === "halo" ? 0.0085 : 0.0055;
+      ring.alpha *= 0.965;
+      if (ring.alpha < 0.015 || ring.radius > 1.05) {
+        rings.splice(i, 1);
+        continue;
+      }
+      const mult = mode === "halo" ? 1 : mode === "waveform" ? 0.35 : 0.22;
+      haloCtx.beginPath();
+      haloCtx.arc(cx, cy, ring.radius * maxR, 0, Math.PI * 2);
+      haloCtx.strokeStyle = ring.color;
+      haloCtx.globalAlpha = ring.alpha * mult;
+      haloCtx.lineWidth = (mode === "halo" ? 3 : 2) * dpr;
+      haloCtx.stroke();
+    }
+
+    // Draw beat-synced luminous splash droplets bursting upward from the waveform
+    for (let i = splashes.length - 1; i >= 0; i -= 1) {
+      const p = splashes[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= p.drag;
+      p.vy = p.vy * p.drag + 0.00009;
+      p.alpha *= 0.962;
+      if (p.alpha < 0.02 || p.y > 1.05 || p.x < -0.05 || p.x > 1.05) {
+        splashes.splice(i, 1);
+        continue;
+      }
+      const px = p.x * hw;
+      const py = p.y * hh;
+      const pr = p.radius * dpr;
+      const grad = haloCtx.createRadialGradient(px, py, 0, px, py, pr * 2.6);
+      grad.addColorStop(0, p.color);
+      grad.addColorStop(1, "rgba(255, 116, 46, 0)");
+      haloCtx.globalAlpha = p.alpha * 0.85;
+      haloCtx.fillStyle = grad;
+      haloCtx.beginPath();
+      haloCtx.arc(px, py, pr * 2.6, 0, Math.PI * 2);
+      haloCtx.fill();
+
+      haloCtx.globalAlpha = p.alpha;
+      haloCtx.fillStyle = p.color;
+      haloCtx.beginPath();
+      haloCtx.arc(px, py, pr * 0.55, 0, Math.PI * 2);
+      haloCtx.fill();
+    }
+    haloCtx.globalAlpha = 1;
+
+    // 2. Draw Recorder Brand Guide v2 Marked-Fragment Waveform
+    const ww = Math.max(1, Math.floor(waveCanvas.clientWidth * dpr));
+    const wh = Math.max(1, Math.floor(waveCanvas.clientHeight * dpr));
+    if (waveCanvas.width !== ww || waveCanvas.height !== wh) {
+      waveCanvas.width = ww;
+      waveCanvas.height = wh;
+    }
+    waveCtx.clearRect(0, 0, ww, wh);
+
+    const padX = 16 * dpr;
+    const topSpace = 18 * dpr;
+    const botSpace = 12 * dpr;
+    const drawW = ww - padX * 2;
+    const drawH = wh - topSpace - botSpace;
+    const midY = topSpace + drawH / 2;
+
+    // Signature Studio Orange (#FF742E) marked-fragment selection box in the center
+    const boxLeft = padX + drawW * 0.34;
+    const boxRight = padX + drawW * 0.66;
+    const boxW = boxRight - boxLeft;
+    const boxPadY = Math.max(0, (4 - beat * 4) * dpr);
+    const boxTop = topSpace + boxPadY;
+    const boxH = drawH - boxPadY * 2;
+
+    waveCtx.fillStyle = "#FF742E";
+    waveCtx.fillRect(boxLeft, boxTop, boxW, boxH);
+
+    // Vertical boundary lines + two circular orange selection handles on top
+    const handleR = (5.2 + beat * 1.6) * dpr;
+    const handleY = Math.max(handleR + 2 * dpr, boxTop - 4 * dpr);
+    waveCtx.strokeStyle = "#FF742E";
+    waveCtx.lineWidth = 2.2 * dpr;
+    for (const x of [boxLeft, boxRight]) {
+      waveCtx.beginPath();
+      waveCtx.moveTo(x, handleY);
+      waveCtx.lineTo(x, boxTop + boxH + 4 * dpr);
+      waveCtx.stroke();
+
+      waveCtx.beginPath();
+      waveCtx.arc(x, handleY, handleR, 0, Math.PI * 2);
+      waveCtx.fillStyle = "#FF742E";
+      waveCtx.fill();
+    }
+
+    // Live vertical waveform bars: Cream (#F5EBDC) outside, Espresso (#281B16) inside the orange fragment
+    const barStep = drawW / bars.length;
+    const barW = Math.max(1.8 * dpr, barStep * 0.52);
+    for (let i = 0; i < bars.length; i += 1) {
+      const x = padX + i * barStep + (barStep - barW) / 2;
+      const inBox = x + barW / 2 >= boxLeft + 2 * dpr && x + barW / 2 <= boxRight - 2 * dpr;
+      const barH = Math.max(4 * dpr, bars[i] * (drawH * 0.84));
+      waveCtx.fillStyle = inBox ? "#281B16" : "#F5EBDC";
+      waveCtx.beginPath();
+      waveCtx.roundRect(x, midY - barH / 2, barW, barH, barW / 2);
+      waveCtx.fill();
+    }
+
+    rafId = window.requestAnimationFrame(drawFrame);
+  };
+
+  const openStage = () => {
+    if (!dialog.open) dialog.showModal();
+    syncMeta();
+    revealHud();
+    if (!rafId) rafId = window.requestAnimationFrame(drawFrame);
+  };
+
+  const closeStage = () => {
+    window.clearTimeout(hudTimer);
+    if (document.fullscreenElement === dialog) {
+      document.exitFullscreen().catch(() => {});
+    }
+    if (dialog.open) dialog.close();
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  };
+
+  openBtn.addEventListener("click", openStage);
+  closeBtn?.addEventListener("click", closeStage);
+  dialog.addEventListener("close", () => {
+    window.clearTimeout(hudTimer);
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  });
+  dialog.addEventListener("pointermove", revealHud);
+  dialog.addEventListener("pointerdown", revealHud);
+
+  fullscreenBtn?.addEventListener("click", () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (typeof dialog.requestFullscreen === "function") {
+      dialog.requestFullscreen().catch(() => {});
+    }
+  });
+
+  prevBtn?.addEventListener("click", () => stepLibraryTrack(-1));
+  nextBtn?.addEventListener("click", () => stepLibraryTrack(1));
+  playBtn?.addEventListener("click", () => {
+    const row = studioState.activeLibraryRow || libraryTrackRows()[0];
+    if (row) playLibraryRow(row);
+    revealHud();
+  });
+
+  progressTrack?.addEventListener("click", (event) => {
+    const player = studio.libraryMasterPlayer;
+    if (!player || !Number.isFinite(player.duration) || player.duration <= 0) return;
+    const rect = progressTrack.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+    player.currentTime = ratio * player.duration;
+  });
+
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === " ") {
+      event.preventDefault();
+      playBtn?.click();
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      stepLibraryTrack(-1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      stepLibraryTrack(1);
+    } else if (event.key === "1") {
+      setMode("waveform");
+    } else if (event.key === "2") {
+      setMode("cinema");
+    } else if (event.key === "3") {
+      setMode("halo");
+    } else if (event.key === "f" || event.key === "F") {
+      fullscreenBtn?.click();
+    }
+  });
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
 renderRecentSourcePresets();
 initSharedLibraryDeck();
+initNowPlayingStage();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();

@@ -111,6 +111,13 @@ try {
   await page.click("#headerBagButton");
   await page.waitForTimeout(250);
   await inspect("mobile-bag");
+  await page.click("#closeBagDialogButton");
+  await page.waitForTimeout(150);
+
+  // Open Now Playing Stage visualizer
+  await page.click("#openStageButton");
+  await page.waitForTimeout(300);
+  await inspect("mobile-stage");
 
   console.log(JSON.stringify({ report, consoleErrors }, null, 2));
 } finally {

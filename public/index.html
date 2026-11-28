@@ -1025,7 +1025,12 @@
 
       <aside class="library-deck" id="libraryDeck" aria-label="Persistent audio player">
         <div class="deck-now-playing">
-          <img class="deck-thumb" id="deckThumb" src="/thumbs/the-fiddles-last-bow.webp" alt="" width="44" height="44" />
+          <button class="deck-thumb-button" id="openStageButton" type="button" aria-label="Open Now Playing Stage visualizer" title="Open Now Playing Stage (hi-res visualizer)">
+            <img class="deck-thumb" id="deckThumb" src="/thumbs/the-fiddles-last-bow.webp" alt="" width="44" height="44" />
+            <span class="deck-thumb-expand" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+          </button>
           <div class="deck-meta">
             <span class="micro-label" id="deckCounter">Shared output · ready</span>
             <strong id="deckTitle">Select any track to play through the list</strong>
@@ -1052,6 +1057,58 @@
           <button class="deck-output-button" id="libraryOutputButton" type="button" hidden>Speakers</button>
         </div>
       </aside>
+
+      <!-- Full-Screen Hi-Res Now Playing Stage & Beat-Synced Visualizer -->
+      <dialog class="now-playing-stage" id="nowPlayingStage" data-stage-mode="waveform" aria-labelledby="stageTrackTitle">
+        <div class="stage-shell" id="stageShell">
+          <div class="stage-backdrop" id="stageBackdrop" aria-hidden="true"></div>
+          <div class="stage-vignette" aria-hidden="true"></div>
+          <canvas class="stage-halo-canvas" id="stageHaloCanvas" aria-hidden="true"></canvas>
+
+          <header class="stage-hud-top">
+            <img class="stage-brand-logo" src="/assets/recorder-logo-light.svg?v=3" alt="Recorder" width="112" height="28" />
+            <div class="stage-mode-switcher" role="group" aria-label="Visual effect mode">
+              <button class="stage-mode-pill is-active" type="button" data-stage-mode-choice="waveform" aria-pressed="true">Waveform</button>
+              <button class="stage-mode-pill" type="button" data-stage-mode-choice="cinema" aria-pressed="false">Cinema</button>
+              <button class="stage-mode-pill" type="button" data-stage-mode-choice="halo" aria-pressed="false">Halo</button>
+            </div>
+            <div class="stage-top-actions">
+              <button class="stage-icon-btn" id="stageFullscreenButton" type="button" aria-label="Toggle fullscreen" title="Fullscreen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button class="stage-icon-btn" id="closeStageButton" type="button" aria-label="Close Now Playing Stage" title="Close (Esc)">✕</button>
+            </div>
+          </header>
+
+          <div class="stage-center">
+            <div class="stage-artwork-frame" id="stageArtworkFrame">
+              <img id="stageArtworkImg" src="/thumbs/the-fiddles-last-bow.webp" alt="Now playing cover artwork" />
+            </div>
+            <div class="stage-track-meta">
+              <span class="micro-label" id="stageTrackCounter">NOW PLAYING · 01 / 06</span>
+              <h2 id="stageTrackTitle">The Fiddle’s Last Bow</h2>
+            </div>
+            <div class="stage-waveform-wrap">
+              <canvas id="stageWaveformCanvas" width="960" height="180" aria-label="Live beat-synced Recorder waveform"></canvas>
+            </div>
+          </div>
+
+          <footer class="stage-hud-bottom">
+            <div class="stage-progress-row">
+              <span class="stage-time" id="stageTimeCurrent">0:00</span>
+              <div class="stage-progress-track" id="stageProgressTrack" role="slider" tabindex="0" aria-label="Seek track" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="stage-progress-fill" id="stageProgressFill"></div>
+              </div>
+              <span class="stage-time" id="stageTimeTotal">0:00</span>
+            </div>
+            <div class="stage-transport-row">
+              <button class="stage-ctrl-btn" id="stagePrevButton" type="button" aria-label="Previous track">← Prev</button>
+              <button class="stage-play-btn" id="stagePlayButton" type="button" aria-label="Play or pause">▶ Play</button>
+              <button class="stage-ctrl-btn" id="stageNextButton" type="button" aria-label="Next track">Next →</button>
+            </div>
+          </footer>
+        </div>
+      </dialog>
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
