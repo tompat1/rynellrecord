@@ -2514,10 +2514,26 @@ async function loadSavedMediaSource(mediaId, name) {
   }
 }
 
+function findDuplicateLibraryTrack(file, customTitle = "") {
+  const nameLower = String(file?.name || "").trim().toLowerCase();
+  const size = Number(file?.size) || 0;
+  const titleLower = String(customTitle || file?.name?.replace(/\.[^.]+$/, "") || "").trim().toLowerCase();
+  return studioState.savedLibraryTracks.find((track) => {
+    const sameSize = size > 0 && Number(track.sizeBytes) === size;
+    const sameFilename = nameLower && String(track.filename || "").trim().toLowerCase() === nameLower;
+    const sameTitle = titleLower && String(track.title || "").trim().toLowerCase() === titleLower;
+    return (sameFilename && sameSize) || (sameTitle && sameSize);
+  }) || null;
+}
+
 async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title } = {}) {
   if (!studioState.dbAvailable) {
     studioToast("Start with `npm run dev` (Cloudflare Wrangler) to persist files in D1.");
     return null;
+  }
+  const existing = findDuplicateLibraryTrack(file, title);
+  if (existing) {
+    return { ...existing, duplicate: true };
   }
   const form = new FormData();
   form.append("file", file, file.name);
@@ -2527,7 +2543,7 @@ async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title } = 
   const response = await fetch("/api/library", { method: "POST", body: form });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || `Library upload returned ${response.status}`);
-  await refreshSavedLibrary();
+  if (!payload.duplicate) await refreshSavedLibrary();
   return payload;
 }
 
@@ -3710,7 +3726,9 @@ studio.upload.addEventListener("change", async () => {
       if (saved) {
         studioState.sourceMediaId = saved.mediaId;
         studio.librarySelect.value = `saved:${saved.mediaId}`;
-        studioToast(`Saved "${saved.title}" to your Cloudflare D1 library.`);
+        studioToast(saved.duplicate
+          ? `"${saved.title}" is already in your library — linked to the existing track.`
+          : `Saved "${saved.title}" to your Cloudflare D1 library.`);
       }
     } catch (error) {
       studioToast(`Loaded locally, but could not persist to D1: ${error.message}`);
@@ -3722,16 +3740,21 @@ studio.libraryUploadInput.addEventListener("change", async () => {
   const files = Array.from(studio.libraryUploadInput.files || []);
   if (!files.length) return;
   let added = 0;
+  let skipped = 0;
   let lastTitle = "";
+  let lastSkippedTitle = "";
   const failed = [];
   if (files.length > 1) {
-    studioToast(`Importing ${files.length} audio files to your library…`);
+    studioToast(`Checking & importing ${files.length} audio files…`);
   }
   try {
     for (const file of files) {
       try {
         const saved = await addFileToSavedLibrary(file, "uploaded");
-        if (saved) {
+        if (saved?.duplicate) {
+          skipped += 1;
+          lastSkippedTitle = saved.title;
+        } else if (saved) {
           added += 1;
           lastTitle = saved.title;
         }
@@ -3739,12 +3762,16 @@ studio.libraryUploadInput.addEventListener("change", async () => {
         failed.push(`${file.name} (${error.message})`);
       }
     }
-    if (added === 1 && !failed.length) {
+    if (added === 1 && !skipped && !failed.length) {
       studioToast(`Added "${lastTitle}" to your persistent library.`);
-    } else if (added > 1 && !failed.length) {
+    } else if (added > 1 && !skipped && !failed.length) {
       studioToast(`Added ${added} audio files to your persistent library.`);
-    } else if (added > 0 && failed.length) {
-      studioToast(`Added ${added} file(s); ${failed.length} failed.`);
+    } else if (!added && skipped === 1 && !failed.length) {
+      studioToast(`"${lastSkippedTitle}" is already in your library.`);
+    } else if (!added && skipped > 1 && !failed.length) {
+      studioToast(`All ${skipped} selected files are already in your library.`);
+    } else if (added > 0 && skipped > 0) {
+      studioToast(`Added ${added} file(s) · skipped ${skipped} already in your library.`);
     } else if (failed.length) {
       studioToast(`Could not import: ${failed[0]}`);
     }

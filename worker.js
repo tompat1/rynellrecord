@@ -515,6 +515,28 @@ export default {
           const file = form.get("file");
           if (!(file instanceof File)) return jsonResponse({ error: "An audio file is required." }, 400);
           const bytes = new Uint8Array(await file.arrayBuffer());
+          const existing = await env.DB.prepare(
+            "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, created_at FROM library_tracks WHERE lower(filename) = lower(?) AND size_bytes = ? LIMIT 1"
+          ).bind(file.name, bytes.byteLength).first();
+          if (existing) {
+            return jsonResponse({
+              id: existing.id,
+              title: existing.title,
+              filename: existing.filename,
+              mimeType: existing.mime_type,
+              sizeBytes: existing.size_bytes,
+              durationSec: existing.duration_sec,
+              sourceKind: existing.source_kind,
+              mediaId: existing.media_id,
+              thumbMediaId: existing.thumb_media_id || null,
+              thumbUrl: existing.thumb_media_id ? `/api/media/${existing.thumb_media_id}` : null,
+              projectId: existing.project_id,
+              url: `/api/media/${existing.media_id}`,
+              downloadUrl: `/api/media/${existing.media_id}?download=1`,
+              createdAt: existing.created_at,
+              duplicate: true,
+            }, 200);
+          }
           media = await storeMediaBytes(env.DB, bytes, file.name, file.type || "audio/mpeg");
           title = String(form.get("title") || file.name.replace(/\.[^.]+$/, "")).trim().slice(0, 140) || file.name;
           sourceKind = String(form.get("sourceKind") || "uploaded").slice(0, 32);
