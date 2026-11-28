@@ -1928,8 +1928,6 @@ function ensureTrackActionIcons(row) {
   if (!row || row.querySelector(".track-icon-actions")) return;
   const key = trackKeyForRow(row);
   const title = row.querySelector(".track-title strong")?.textContent?.trim() || "Audio track";
-  const shareHref = row.dataset.remoteUrl
-    || (row.dataset.src ? new URL(row.dataset.src, window.location.href).href : window.location.href);
 
   const actions = document.createElement("div");
   actions.className = "track-icon-actions";
@@ -1958,9 +1956,16 @@ function ensureTrackActionIcons(row) {
   shareBtn.title = "Share track";
   shareBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="19" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.3 10.8 15.7 6.2M8.3 13.2l7.4 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   shareBtn.addEventListener("click", async () => {
+    const currentTitle = row.querySelector(".track-title strong")?.textContent?.trim() || title;
+    const shareUrl = new URL(`${window.location.origin}/`);
+    if (key) shareUrl.searchParams.set("track", key);
+    shareUrl.hash = "library";
+    const shareHref = shareUrl.href;
+
     if (navigator.share) {
       try {
-        await navigator.share({ title, text: `Listen to ${title} in Recorder`, url: shareHref });
+        // Pass only { title, url } (omitting text) so Safari/Messages shares a single clean link card
+        await navigator.share({ title: `${currentTitle} — Recorder`, url: shareHref });
         return;
       } catch (error) {
         if (error?.name === "AbortError") return;
@@ -1968,9 +1973,9 @@ function ensureTrackActionIcons(row) {
     }
     try {
       await navigator.clipboard.writeText(shareHref);
-      studioToast(`Copied share link for "${title}".`);
+      studioToast(`Copied Recorder link for "${currentTitle}".`);
     } catch {
-      studioToast(`Could not share "${title}".`);
+      studioToast(`Could not share "${currentTitle}".`);
     }
   });
 
@@ -5594,6 +5599,21 @@ function initSettingsPanel() {
   });
 }
 
+let sharedTrackHandled = false;
+function handleSharedTrackDeepLink() {
+  if (sharedTrackHandled) return;
+  const requested = new URLSearchParams(window.location.search).get("track");
+  if (!requested) return;
+  const match = libraryTrackRows().find((row) => trackKeyForRow(row) === requested);
+  if (!match) return;
+  sharedTrackHandled = true;
+  studio.sourceModeButton?.click();
+  match.scrollIntoView({ behavior: "smooth", block: "center" });
+  const title = match.querySelector(".track-title strong")?.textContent?.trim() || "Shared track";
+  playLibraryRow(match, { restart: true });
+  studioToast(`Loaded "${title}" from shared link.`);
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
@@ -5603,7 +5623,8 @@ initNowPlayingStage();
 initSettingsPanel();
 initGlobalPlaybackShortcuts();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
+handleSharedTrackDeepLink();
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();
-checkStudioApi();
+checkStudioApi().then(() => handleSharedTrackDeepLink());
 initDevHotReload();
