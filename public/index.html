@@ -164,21 +164,21 @@
                 <svg class="icon-svg"><use href="/assets/ui-icons.svg#arrow-up-right"></use></svg>
               </div>
               <div class="source-picker-head">
-                <span class="micro-label" id="source-label">Dynamic source picker</span>
-                <strong id="activeSourceTitle">Any open browser tab · or paste a music URL</strong>
+                <span class="micro-label" id="source-label">Unified search &amp; source picker</span>
+                <strong id="activeSourceTitle">Search any song or artist · or paste a music URL</strong>
               </div>
             </div>
             <form class="source-picker-form" id="sourcePickerForm">
-              <label class="sr-only" for="sourceUrlInput">Music page or audio file URL</label>
+              <label class="sr-only" for="sourceUrlInput">Search song or artist, or paste an audio URL</label>
               <input
                 id="sourceUrlInput"
-                type="url"
-                placeholder="Paste any Apple Music, Spotify, or direct audio URL…"
-                autocomplete="url"
+                type="search"
+                placeholder="Search any song or artist, or paste an Apple Music / Spotify / audio URL…"
+                autocomplete="off"
               />
               <div class="source-picker-actions">
                 <button class="source-link" id="scanSourceUrlButton" type="submit">
-                  Scan URL
+                  Search / Scan
                   <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#arrow-up-right"></use></svg>
                 </button>
                 <button class="source-action-button" id="openSourceTabButton" type="button">Open tab</button>
@@ -187,6 +187,23 @@
             </form>
             <div class="source-presets" id="sourcePresets" role="group" aria-label="Quick sources">
               <button class="source-preset-chip" type="button" data-preset-url="">Any open tab</button>
+            </div>
+
+            <div class="capture-search-results" id="captureSearchResults" hidden>
+              <div class="capture-search-head">
+                <div>
+                  <span class="micro-label" id="captureSearchSummary">Search results</span>
+                  <div class="capture-search-filters" id="captureSearchFilters" role="group" aria-label="Filter results by source">
+                    <button class="source-preset-chip is-active" type="button" data-search-source="all">All</button>
+                    <button class="source-preset-chip" type="button" data-search-source="apple">Apple Music</button>
+                    <button class="source-preset-chip" type="button" data-search-source="deezer">Deezer</button>
+                    <button class="source-preset-chip" type="button" data-search-source="spotify">Spotify</button>
+                    <button class="source-preset-chip" type="button" data-search-source="archive">Web Archive</button>
+                  </div>
+                </div>
+                <button class="field-action-button" id="clearCaptureSearchButton" type="button" aria-label="Clear search results">Clear ✕</button>
+              </div>
+              <ol class="capture-search-list" id="captureSearchList"></ol>
             </div>
           </section>
 

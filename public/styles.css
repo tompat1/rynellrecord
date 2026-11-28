@@ -53,7 +53,7 @@
 :root[data-theme="studio"] .field-action-button:hover:not(:disabled):not(.is-accent):not(.is-danger):not([aria-pressed="true"]):not([data-transition="crossfade"]):not([data-copied]):not([data-failed]),
 :root[data-theme="studio"] .track-row:not(.is-playing) .track-play-button:hover,
 :root[data-theme="studio"] .instrument-grid input:not(:checked) + span:hover,
-:root[data-theme="studio"] .source-preset-chip:hover {
+:root[data-theme="studio"] .source-preset-chip:hover:not(.is-active) {
   background: #33251E;
 }
 
@@ -732,9 +732,105 @@ select:disabled {
   font-size: 12px;
   font-weight: 600;
 }
-.source-preset-chip:hover {
+.source-preset-chip:hover:not(.is-active) {
   background: #EAE2D7;
   border-color: #A89D91;
+}
+.source-preset-chip.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.source-preset-chip.is-active:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-ink);
+}
+
+/* Unified Capture Song / Artist Search Results */
+.capture-search-results {
+  display: grid;
+  gap: 12px;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.capture-search-results[hidden] { display: none; }
+.capture-search-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.capture-search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.capture-search-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.search-result-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+}
+:root[data-theme="studio"] .search-result-row {
+  background: #1B130F;
+  border-color: #3C2D25;
+}
+.search-result-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--studio-raised);
+  display: block;
+}
+.search-result-meta { min-width: 0; display: grid; gap: 2px; }
+.search-result-meta strong {
+  font-size: 14px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-result-meta span {
+  font: 11px var(--font-mono);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-result-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.search-result-actions .field-action-button,
+.search-result-actions a.field-action-button {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 12px;
+  text-decoration: none;
+}
+@media (max-width: 800px) {
+  .search-result-row { grid-template-columns: 44px minmax(0, 1fr); }
+  .search-result-actions { grid-column: 1 / -1; }
 }
 
 /* Capture Studio (Espresso Panel) */

@@ -1104,6 +1104,190 @@ async function discoverSpotify(target) {
   };
 }
 
+    // --- Unified Music Search (Apple Music + Deezer + Internet Archive + optional Spotify API) ---
+    if (pathname === "/api/search" && request.method === "GET") {
+      const q = (url.searchParams.get("q") || "").trim().slice(0, 140);
+      if (!q) return jsonResponse({ error: "Enter a song title or artist name to search." }, 400);
+
+      const searchApple = async () => {
+        try {
+          const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=10`);
+          if (!res.ok) return [];
+          const data = await res.json();
+          return (data.results || []).filter((s) => s.trackName).map((s) => {
+            const title = s.trackName;
+            const artist = s.artistName || "";
+            const safeFile = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "preview"}.m4a`;
+            return {
+              id: `apple:${s.trackId}`,
+              source: "apple",
+              sourceLabel: "Apple Music",
+              title,
+              artist,
+              album: s.collectionName || "",
+              artworkUrl: s.artworkUrl100 ? s.artworkUrl100.replace(/100x100bb/i, "1000x1000bb") : null,
+              previewUrl: s.previewUrl || null,
+              proxyUrl: s.previewUrl ? `/api/proxy-audio?url=${encodeURIComponent(s.previewUrl)}` : null,
+              downloadFilename: safeFile,
+              durationSec: s.previewUrl ? 30 : Math.round((s.trackTimeMillis || 0) / 1000) || null,
+              appleUrl: s.trackViewUrl || null,
+              spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(`${title} ${artist}`.trim())}`,
+              externalUrl: s.trackViewUrl || null,
+              mimeType: "audio/mp4",
+            };
+          });
+        } catch {
+          return [];
+        }
+      };
+
+      const searchDeezer = async () => {
+        try {
+          const res = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=8`);
+          if (!res.ok) return [];
+          const data = await res.json();
+          return (data.data || []).filter((s) => s.title).map((s) => {
+            const title = s.title;
+            const artist = s.artist?.name || "";
+            const safeFile = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "preview"}.mp3`;
+            return {
+              id: `deezer:${s.id}`,
+              source: "deezer",
+              sourceLabel: "Deezer",
+              title,
+              artist,
+              album: s.album?.title || "",
+              artworkUrl: s.album?.cover_xl || s.album?.cover_big || s.album?.cover_medium || null,
+              previewUrl: s.preview || null,
+              proxyUrl: s.preview ? `/api/proxy-audio?url=${encodeURIComponent(s.preview)}` : null,
+              downloadFilename: safeFile,
+              durationSec: s.preview ? 30 : s.duration || null,
+              appleUrl: null,
+              spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(`${title} ${artist}`.trim())}`,
+              externalUrl: s.link || null,
+              mimeType: "audio/mpeg",
+            };
+          });
+        } catch {
+          return [];
+        }
+      };
+
+      const searchSpotifyApi = async () => {
+        if (!env.SPOTIFY_CLIENT_ID || !env.SPOTIFY_CLIENT_SECRET) return [];
+        try {
+          const creds = btoa(`${env.SPOTIFY_CLIENT_ID}:${env.SPOTIFY_CLIENT_SECRET}`);
+          const tokenRes = await fetch("https://accounts.spotify.com/api/token", {
+            method: "POST",
+            headers: {
+              Authorization: `Basic ${creds}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: "grant_type=client_credentials",
+          });
+          if (!tokenRes.ok) return [];
+          const { access_token: token } = await tokenRes.json();
+          if (!token) return [];
+          const res = await fetch(`https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=track&limit=8`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) return [];
+          const data = await res.json();
+          return (data.tracks?.items || []).map((s) => {
+            const title = s.name || "Untitled";
+            const artist = (s.artists || []).map((a) => a.name).join(", ");
+            const safeFile = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "preview"}.mp3`;
+            return {
+              id: `spotify:${s.id}`,
+              source: "spotify",
+              sourceLabel: "Spotify",
+              title,
+              artist,
+              album: s.album?.name || "",
+              artworkUrl: s.album?.images?.[0]?.url || null,
+              previewUrl: s.preview_url || null,
+              proxyUrl: s.preview_url ? `/api/proxy-audio?url=${encodeURIComponent(s.preview_url)}` : null,
+              downloadFilename: safeFile,
+              durationSec: s.preview_url ? 30 : Math.round((s.duration_ms || 0) / 1000) || null,
+              appleUrl: null,
+              spotifyUrl: s.external_urls?.spotify || null,
+              externalUrl: s.external_urls?.spotify || null,
+              mimeType: "audio/mpeg",
+            };
+          });
+        } catch {
+          return [];
+        }
+      };
+
+      const searchArchive = async () => {
+        try {
+          const archiveQuery = `(${q.replace(/[()"]/g, " ")}) AND mediatype:audio`;
+          const res = await fetch(
+            `https://archive.org/advancedsearch.php?q=${encodeURIComponent(archiveQuery)}&fl[]=identifier&fl[]=title&fl[]=creator&rows=5&output=json`
+          );
+          if (!res.ok) return [];
+          const data = await res.json();
+          return (data.response?.docs || []).map((doc) => {
+            const title = Array.isArray(doc.title) ? doc.title[0] : (doc.title || doc.identifier);
+            const artist = Array.isArray(doc.creator) ? doc.creator[0] : (doc.creator || "Internet Archive");
+            const pageUrl = `https://archive.org/details/${encodeURIComponent(doc.identifier)}`;
+            return {
+              id: `archive:${doc.identifier}`,
+              source: "archive",
+              sourceLabel: "Web · Archive",
+              title,
+              artist,
+              album: "Open Web Audio",
+              artworkUrl: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
+              previewUrl: null,
+              proxyUrl: null,
+              downloadFilename: `${doc.identifier}.mp3`,
+              durationSec: null,
+              appleUrl: null,
+              spotifyUrl: null,
+              externalUrl: pageUrl,
+              mimeType: "audio/mpeg",
+            };
+          });
+        } catch {
+          return [];
+        }
+      };
+
+      const [apple, spotify, deezer, archive] = await Promise.all([
+        searchApple(),
+        searchSpotifyApi(),
+        searchDeezer(),
+        searchArchive(),
+      ]);
+
+      // Merge & deduplicate by normalized title + artist, preserving Apple/Spotify links
+      const combined = [];
+      const seen = new Map();
+      for (const item of [...apple, ...spotify, ...deezer, ...archive]) {
+        const key = `${item.title.toLowerCase().replace(/[^a-z0-9]/g, "")}|${item.artist.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+        if (seen.has(key)) {
+          const existing = seen.get(key);
+          if (!existing.previewUrl && item.previewUrl) {
+            existing.previewUrl = item.previewUrl;
+            existing.proxyUrl = item.proxyUrl;
+          }
+          if (!existing.spotifyUrl && item.spotifyUrl) existing.spotifyUrl = item.spotifyUrl;
+          if (!existing.appleUrl && item.appleUrl) existing.appleUrl = item.appleUrl;
+          continue;
+        }
+        seen.set(key, item);
+        combined.push(item);
+      }
+
+      return jsonResponse({
+        query: q,
+        spotifyConfigured: Boolean(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET),
+        results: combined.slice(0, 24),
+      });
+    }
+
     // --- Dynamic URL Audio Discovery, Proxy & ZIP ---
     if (pathname === "/api/discover" && request.method === "GET") {
       const target = isSafePublicHttpUrl(url.searchParams.get("url") || "");

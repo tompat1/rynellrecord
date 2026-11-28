@@ -4523,9 +4523,228 @@ async function scanDynamicSourceUrl(rawUrl) {
   }
 }
 
+function looksLikeWebUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  return /^https?:\/\//i.test(trimmed) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(trimmed);
+}
+
+let captureSearchResultsState = [];
+let captureSearchSourceFilter = "all";
+
+function renderCaptureSearchResults() {
+  const panel = document.querySelector("#captureSearchResults");
+  const list = document.querySelector("#captureSearchList");
+  const summary = document.querySelector("#captureSearchSummary");
+  if (!panel || !list) return;
+
+  const filtered = captureSearchSourceFilter === "all"
+    ? captureSearchResultsState
+    : captureSearchResultsState.filter((item) => item.source === captureSearchSourceFilter);
+
+  if (summary) {
+    summary.textContent = `${filtered.length} result${filtered.length === 1 ? "" : "s"}${captureSearchSourceFilter === "all" ? "" : ` · ${captureSearchSourceFilter}`}`;
+  }
+
+  if (!filtered.length) {
+    list.innerHTML = '<li class="search-result-row"><div class="search-result-meta" style="grid-column: 1 / -1"><span>No results in this source filter — try All or another query.</span></div></li>';
+    return;
+  }
+
+  list.replaceChildren(...filtered.map((item) => {
+    const li = document.createElement("li");
+    li.className = "search-result-row";
+
+    const img = document.createElement("img");
+    img.className = "search-result-thumb";
+    img.src = item.artworkUrl || "/assets/recorder-mark-orange.svg";
+    img.alt = "";
+    img.width = 48;
+    img.height = 48;
+    img.loading = "lazy";
+    img.addEventListener("error", () => { img.src = "/assets/recorder-mark-orange.svg"; }, { once: true });
+
+    const meta = document.createElement("div");
+    meta.className = "search-result-meta";
+    const strong = document.createElement("strong");
+    strong.textContent = item.title;
+    const sub = document.createElement("span");
+    sub.textContent = `${item.artist || "Unknown artist"} · ${item.sourceLabel}${item.previewUrl ? " · 30s preview" : ""}`;
+    meta.append(strong, sub);
+
+    const actions = document.createElement("div");
+    actions.className = "search-result-actions";
+
+    if (item.proxyUrl) {
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "field-action-button is-accent";
+      playBtn.textContent = "▶ Play";
+      playBtn.addEventListener("click", async () => {
+        const { active } = getDeckPlayers();
+        if (!active) return;
+        cancelDeckFade();
+        studioState.deckDissolving = false;
+        studioState.activeLibraryRow = null;
+        active.src = item.proxyUrl;
+        active.currentTime = 0;
+        active.volume = studioState.deckBaseVolume;
+        await active.play().catch(() => {});
+        if (studio.deckTitle) studio.deckTitle.textContent = item.artist ? `${item.title} — ${item.artist}` : item.title;
+        if (studio.deckCounter) studio.deckCounter.textContent = `Preview · ${item.sourceLabel}`;
+        if (studio.deckThumb && item.artworkUrl) studio.deckThumb.src = item.artworkUrl;
+        if (typeof window.syncNowPlayingStageMeta === "function") window.syncNowPlayingStageMeta();
+        decodeLibraryTrack(item.proxyUrl);
+      });
+      actions.append(playBtn);
+
+      if (studioState.dbAvailable) {
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "field-action-button";
+        saveBtn.textContent = "+ Library";
+        saveBtn.addEventListener("click", async () => {
+          saveBtn.disabled = true;
+          saveBtn.textContent = "Saving…";
+          try {
+            const res = await fetch(item.proxyUrl);
+            if (!res.ok) throw new Error(`Audio returned ${res.status}`);
+            const blob = await res.blob();
+            const fileObj = new File([blob], item.downloadFilename || "preview.m4a", { type: blob.type || item.mimeType || "audio/mp4" });
+            const saved = await addFileToSavedLibrary(fileObj, "imported", {
+              title: item.artist ? `${item.title} — ${item.artist}` : item.title,
+            });
+            if (saved?.duplicate) {
+              saveBtn.textContent = "In library";
+              studioToast(`"${saved.title}" is already in your library.`);
+            } else if (saved) {
+              saveBtn.textContent = "Saved ✓";
+              studioToast(`Saved "${saved.title}" to your Cloudflare D1 library.`);
+            }
+          } catch (error) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = "+ Library";
+            studioToast(`Could not save preview: ${error.message}`);
+          }
+        });
+        actions.append(saveBtn);
+      }
+
+      const studyBtn = document.createElement("button");
+      studyBtn.type = "button";
+      studyBtn.className = "field-action-button";
+      studyBtn.textContent = "Study →";
+      studyBtn.addEventListener("click", async () => {
+        studyBtn.disabled = true;
+        try {
+          const res = await fetch(item.proxyUrl);
+          if (!res.ok) throw new Error(`Audio returned ${res.status}`);
+          const blob = await res.blob();
+          studioState.sourceMediaId = null;
+          studio.modeButton?.click();
+          await loadAudioBlob(blob, item.downloadFilename || "preview.m4a");
+          studio.panel?.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (error) {
+          studioToast(`Could not load audio into Study: ${error.message}`);
+        } finally {
+          studyBtn.disabled = false;
+        }
+      });
+      actions.append(studyBtn);
+    }
+
+    if (item.spotifyUrl) {
+      const spLink = document.createElement("a");
+      spLink.className = "field-action-button";
+      spLink.href = item.spotifyUrl;
+      spLink.target = "_blank";
+      spLink.rel = "noopener noreferrer";
+      spLink.textContent = "Spotify ↗";
+      actions.append(spLink);
+    }
+    if (item.appleUrl) {
+      const apLink = document.createElement("a");
+      apLink.className = "field-action-button";
+      apLink.href = item.appleUrl;
+      apLink.target = "_blank";
+      apLink.rel = "noopener noreferrer";
+      apLink.textContent = "Apple ↗";
+      actions.append(apLink);
+    } else if (item.externalUrl && !item.spotifyUrl) {
+      const webLink = document.createElement("a");
+      webLink.className = "field-action-button";
+      webLink.href = item.externalUrl;
+      webLink.target = "_blank";
+      webLink.rel = "noopener noreferrer";
+      webLink.textContent = "Open ↗";
+      actions.append(webLink);
+    }
+
+    li.append(img, meta, actions);
+    return li;
+  }));
+}
+
+async function searchMusicCatalog(query) {
+  const q = String(query || "").trim();
+  if (!q) return;
+  const panel = document.querySelector("#captureSearchResults");
+  const originalLabel = studio.scanSourceUrlButton.innerHTML;
+  studio.scanSourceUrlButton.disabled = true;
+  studio.scanSourceUrlButton.textContent = "Searching…";
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.error || `Search returned ${res.status}`);
+    captureSearchResultsState = Array.isArray(payload.results) ? payload.results : [];
+    captureSearchSourceFilter = "all";
+    document.querySelectorAll("[data-search-source]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.searchSource === "all");
+    });
+    if (panel) panel.hidden = false;
+    renderCaptureSearchResults();
+    studio.activeSourceTitle.textContent = `Search: “${q}” · ${captureSearchResultsState.length} match${captureSearchResultsState.length === 1 ? "" : "es"}`;
+    if (!captureSearchResultsState.length) {
+      studioToast(`No music results found for "${q}".`);
+    }
+  } catch (error) {
+    studioToast(`Could not search: ${error.message}`);
+  } finally {
+    studio.scanSourceUrlButton.disabled = false;
+    studio.scanSourceUrlButton.innerHTML = originalLabel;
+  }
+}
+
+document.querySelectorAll("[data-search-source]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    captureSearchSourceFilter = btn.dataset.searchSource || "all";
+    document.querySelectorAll("[data-search-source]").forEach((el) => {
+      el.classList.toggle("is-active", el === btn);
+    });
+    renderCaptureSearchResults();
+  });
+});
+
+document.querySelector("#clearCaptureSearchButton")?.addEventListener("click", () => {
+  captureSearchResultsState = [];
+  const panel = document.querySelector("#captureSearchResults");
+  if (panel) panel.hidden = true;
+  studio.activeSourceTitle.textContent = "Search any song or artist · or paste a music URL";
+});
+
 studio.sourcePickerForm?.addEventListener("submit", (event) => {
   event.preventDefault();
-  scanDynamicSourceUrl(studio.sourceUrlInput.value);
+  const value = studio.sourceUrlInput.value.trim();
+  if (!value) {
+    studioToast("Type a song or artist to search, or paste a music URL.");
+    studio.sourceUrlInput.focus();
+    return;
+  }
+  if (looksLikeWebUrl(value)) {
+    scanDynamicSourceUrl(value);
+  } else {
+    searchMusicCatalog(value);
+  }
 });
 
 studio.openSourceTabButton?.addEventListener("click", () => {
