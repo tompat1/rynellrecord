@@ -1566,10 +1566,12 @@ function crossfadeDeckVolumes(outPlayer, inPlayer, durationMs) {
   return new Promise((resolve) => {
     const step = (now) => {
       const progress = Math.min(1, (now - start) / Math.max(1, durationMs));
-      // Equal-power sine/cosine crossfade keeps perceived loudness steady through the overlap
+      // Lush ambient intertwined curve: both tracks hold strong through the middle (~0.78 each at 50%) before melting cleanly
       const angle = progress * (Math.PI / 2);
-      outPlayer.volume = Math.max(0, Math.min(1, outStart * Math.cos(angle)));
-      inPlayer.volume = Math.max(0, Math.min(1, targetVol * Math.sin(angle)));
+      const outGain = Math.pow(Math.cos(angle), 0.72);
+      const inGain = Math.pow(Math.sin(angle), 0.72);
+      outPlayer.volume = Math.max(0, Math.min(1, outStart * outGain));
+      inPlayer.volume = Math.max(0, Math.min(1, targetVol * inGain));
       if (progress < 1) {
         studioState.deckFadeFrame = window.requestAnimationFrame(step);
       } else {
@@ -1702,9 +1704,9 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
     if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
 
     const remainingMs = Number.isFinite(outgoing.duration) && outgoing.duration > 0
-      ? Math.max(900, (outgoing.duration - outgoing.currentTime) * 950)
-      : 4000;
-    const crossfadeMs = auto ? Math.min(4000, remainingMs) : 2000;
+      ? Math.max(1200, (outgoing.duration - outgoing.currentTime) * 960)
+      : 9000;
+    const crossfadeMs = auto ? Math.min(9000, remainingMs) : 4500;
     await crossfadeDeckVolumes(outgoing, incoming, crossfadeMs);
     if (transitionId !== studioState.deckTransitionId) return;
 
@@ -1915,8 +1917,8 @@ function initSharedLibraryDeck() {
       const upcoming = nextLibraryRowAfter(row, 1);
       if (!upcoming) return;
 
-      // Pre-buffer the next real HTTP track on the standby deck 12s before the end for instant Crossfade overlap
-      if (mode === "crossfade" && !airplayLocked && player.duration > 14 && remaining > 4.2 && remaining <= 12) {
+      // Pre-buffer the next real HTTP track on the standby deck 18s before the end for instant ambient Crossfade
+      if (mode === "crossfade" && !airplayLocked && player.duration > 20 && remaining > 9.5 && remaining <= 18) {
         const { standby } = getDeckPlayers();
         if (upcoming.dataset.src && standby && standby.paused && standby.getAttribute("src") !== upcoming.dataset.src) {
           standby.preload = "auto";
@@ -1925,7 +1927,7 @@ function initSharedLibraryDeck() {
         }
       }
 
-      if (mode === "crossfade" && !airplayLocked && player.duration > 8 && remaining > 0.3 && remaining <= 4.2) {
+      if (mode === "crossfade" && !airplayLocked && player.duration > 14 && remaining > 0.4 && remaining <= 9.5) {
         playLibraryRow(upcoming, { restart: true, auto: true });
       } else if (mode === "dissolve" && !airplayLocked && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
         studioState.deckDissolving = true;
