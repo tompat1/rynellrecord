@@ -2801,10 +2801,11 @@ select:disabled {
 
 /* Full-Screen Hi-Res Now Playing Stage & Beat-Synced Visualizer */
 .now-playing-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
   width: 100vw;
-  max-width: 100vw;
   height: 100dvh;
-  max-height: 100dvh;
   margin: 0;
   padding: 0;
   border: 0;
@@ -2812,7 +2813,12 @@ select:disabled {
   color: var(--recorder-cream);
   overflow: hidden;
 }
-.now-playing-stage::backdrop { background: #0C0806; }
+.now-playing-stage[hidden] { display: none; }
+.now-playing-stage:fullscreen,
+.now-playing-stage:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+}
 .stage-shell {
   --beat: 0;
   --energy: 0;

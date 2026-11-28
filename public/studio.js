@@ -4201,7 +4201,7 @@ function initNowPlayingStage() {
     if (playBtn) playBtn.textContent = isPlaying ? "❚❚ Pause" : "▶ Play";
     shell?.classList.toggle("is-paused", !isPlaying);
 
-    if (dialog.open && row?.dataset.src && !decodedTrackCache.has(row.dataset.src)) {
+    if (!dialog.hidden && row?.dataset.src && !decodedTrackCache.has(row.dataset.src)) {
       decodeLibraryTrack(row.dataset.src);
     }
   };
@@ -4212,9 +4212,9 @@ function initNowPlayingStage() {
     shell.classList.remove("is-hud-hidden");
     window.clearTimeout(hudTimer);
     const player = studio.libraryMasterPlayer;
-    if (dialog.open && player && !player.paused) {
+    if (!dialog.hidden && player && !player.paused) {
       hudTimer = window.setTimeout(() => {
-        if (dialog.open && studio.libraryMasterPlayer && !studio.libraryMasterPlayer.paused) {
+        if (!dialog.hidden && studio.libraryMasterPlayer && !studio.libraryMasterPlayer.paused) {
           shell.classList.add("is-hud-hidden");
         }
       }, 3600);
@@ -4303,7 +4303,7 @@ function initNowPlayingStage() {
   };
 
   const drawFrame = (now) => {
-    if (!dialog.open) {
+    if (dialog.hidden) {
       rafId = null;
       return;
     }
@@ -4444,7 +4444,8 @@ function initNowPlayingStage() {
   };
 
   const openStage = () => {
-    if (!dialog.open) dialog.showModal();
+    dialog.hidden = false;
+    document.body.style.overflow = "hidden";
     syncMeta();
     revealHud();
     if (!rafId) rafId = window.requestAnimationFrame(drawFrame);
@@ -4468,16 +4469,13 @@ function initNowPlayingStage() {
       if (exitFn) await Promise.resolve(exitFn.call(document)).catch(() => {});
       return;
     }
-    // Use documentElement first for reliable true macOS/Safari fullscreen while <dialog> stays top-layer
-    const targets = [document.documentElement, shell, dialog].filter(Boolean);
-    for (const target of targets) {
-      const reqFn = target.requestFullscreen || target.webkitRequestFullscreen;
-      if (!reqFn) continue;
+    // Request fullscreen directly on #nowPlayingStage so ONLY the visualizer fills the display
+    const reqFn = dialog.requestFullscreen || dialog.webkitRequestFullscreen;
+    if (reqFn) {
       try {
-        await Promise.resolve(reqFn.call(target));
-        return;
+        await Promise.resolve(reqFn.call(dialog));
       } catch {
-        // Try next fullscreen target.
+        // Ignore if browser blocks fullscreen.
       }
     }
   };
@@ -4488,7 +4486,8 @@ function initNowPlayingStage() {
       const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
       if (exitFn) Promise.resolve(exitFn.call(document)).catch(() => {});
     }
-    if (dialog.open) dialog.close();
+    dialog.hidden = true;
+    document.body.style.overflow = "";
     if (rafId) {
       window.cancelAnimationFrame(rafId);
       rafId = null;
@@ -4497,17 +4496,6 @@ function initNowPlayingStage() {
 
   openBtn.addEventListener("click", openStage);
   closeBtn?.addEventListener("click", closeStage);
-  dialog.addEventListener("close", () => {
-    window.clearTimeout(hudTimer);
-    if (getFullscreenElement()) {
-      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
-      if (exitFn) Promise.resolve(exitFn.call(document)).catch(() => {});
-    }
-    if (rafId) {
-      window.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  });
   dialog.addEventListener("pointermove", revealHud);
   dialog.addEventListener("pointerdown", revealHud);
 
@@ -4531,8 +4519,12 @@ function initNowPlayingStage() {
     player.currentTime = ratio * player.duration;
   });
 
-  dialog.addEventListener("keydown", (event) => {
-    if (event.key === " ") {
+  window.addEventListener("keydown", (event) => {
+    if (dialog.hidden) return;
+    if (event.key === "Escape" && !getFullscreenElement()) {
+      event.preventDefault();
+      closeStage();
+    } else if (event.key === " ") {
       event.preventDefault();
       playBtn?.click();
     } else if (event.key === "ArrowLeft") {
@@ -4542,13 +4534,13 @@ function initNowPlayingStage() {
       event.preventDefault();
       stepLibraryTrack(1);
     } else if (event.key === "1") {
-      setMode("waveform");
-    } else if (event.key === "2") {
       setMode("cinema");
+    } else if (event.key === "2") {
+      setMode("waveform");
     } else if (event.key === "3") {
       setMode("halo");
     } else if (event.key === "f" || event.key === "F") {
-      fullscreenBtn?.click();
+      toggleStageFullscreen();
     }
   });
 }

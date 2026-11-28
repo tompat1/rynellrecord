@@ -1059,7 +1059,7 @@
       </aside>
 
       <!-- Full-Screen Hi-Res Now Playing Stage & Beat-Synced Visualizer -->
-      <dialog class="now-playing-stage" id="nowPlayingStage" data-stage-mode="cinema" aria-labelledby="stageTrackTitle">
+      <div class="now-playing-stage" id="nowPlayingStage" role="dialog" aria-modal="true" data-stage-mode="cinema" aria-labelledby="stageTrackTitle" hidden>
         <div class="stage-shell" id="stageShell">
           <div class="stage-backdrop" id="stageBackdrop" aria-hidden="true"></div>
           <div class="stage-vignette" aria-hidden="true"></div>
@@ -1108,7 +1108,7 @@
             </div>
           </footer>
         </div>
-      </dialog>
+      </div>
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
