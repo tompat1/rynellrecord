@@ -1106,7 +1106,29 @@
 
             <section class="settings-section" aria-labelledby="settings-playback-heading">
               <div class="settings-section-head">
-                <h3 id="settings-playback-heading">Playback &amp; Display</h3>
+                <h3 id="settings-playback-heading">Playback &amp; Library</h3>
+              </div>
+
+              <label class="settings-toggle-row" for="shuffleOrderCheckbox">
+                <div>
+                  <strong>Shuffle / ambient order</strong>
+                  <span>Plays library tracks in random order with no-repeat history until every track has played.</span>
+                </div>
+                <input id="shuffleOrderCheckbox" type="checkbox" />
+              </label>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="sleepTimerSelect">Sleep timer</label>
+                  <strong class="settings-value" id="sleepTimerReadout">Off</strong>
+                </div>
+                <select id="sleepTimerSelect">
+                  <option value="off" selected>Off</option>
+                  <option value="15">15 minutes (10s gentle fade-out)</option>
+                  <option value="30">30 minutes (10s gentle fade-out)</option>
+                  <option value="60">60 minutes (10s gentle fade-out)</option>
+                  <option value="track">End of current track</option>
+                </select>
               </div>
 
               <label class="settings-toggle-row" for="keepAwakeCheckbox">
@@ -1117,9 +1139,21 @@
                 <input id="keepAwakeCheckbox" type="checkbox" checked />
               </label>
 
+              <div class="settings-shortcuts-hint">
+                <span class="micro-label">Keyboard shortcuts</span>
+                <p><kbd>Space</kbd> Play / Pause · <kbd>←</kbd> <kbd>→</kbd> Prev / Next (in Stage) · <kbd>F</kbd> Fullscreen</p>
+              </div>
+            </section>
+
+            <section class="settings-section" aria-labelledby="settings-visualizer-heading">
+              <div class="settings-section-head">
+                <h3 id="settings-visualizer-heading">Now Playing Stage</h3>
+                <p>Customize the hi-res Cinema display, pan motion, and beat-reactive splashes.</p>
+              </div>
+
               <div class="settings-control">
                 <div class="settings-control-head">
-                  <label for="defaultStageModeSelect">Default Stage display mode</label>
+                  <label for="defaultStageModeSelect">Default display mode</label>
                 </div>
                 <select id="defaultStageModeSelect">
                   <option value="cinema" selected>Cinema (full-bleed Ken Burns pan &amp; scan)</option>
@@ -1128,9 +1162,101 @@
                 </select>
               </div>
 
-              <div class="settings-shortcuts-hint">
-                <span class="micro-label">Keyboard shortcuts</span>
-                <p><kbd>Space</kbd> Play / Pause · <kbd>←</kbd> <kbd>→</kbd> Prev / Next (in Stage) · <kbd>F</kbd> Fullscreen</p>
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="kenBurnsSpeedSelect">Ken Burns pan speed</label>
+                </div>
+                <select id="kenBurnsSpeedSelect">
+                  <option value="slow" selected>Slow · Cinematic (34s drift)</option>
+                  <option value="medium">Medium · Lively (18s drift)</option>
+                  <option value="off">Off · Static crisp cover</option>
+                </select>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="splashIntensityRange">Beat-splash intensity</label>
+                  <strong class="settings-value" id="splashIntensityValue">100%</strong>
+                </div>
+                <input id="splashIntensityRange" type="range" min="0" max="150" step="10" value="100" />
+                <div class="settings-scale"><span>0% · Off</span><span>100% · Studio</span><span>150% · Vivid</span></div>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="hudHideDelaySelect">Controls auto-hide delay</label>
+                </div>
+                <select id="hudHideDelaySelect">
+                  <option value="3000" selected>3 seconds</option>
+                  <option value="6000">6 seconds</option>
+                  <option value="0">Always visible</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="settings-section" aria-labelledby="settings-audio-heading">
+              <div class="settings-section-head">
+                <h3 id="settings-audio-heading">Audio &amp; Studio EQ</h3>
+                <p>Tonal shaping and gentle loudness leveling for local speakers, headphones, and System AirPlay.</p>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="eqPresetSelect">Studio EQ preset</label>
+                </div>
+                <select id="eqPresetSelect">
+                  <option value="flat" selected>Flat (uncolored studio reference)</option>
+                  <option value="warm">Warm Analog (+3 dB lows, silky highs)</option>
+                  <option value="latenight">Late-Night Bass Cut (gentle sub roll-off)</option>
+                  <option value="acoustic">Acoustic Clarity (present mids &amp; air)</option>
+                </select>
+              </div>
+
+              <label class="settings-toggle-row" for="normalizeAudioCheckbox">
+                <div>
+                  <strong>Gentle loudness normalization</strong>
+                  <span>Smooths volume jumps between quiet and loud tracks using a transparent studio compressor.</span>
+                </div>
+                <input id="normalizeAudioCheckbox" type="checkbox" />
+              </label>
+            </section>
+
+            <section class="settings-section" aria-labelledby="settings-recording-heading">
+              <div class="settings-section-head">
+                <h3 id="settings-recording-heading">Recording &amp; Compose Defaults</h3>
+                <p>Configure tab capture quality, automatic library saving, and default track length.</p>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="recordingBitrateSelect">Capture audio quality</label>
+                </div>
+                <select id="recordingBitrateSelect">
+                  <option value="256000" selected>Studio High · 256 kbps Opus/WebM</option>
+                  <option value="128000">Balanced · 128 kbps Opus/WebM</option>
+                  <option value="96000">Compact · 96 kbps Opus/WebM</option>
+                </select>
+              </div>
+
+              <label class="settings-toggle-row" for="autoSaveTakesCheckbox">
+                <div>
+                  <strong>Auto-save captured takes to library</strong>
+                  <span>Automatically saves each finished tab recording into your persistent library.</span>
+                </div>
+                <input id="autoSaveTakesCheckbox" type="checkbox" />
+              </label>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="defaultComposeLengthSelect">Default composition length</label>
+                </div>
+                <select id="defaultComposeLengthSelect">
+                  <option value="30">30 seconds</option>
+                  <option value="60" selected>1:00 minute</option>
+                  <option value="120">2:00 minutes</option>
+                  <option value="180">3:00 minutes</option>
+                  <option value="300">5:00 minutes</option>
+                </select>
               </div>
             </section>
           </div>

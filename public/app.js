@@ -404,8 +404,9 @@ async function startRecording() {
 
     audioStream = new MediaStream(audioTracks);
     const mimeType = bestMimeType();
+    const bitrate = Number(window.rynellStudioSettings?.recordingBitrate) || 256000;
     if (fileHandle) fileWriter = await fileHandle.createWritable();
-    mediaRecorder = new MediaRecorder(audioStream, mimeType ? { mimeType, audioBitsPerSecond: 192000 } : undefined);
+    mediaRecorder = new MediaRecorder(audioStream, mimeType ? { mimeType, audioBitsPerSecond: bitrate } : { audioBitsPerSecond: bitrate });
     recordedChunks = [];
     recordedBytes = 0;
     writeQueue = Promise.resolve();
@@ -535,6 +536,9 @@ async function finishRecording() {
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(blob);
   window.rynellLatestRecording = { blob, filename };
+  if (window.rynellStudioSettings?.autoSaveTakes) {
+    window.dispatchEvent(new CustomEvent("rynell:autosave-take"));
+  }
 
   elements.preview.src = previewUrl;
   elements.download.href = previewUrl;

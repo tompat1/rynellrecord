@@ -160,11 +160,25 @@ const studioState = {
   deckDissolving: false,
   deckTransitionId: 0,
   wakeLockSentinel: null,
+  shuffleHistory: new Set(),
+  sleepTimerMode: "off",
+  sleepTimerEndsAt: 0,
+  sleepTimerInterval: null,
+  sleepTimerFading: false,
   settings: {
     crossfadeSec: 13.5,
     crossfadeCurve: "ambient",
     dissolveSec: 1.6,
     keepAwake: true,
+    shuffle: false,
+    kenBurnsSpeed: "slow",
+    splashIntensity: 100,
+    hudHideDelay: 3000,
+    eqPreset: "flat",
+    normalizeAudio: false,
+    recordingBitrate: 256000,
+    autoSaveTakes: false,
+    defaultComposeLength: 60,
   },
   activeDeckBlobUrl: null,
   preparedTransition: null,
@@ -1620,8 +1634,22 @@ function crossfadeDeckVolumes(outPlayer, inPlayer, durationMs) {
 }
 
 function nextLibraryRowAfter(currentRow, delta = 1) {
-  const rows = libraryTrackRows();
+  const rows = libraryTrackRows().filter((r) => !r.hidden);
   if (!rows.length) return null;
+
+  if (studioState.settings.shuffle && delta > 0) {
+    if (currentRow) studioState.shuffleHistory.add(trackKeyForRow(currentRow));
+    let unplayed = rows.filter((r) => r !== currentRow && !studioState.shuffleHistory.has(trackKeyForRow(r)));
+    if (!unplayed.length) {
+      if (!studioState.libraryLoop) return null;
+      studioState.shuffleHistory.clear();
+      if (currentRow) studioState.shuffleHistory.add(trackKeyForRow(currentRow));
+      unplayed = rows.filter((r) => r !== currentRow);
+      if (!unplayed.length) return rows[0];
+    }
+    return unplayed[Math.floor(Math.random() * unplayed.length)];
+  }
+
   const currentIndex = rows.indexOf(currentRow);
   if (currentIndex < 0) return rows[0];
   const rawNext = currentIndex + delta;
@@ -1630,6 +1658,71 @@ function nextLibraryRowAfter(currentRow, delta = 1) {
     return rows[(rawNext + rows.length) % rows.length];
   }
   return null;
+}
+
+const deckEqChains = new WeakMap();
+const EQ_PRESETS = {
+  flat: { low: 0, mid: 0, high: 0 },
+  warm: { low: 3.5, mid: -0.5, high: -1.5 },
+  latenight: { low: -6, mid: 1, high: -1 },
+  acoustic: { low: 0.5, mid: 2.5, high: 3 },
+};
+
+function applyStudioEq() {
+  const { active } = getDeckPlayers();
+  const preset = EQ_PRESETS[studioState.settings.eqPreset] || EQ_PRESETS.flat;
+  const wantProcessing = studioState.settings.eqPreset !== "flat" || studioState.settings.normalizeAudio;
+  const decks = [studio.libraryMasterPlayer, studio.libraryCrossfadePlayer].filter(Boolean);
+
+  for (const el of decks) {
+    let chain = deckEqChains.get(el);
+    if (!chain) {
+      if (!wantProcessing || isDeckAirPlayActive(el)) continue;
+      try {
+        const ctx = getAudioContext();
+        const source = ctx.createMediaElementSource(el);
+        const low = ctx.createBiquadFilter();
+        low.type = "lowshelf";
+        low.frequency.value = 110;
+        const mid = ctx.createBiquadFilter();
+        mid.type = "peaking";
+        mid.frequency.value = 1400;
+        mid.Q.value = 1.0;
+        const high = ctx.createBiquadFilter();
+        high.type = "highshelf";
+        high.frequency.value = 6500;
+        const comp = ctx.createDynamicsCompressor();
+        comp.attack.value = 0.015;
+        comp.release.value = 0.25;
+        source.connect(low);
+        low.connect(mid);
+        mid.connect(high);
+        high.connect(comp);
+        comp.connect(ctx.destination);
+        chain = { ctx, low, mid, high, comp };
+        deckEqChains.set(el, chain);
+      } catch {
+        continue;
+      }
+    }
+    const now = chain.ctx.currentTime;
+    chain.low.gain.setTargetAtTime(preset.low, now, 0.04);
+    chain.mid.gain.setTargetAtTime(preset.mid, now, 0.04);
+    chain.high.gain.setTargetAtTime(preset.high, now, 0.04);
+    if (studioState.settings.normalizeAudio) {
+      chain.comp.threshold.setTargetAtTime(-20, now, 0.04);
+      chain.comp.knee.setTargetAtTime(18, now, 0.04);
+      chain.comp.ratio.setTargetAtTime(4, now, 0.04);
+    } else {
+      chain.comp.threshold.setTargetAtTime(0, now, 0.04);
+      chain.comp.knee.setTargetAtTime(0, now, 0.04);
+      chain.comp.ratio.setTargetAtTime(1, now, 0.04);
+    }
+  }
+  if (wantProcessing && active && deckEqChains.has(active)) {
+    const chain = deckEqChains.get(active);
+    if (chain.ctx.state === "suspended") chain.ctx.resume().catch(() => {});
+  }
 }
 
 const decodedTrackCache = new Map();
@@ -1957,7 +2050,21 @@ function initSharedLibraryDeck() {
       const remaining = player.duration - player.currentTime;
       const mode = studioState.libraryTransition;
       const airplayLocked = isDeckAirPlayActive(player);
-      if (studioState.deckDissolving || player.paused) return;
+      if (studioState.deckDissolving || studioState.sleepTimerFading || player.paused) return;
+
+      // Sleep timer: "End of current track" — gently fade out over the final 10s and pause
+      if (studioState.sleepTimerMode === "track" && remaining > 0.15 && remaining <= 10) {
+        studioState.sleepTimerFading = true;
+        fadeDeckVolume(player, player.volume, 0.01, Math.max(400, remaining * 950)).then(() => {
+          player.pause();
+          player.volume = studioState.deckBaseVolume;
+          studioState.sleepTimerFading = false;
+          if (typeof window.clearRecorderSleepTimer === "function") window.clearRecorderSleepTimer();
+          syncActiveLibraryVisuals();
+          studioToast("Sleep timer finished — playback paused.");
+        });
+        return;
+      }
 
       const upcoming = nextLibraryRowAfter(row, 1);
       if (!upcoming) return;
@@ -1992,6 +2099,13 @@ function initSharedLibraryDeck() {
     });
     player.addEventListener("ended", () => {
       if (player !== getDeckPlayers().active || studioState.deckDissolving) return;
+      if (studioState.sleepTimerMode === "track") {
+        if (typeof window.clearRecorderSleepTimer === "function") window.clearRecorderSleepTimer();
+        player.volume = studioState.deckBaseVolume;
+        syncActiveLibraryVisuals();
+        studioToast("Sleep timer finished — playback paused.");
+        return;
+      }
       const nextRow = nextLibraryRowAfter(studioState.activeLibraryRow, 1);
       if (nextRow) {
         playLibraryRow(nextRow, { restart: true, auto: true });
@@ -4183,7 +4297,9 @@ function initNowPlayingStage() {
   const splashes = [];
 
   const spawnBeatSplashes = (intensity, waveOriginY = 0.74) => {
-    const count = Math.round(10 + intensity * 18);
+    const scale = Math.max(0, Number(studioState.settings.splashIntensity) || 0) / 100;
+    if (scale <= 0) return;
+    const count = Math.max(2, Math.round((10 + intensity * 18) * scale));
     const palette = ["#FF742E", "#FF8F57", "#F5EBDC", "#91BDB5"];
     for (let i = 0; i < count; i += 1) {
       const spreadX = 0.32 + Math.random() * 0.36;
@@ -4194,13 +4310,13 @@ function initNowPlayingStage() {
         y: waveOriginY + (Math.random() - 0.5) * 0.05,
         vx: Math.cos(angle) * speed * (Math.random() > 0.5 ? 1.15 : 0.85),
         vy: Math.sin(angle) * speed * 1.35,
-        radius: 2.2 + Math.random() * (4.5 + intensity * 4.5),
+        radius: (2.2 + Math.random() * (4.5 + intensity * 4.5)) * Math.min(1.35, 0.7 + scale * 0.45),
         alpha: 0.78 + Math.random() * 0.22,
         color: palette[Math.floor(Math.random() * palette.length)],
         drag: 0.968 + Math.random() * 0.015,
       });
     }
-    if (splashes.length > 140) splashes.splice(0, splashes.length - 140);
+    if (splashes.length > 160) splashes.splice(0, splashes.length - 160);
   };
 
   const formatSec = (sec) => {
@@ -4264,13 +4380,14 @@ function initNowPlayingStage() {
     if (!shell) return;
     shell.classList.remove("is-hud-hidden");
     window.clearTimeout(hudTimer);
+    const delay = Number(studioState.settings.hudHideDelay);
     const player = studio.libraryMasterPlayer;
-    if (!dialog.hidden && player && !player.paused) {
+    if (delay > 0 && !dialog.hidden && player && !player.paused) {
       hudTimer = window.setTimeout(() => {
         if (!dialog.hidden && studio.libraryMasterPlayer && !studio.libraryMasterPlayer.paused) {
           shell.classList.add("is-hud-hidden");
         }
-      }, 3600);
+      }, delay);
     }
   };
 
@@ -4629,7 +4746,19 @@ function initSettingsPanel() {
   const dissolveRange = document.querySelector("#dissolveDurationRange");
   const dissolveValue = document.querySelector("#dissolveDurationValue");
   const keepAwakeCheckbox = document.querySelector("#keepAwakeCheckbox");
+  const shuffleCheckbox = document.querySelector("#shuffleOrderCheckbox");
+  const sleepTimerSelect = document.querySelector("#sleepTimerSelect");
+  const sleepTimerReadout = document.querySelector("#sleepTimerReadout");
   const stageModeSelect = document.querySelector("#defaultStageModeSelect");
+  const kenBurnsSelect = document.querySelector("#kenBurnsSpeedSelect");
+  const splashRange = document.querySelector("#splashIntensityRange");
+  const splashValue = document.querySelector("#splashIntensityValue");
+  const hudDelaySelect = document.querySelector("#hudHideDelaySelect");
+  const eqPresetSelect = document.querySelector("#eqPresetSelect");
+  const normalizeCheckbox = document.querySelector("#normalizeAudioCheckbox");
+  const recordingBitrateSelect = document.querySelector("#recordingBitrateSelect");
+  const autoSaveTakesCheckbox = document.querySelector("#autoSaveTakesCheckbox");
+  const defaultComposeLengthSelect = document.querySelector("#defaultComposeLengthSelect");
   const previewBtn = document.querySelector("#previewTransitionButton");
   const previewStatus = document.querySelector("#transitionPreviewStatus");
   const meterA = document.querySelector("#previewMeterA");
@@ -4641,13 +4770,41 @@ function initSettingsPanel() {
     crossfadeCurve: "ambient",
     dissolveSec: 1.6,
     keepAwake: true,
+    shuffle: false,
+    kenBurnsSpeed: "slow",
+    splashIntensity: 100,
+    hudHideDelay: 3000,
+    eqPreset: "flat",
+    normalizeAudio: false,
+    recordingBitrate: 256000,
+    autoSaveTakes: false,
+    defaultComposeLength: 60,
   };
 
+  window.rynellStudioSettings = studioState.settings;
+
   const saveSettings = () => {
+    window.rynellStudioSettings = studioState.settings;
     try {
       window.localStorage.setItem("rynell.studioSettings", JSON.stringify(studioState.settings));
     } catch {
       // Ignore storage restrictions.
+    }
+  };
+
+  const applyStagePanSpeed = () => {
+    const stage = document.querySelector("#nowPlayingStage");
+    if (stage) stage.dataset.panSpeed = studioState.settings.kenBurnsSpeed;
+  };
+
+  const applyDefaultComposeLength = (force = false) => {
+    const secs = Number(studioState.settings.defaultComposeLength) || 60;
+    if (studio.duration && (force || !studioState.arrangementFromPlan)) {
+      studio.duration.value = String(secs);
+      if (studio.durationValue) {
+        studio.durationValue.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+      }
+      buildDefaultArrangement(secs);
     }
   };
 
@@ -4658,10 +4815,21 @@ function initSettingsPanel() {
     if (dissolveRange) dissolveRange.value = String(studioState.settings.dissolveSec);
     if (dissolveValue) dissolveValue.textContent = `${Number(studioState.settings.dissolveSec).toFixed(1)} s`;
     if (keepAwakeCheckbox) keepAwakeCheckbox.checked = Boolean(studioState.settings.keepAwake);
+    if (shuffleCheckbox) shuffleCheckbox.checked = Boolean(studioState.settings.shuffle);
+    if (sleepTimerSelect) sleepTimerSelect.value = studioState.sleepTimerMode;
     if (stageModeSelect) {
       const savedMode = window.localStorage.getItem("rynell.stageMode") || "cinema";
       stageModeSelect.value = ["cinema", "waveform", "halo"].includes(savedMode) ? savedMode : "cinema";
     }
+    if (kenBurnsSelect) kenBurnsSelect.value = studioState.settings.kenBurnsSpeed;
+    if (splashRange) splashRange.value = String(studioState.settings.splashIntensity);
+    if (splashValue) splashValue.textContent = `${studioState.settings.splashIntensity}%`;
+    if (hudDelaySelect) hudDelaySelect.value = String(studioState.settings.hudHideDelay);
+    if (eqPresetSelect) eqPresetSelect.value = studioState.settings.eqPreset;
+    if (normalizeCheckbox) normalizeCheckbox.checked = Boolean(studioState.settings.normalizeAudio);
+    if (recordingBitrateSelect) recordingBitrateSelect.value = String(studioState.settings.recordingBitrate);
+    if (autoSaveTakesCheckbox) autoSaveTakesCheckbox.checked = Boolean(studioState.settings.autoSaveTakes);
+    if (defaultComposeLengthSelect) defaultComposeLengthSelect.value = String(studioState.settings.defaultComposeLength);
   };
 
   try {
@@ -4676,14 +4844,97 @@ function initSettingsPanel() {
       if (Number.isFinite(Number(stored.dissolveSec))) {
         studioState.settings.dissolveSec = Math.max(0.5, Math.min(5, Number(stored.dissolveSec)));
       }
-      if (typeof stored.keepAwake === "boolean") {
-        studioState.settings.keepAwake = stored.keepAwake;
+      if (typeof stored.keepAwake === "boolean") studioState.settings.keepAwake = stored.keepAwake;
+      if (typeof stored.shuffle === "boolean") studioState.settings.shuffle = stored.shuffle;
+      if (["slow", "medium", "off"].includes(stored.kenBurnsSpeed)) studioState.settings.kenBurnsSpeed = stored.kenBurnsSpeed;
+      if (Number.isFinite(Number(stored.splashIntensity))) {
+        studioState.settings.splashIntensity = Math.max(0, Math.min(150, Number(stored.splashIntensity)));
+      }
+      if ([0, 3000, 6000].includes(Number(stored.hudHideDelay))) studioState.settings.hudHideDelay = Number(stored.hudHideDelay);
+      if (["flat", "warm", "latenight", "acoustic"].includes(stored.eqPreset)) studioState.settings.eqPreset = stored.eqPreset;
+      if (typeof stored.normalizeAudio === "boolean") studioState.settings.normalizeAudio = stored.normalizeAudio;
+      if ([96000, 128000, 256000].includes(Number(stored.recordingBitrate))) studioState.settings.recordingBitrate = Number(stored.recordingBitrate);
+      if (typeof stored.autoSaveTakes === "boolean") studioState.settings.autoSaveTakes = stored.autoSaveTakes;
+      if ([30, 60, 120, 180, 300].includes(Number(stored.defaultComposeLength))) {
+        studioState.settings.defaultComposeLength = Number(stored.defaultComposeLength);
       }
     }
   } catch {
     // Use defaults.
   }
   syncUi();
+  applyStagePanSpeed();
+  applyDefaultComposeLength(false);
+  if (studioState.settings.eqPreset !== "flat" || studioState.settings.normalizeAudio) {
+    applyStudioEq();
+  }
+
+  // Sleep Timer manager (15m / 30m / 60m with 10s gentle fade-out, or End of current track)
+  const clearSleepTimer = () => {
+    if (studioState.sleepTimerInterval) {
+      window.clearInterval(studioState.sleepTimerInterval);
+      studioState.sleepTimerInterval = null;
+    }
+    studioState.sleepTimerMode = "off";
+    studioState.sleepTimerEndsAt = 0;
+    studioState.sleepTimerFading = false;
+    if (sleepTimerSelect) sleepTimerSelect.value = "off";
+    if (sleepTimerReadout) sleepTimerReadout.textContent = "Off";
+  };
+  window.clearRecorderSleepTimer = clearSleepTimer;
+
+  const setSleepTimer = (mode) => {
+    clearSleepTimer();
+    if (mode === "off") return;
+    studioState.sleepTimerMode = mode;
+    if (mode === "track") {
+      if (sleepTimerReadout) sleepTimerReadout.textContent = "End of track";
+      studioToast("Sleep timer set — playback will fade out at the end of this track.");
+      return;
+    }
+    const mins = Number(mode);
+    if (!Number.isFinite(mins) || mins <= 0) return;
+    studioState.sleepTimerEndsAt = Date.now() + mins * 60 * 1000;
+    const updateCountdown = () => {
+      const remMs = studioState.sleepTimerEndsAt - Date.now();
+      if (remMs <= 0) {
+        clearSleepTimer();
+        const { active, standby } = getDeckPlayers();
+        if (active) {
+          active.pause();
+          active.volume = studioState.deckBaseVolume;
+        }
+        if (standby) {
+          standby.pause();
+          standby.volume = studioState.deckBaseVolume;
+        }
+        syncActiveLibraryVisuals();
+        studioToast("Sleep timer finished — playback paused.");
+        return;
+      }
+      const totalSec = Math.ceil(remMs / 1000);
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      if (sleepTimerReadout) sleepTimerReadout.textContent = `${m}:${String(s).padStart(2, "0")} left`;
+
+      if (remMs <= 10000 && !studioState.sleepTimerFading) {
+        const { active } = getDeckPlayers();
+        if (active && !active.paused) {
+          studioState.sleepTimerFading = true;
+          fadeDeckVolume(active, active.volume, 0.01, Math.max(500, remMs - 150));
+        }
+      }
+    };
+    updateCountdown();
+    studioState.sleepTimerInterval = window.setInterval(updateCountdown, 500);
+    studioToast(`Sleep timer set for ${mins} minutes (with a 10s gentle fade-out).`);
+  };
+
+  window.addEventListener("rynell:autosave-take", () => {
+    if (studioState.settings.autoSaveTakes) {
+      studio.saveTakeToLibraryButton?.click();
+    }
+  });
 
   // Live Web Audio Transition Preview (synthesizes two warm Nordic ambient chords so it works 100% offline)
   let previewCleanup = null;
@@ -4828,6 +5079,13 @@ function initSettingsPanel() {
     saveSettings();
     syncPlaybackWakeLock();
   });
+  shuffleCheckbox?.addEventListener("change", () => {
+    studioState.settings.shuffle = shuffleCheckbox.checked;
+    studioState.shuffleHistory.clear();
+    saveSettings();
+    studioToast(studioState.settings.shuffle ? "Shuffle / ambient order enabled." : "Sequential library order restored.");
+  });
+  sleepTimerSelect?.addEventListener("change", () => setSleepTimer(sleepTimerSelect.value));
   stageModeSelect?.addEventListener("change", () => {
     const val = stageModeSelect.value;
     try { window.localStorage.setItem("rynell.stageMode", val); } catch { /* ignore */ }
@@ -4839,14 +5097,56 @@ function initSettingsPanel() {
       btn.setAttribute("aria-pressed", String(active));
     });
   });
+  kenBurnsSelect?.addEventListener("change", () => {
+    studioState.settings.kenBurnsSpeed = kenBurnsSelect.value;
+    saveSettings();
+    applyStagePanSpeed();
+  });
+  splashRange?.addEventListener("input", () => {
+    studioState.settings.splashIntensity = Number(splashRange.value) || 0;
+    if (splashValue) splashValue.textContent = `${studioState.settings.splashIntensity}%`;
+    saveSettings();
+  });
+  hudDelaySelect?.addEventListener("change", () => {
+    studioState.settings.hudHideDelay = Number(hudDelaySelect.value) || 0;
+    saveSettings();
+  });
+  eqPresetSelect?.addEventListener("change", () => {
+    studioState.settings.eqPreset = eqPresetSelect.value;
+    saveSettings();
+    applyStudioEq();
+  });
+  normalizeCheckbox?.addEventListener("change", () => {
+    studioState.settings.normalizeAudio = normalizeCheckbox.checked;
+    saveSettings();
+    applyStudioEq();
+  });
+  recordingBitrateSelect?.addEventListener("change", () => {
+    studioState.settings.recordingBitrate = Number(recordingBitrateSelect.value) || 256000;
+    saveSettings();
+  });
+  autoSaveTakesCheckbox?.addEventListener("change", () => {
+    studioState.settings.autoSaveTakes = autoSaveTakesCheckbox.checked;
+    saveSettings();
+  });
+  defaultComposeLengthSelect?.addEventListener("change", () => {
+    studioState.settings.defaultComposeLength = Number(defaultComposeLengthSelect.value) || 60;
+    saveSettings();
+    applyDefaultComposeLength(true);
+  });
 
   previewBtn?.addEventListener("click", startPreview);
   resetBtn?.addEventListener("click", () => {
     stopPreview();
+    clearSleepTimer();
     Object.assign(studioState.settings, DEFAULTS);
+    studioState.shuffleHistory.clear();
     saveSettings();
     try { window.localStorage.setItem("rynell.stageMode", "cinema"); } catch { /* ignore */ }
     syncUi();
+    applyStagePanSpeed();
+    applyStudioEq();
+    applyDefaultComposeLength(true);
     syncPlaybackWakeLock();
     studioToast("Studio settings reset to defaults.");
   });
