@@ -2354,16 +2354,20 @@ function renderSavedLibrary() {
     titleWrap.className = "track-title";
     const titleRow = document.createElement("div");
     titleRow.className = "track-title-row";
+
+    const editableTrigger = document.createElement("button");
+    editableTrigger.type = "button";
+    editableTrigger.className = "track-title-editable";
+    editableTrigger.title = `Click to rename "${track.title}"`;
+    editableTrigger.setAttribute("aria-label", `Rename ${track.title}`);
+
     const title = document.createElement("strong");
     title.textContent = track.title;
-    title.title = "Double-click to rename";
-
-    const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "track-rename-button";
-    renameBtn.title = `Rename "${track.title}"`;
-    renameBtn.setAttribute("aria-label", `Rename ${track.title}`);
-    renameBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const penIcon = document.createElement("span");
+    penIcon.className = "track-rename-pen";
+    penIcon.setAttribute("aria-hidden", "true");
+    penIcon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    editableTrigger.append(title, penIcon);
 
     const startInlineRename = () => {
       if (titleRow.querySelector(".track-title-input")) return;
@@ -2380,14 +2384,13 @@ function renderSavedLibrary() {
         finished = true;
         const nextTitle = input.value.trim();
         input.remove();
-        title.hidden = false;
-        renameBtn.hidden = false;
+        editableTrigger.hidden = false;
         if (!commit || !nextTitle || nextTitle === track.title) return;
         const prevTitle = track.title;
         track.title = nextTitle;
         title.textContent = nextTitle;
-        renameBtn.title = `Rename "${nextTitle}"`;
-        renameBtn.setAttribute("aria-label", `Rename ${nextTitle}`);
+        editableTrigger.title = `Click to rename "${nextTitle}"`;
+        editableTrigger.setAttribute("aria-label", `Rename ${nextTitle}`);
         try {
           const res = await fetch(`/api/library/${encodeURIComponent(track.id)}`, {
             method: "PATCH",
@@ -2418,16 +2421,14 @@ function renderSavedLibrary() {
       });
       input.addEventListener("blur", () => finish(true));
 
-      title.hidden = true;
-      renameBtn.hidden = true;
+      editableTrigger.hidden = true;
       titleRow.prepend(input);
       input.focus();
       input.select();
     };
 
-    renameBtn.addEventListener("click", startInlineRename);
-    title.addEventListener("dblclick", startInlineRename);
-    titleRow.append(title, renameBtn);
+    editableTrigger.addEventListener("click", startInlineRename);
+    titleRow.append(editableTrigger);
 
     const file = document.createElement("span");
     file.textContent = track.filename;

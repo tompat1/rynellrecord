@@ -1457,35 +1457,52 @@ select:disabled {
   min-width: 0;
 }
 .track-title strong { font-size: 15px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.track-rename-button {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
+.track-title-editable {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 9px 3px 8px;
+  margin-left: -8px;
+  border: 1px dashed rgba(40, 27, 22, 0.28);
+  border-radius: 7px;
+  background: transparent;
   color: var(--ink);
+  text-align: left;
+  cursor: text;
+  transition: border-color var(--duration-fast), background var(--duration-fast);
+}
+:root[data-theme="studio"] .track-title-editable {
+  border-color: rgba(245, 235, 220, 0.28);
+}
+.track-title-editable:hover,
+.track-title-editable:focus-visible {
+  border-color: var(--accent);
+  background: rgba(255, 116, 46, 0.08);
+}
+.track-title-editable[hidden] { display: none; }
+.track-rename-pen {
   display: inline-grid;
   place-items: center;
   flex: none;
-  cursor: pointer;
-  opacity: 0.88;
-  transition: opacity var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast), background var(--duration-fast);
+  color: var(--muted);
+  opacity: 0.78;
+  transition: color var(--duration-fast), opacity var(--duration-fast);
 }
-.track-rename-button svg { width: 13px; height: 13px; }
-.track-rename-button:hover,
-.track-rename-button:focus-visible {
+.track-rename-pen svg { width: 13px; height: 13px; }
+.track-title-editable:hover .track-rename-pen,
+.track-title-editable:focus-visible .track-rename-pen {
+  color: var(--accent);
   opacity: 1;
-  color: var(--accent-ink);
-  border-color: var(--accent);
-  background: var(--accent);
 }
 .track-title-input {
   width: min(260px, 100%);
   min-height: 28px;
   padding: 2px 8px;
+  margin-left: -8px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--surface);
   color: var(--ink);
   font-size: 14px;
