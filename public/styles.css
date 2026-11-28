@@ -51,8 +51,8 @@
 :root[data-theme="studio"] .secondary-action:hover:not(:disabled),
 :root[data-theme="studio"] .track-analyze:hover:not(:disabled),
 :root[data-theme="studio"] .field-action-button:hover:not(:disabled):not(.is-accent):not(.is-danger):not([aria-pressed="true"]):not([data-transition="crossfade"]):not([data-copied]):not([data-failed]),
-:root[data-theme="studio"] .track-play-button:hover,
-:root[data-theme="studio"] .instrument-grid span:hover,
+:root[data-theme="studio"] .track-row:not(.is-playing) .track-play-button:hover,
+:root[data-theme="studio"] .instrument-grid input:not(:checked) + span:hover,
 :root[data-theme="studio"] .source-preset-chip:hover {
   background: #33251E;
 }
@@ -1415,6 +1415,12 @@ select:disabled {
 .track-row.is-playing .track-play-button {
   background: var(--accent);
   border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.track-row.is-playing .track-play-button:hover,
+:root[data-theme="studio"] .track-row.is-playing .track-play-button:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
   color: var(--accent-ink);
 }
 .track-progress {
