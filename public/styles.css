@@ -2512,8 +2512,8 @@ select:disabled {
   gap: 6px;
 }
 .lightbox-index {
-  font: 12px var(--font-mono);
-  color: #BDB0A2;
+  font: 600 12px var(--font-mono);
+  color: #F5EBDC;
   padding: 0 4px;
 }
 .lightbox-zoom-controls input[type="range"] {
@@ -2548,15 +2548,22 @@ select:disabled {
 }
 .lightbox-pan-hint {
   position: absolute;
+  z-index: 2;
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 4px 12px;
+  max-width: calc(100% - 24px);
+  padding: 6px 14px;
+  border: 1px solid rgba(245, 235, 220, 0.25);
   border-radius: 999px;
-  background: rgba(22, 16, 13, 0.82);
-  color: #BDB0A2;
-  font: 11px var(--font-mono);
+  background: rgba(17, 12, 9, 0.94);
+  color: #FFF8EE;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  font: 600 12px var(--font-ui);
+  letter-spacing: 0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 .lightbox-thumbs {
