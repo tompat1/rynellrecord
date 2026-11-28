@@ -2479,9 +2479,21 @@ select:disabled {
 }
 .merch-lightbox-dialog::backdrop { background: rgba(17, 12, 9, 0.78); }
 .lightbox-shell {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.75fr);
   max-height: calc(100dvh - 24px);
+}
+.lightbox-close-button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
 }
 .lightbox-stage-col {
   display: flex;
@@ -2586,11 +2598,15 @@ select:disabled {
 .lightbox-thumb.is-active { border-color: var(--accent); }
 
 .lightbox-details {
-  padding: 24px;
+  padding: 24px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
+}
+.lightbox-details .eyebrow,
+.lightbox-details h2 {
+  padding-right: 40px;
 }
 .lightbox-details h2 { margin: 0; font-size: 24px; line-height: 1.2; }
 .lightbox-price { margin: 0; font: 700 22px var(--font-mono); color: var(--accent); }
@@ -2784,6 +2800,9 @@ select:disabled {
   }
   .merch-grid { grid-template-columns: 1fr; }
   .lightbox-shell { grid-template-columns: 1fr; overflow-y: auto; }
+  .lightbox-topbar { padding-right: 56px; }
+  .lightbox-close-button { background: #281B16; border-color: #544239; color: #F5EBDC; }
+  .lightbox-close-button:hover { background: #3E2D24; }
   .lightbox-canvas { min-height: 260px; max-height: 45dvh; }
   .lightbox-canvas img { max-height: 45dvh; }
   .lightbox-details { padding: 16px; }
