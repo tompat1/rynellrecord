@@ -118,6 +118,13 @@ try {
   await page.click("#openStageButton");
   await page.waitForTimeout(300);
   await inspect("mobile-stage");
+  await page.click("#closeStageButton");
+  await page.waitForTimeout(150);
+
+  // Open Studio Settings panel
+  await page.click("#headerSettingsButton");
+  await page.waitForTimeout(250);
+  await inspect("mobile-settings");
 
   console.log(JSON.stringify({ report, consoleErrors }, null, 2));
 } finally {

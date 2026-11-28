@@ -160,6 +160,12 @@ const studioState = {
   deckDissolving: false,
   deckTransitionId: 0,
   wakeLockSentinel: null,
+  settings: {
+    crossfadeSec: 13.5,
+    crossfadeCurve: "ambient",
+    dissolveSec: 1.6,
+    keepAwake: true,
+  },
   activeDeckBlobUrl: null,
   preparedTransition: null,
   preparingTransitionKey: "",
@@ -1529,10 +1535,17 @@ function syncActiveLibraryVisuals() {
   }
 }
 
+function crossfadeCurveExponent() {
+  const curve = studioState.settings.crossfadeCurve;
+  if (curve === "tight") return 1.35;
+  if (curve === "equal") return 1.0;
+  return 0.62;
+}
+
 async function syncPlaybackWakeLock() {
   if (!("wakeLock" in navigator) || typeof navigator.wakeLock?.request !== "function") return;
   const { active } = getDeckPlayers();
-  const shouldHold = Boolean(studioState.libraryLoop && active && !active.paused && !active.ended);
+  const shouldHold = Boolean(studioState.settings.keepAwake && studioState.libraryLoop && active && !active.paused && !active.ended);
   if (shouldHold) {
     if (studioState.wakeLockSentinel) return;
     try {
@@ -1590,10 +1603,10 @@ function crossfadeDeckVolumes(outPlayer, inPlayer, durationMs) {
   return new Promise((resolve) => {
     const step = () => {
       const progress = Math.min(1, (Date.now() - start) / Math.max(1, durationMs));
-      // Deep gentle ambient overlap: both tracks breathe together through the middle (~0.80 each at 50%) before melting cleanly
       const angle = progress * (Math.PI / 2);
-      const outGain = Math.pow(Math.cos(angle), 0.65);
-      const inGain = Math.pow(Math.sin(angle), 0.65);
+      const exp = crossfadeCurveExponent();
+      const outGain = Math.pow(Math.cos(angle), exp);
+      const inGain = Math.pow(Math.sin(angle), exp);
       outPlayer.volume = Math.max(0, Math.min(1, outStart * outGain));
       inPlayer.volume = Math.max(0, Math.min(1, targetVol * inGain));
       if (progress >= 1) {
@@ -1726,10 +1739,12 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
     syncActiveLibraryVisuals();
     if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
 
+    const targetOverlapMs = Math.max(2000, studioState.settings.crossfadeSec * 1000);
+    const manualOverlapMs = Math.max(2000, Math.min(targetOverlapMs * 0.5, 8000));
     const remainingMs = Number.isFinite(outgoing.duration) && outgoing.duration > 0
       ? Math.max(1500, (outgoing.duration - outgoing.currentTime) * 960)
-      : 13500;
-    const crossfadeMs = auto ? Math.min(13500, remainingMs) : 6000;
+      : targetOverlapMs;
+    const crossfadeMs = auto ? Math.min(targetOverlapMs, remainingMs) : manualOverlapMs;
     await crossfadeDeckVolumes(outgoing, incoming, crossfadeMs);
     if (transitionId !== studioState.deckTransitionId) return;
 
@@ -1746,8 +1761,9 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
     standbyPlayer.pause();
     standbyPlayer.currentTime = 0;
   }
+  const dissolveMs = Math.max(500, studioState.settings.dissolveSec * 1000);
   if (!airplayLocked && wasPlaying && currentPlayer.volume > 0.05) {
-    await fadeDeckVolume(currentPlayer, currentPlayer.volume, 0.02, 550);
+    await fadeDeckVolume(currentPlayer, currentPlayer.volume, 0.02, Math.round(dissolveMs * 0.45));
     if (transitionId !== studioState.deckTransitionId) return;
   }
 
@@ -1769,7 +1785,7 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
   if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
 
   if (!airplayLocked && wasPlaying) {
-    await fadeDeckVolume(currentPlayer, 0.02, studioState.deckBaseVolume, 950);
+    await fadeDeckVolume(currentPlayer, 0.02, studioState.deckBaseVolume, Math.round(dissolveMs * 0.65));
     if (transitionId !== studioState.deckTransitionId) return;
   }
   studioState.deckDissolving = false;
@@ -1946,8 +1962,12 @@ function initSharedLibraryDeck() {
       const upcoming = nextLibraryRowAfter(row, 1);
       if (!upcoming) return;
 
-      // Pre-buffer the next real HTTP track on the standby deck 24s before the end for a gentle 13.5s ambient Crossfade
-      if (mode === "crossfade" && !airplayLocked && player.duration > 28 && remaining > 14 && remaining <= 24) {
+      const crossfadeTrigger = Math.max(2.2, studioState.settings.crossfadeSec + 0.5);
+      const preloadTrigger = crossfadeTrigger + 10;
+      const dissolveTrigger = Math.max(0.5, studioState.settings.dissolveSec);
+
+      // Pre-buffer the next real HTTP track on the standby deck before the Crossfade trigger
+      if (mode === "crossfade" && !airplayLocked && player.duration > preloadTrigger + 4 && remaining > crossfadeTrigger && remaining <= preloadTrigger) {
         const { standby } = getDeckPlayers();
         if (upcoming.dataset.src && standby && standby.paused && standby.getAttribute("src") !== upcoming.dataset.src) {
           standby.preload = "auto";
@@ -1956,9 +1976,9 @@ function initSharedLibraryDeck() {
         }
       }
 
-      if (mode === "crossfade" && !airplayLocked && player.duration > 18 && remaining > 0.4 && remaining <= 14) {
+      if (mode === "crossfade" && !airplayLocked && player.duration > crossfadeTrigger + 3 && remaining > 0.4 && remaining <= crossfadeTrigger) {
         playLibraryRow(upcoming, { restart: true, auto: true });
-      } else if (mode === "dissolve" && !airplayLocked && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
+      } else if (mode === "dissolve" && !airplayLocked && player.duration > dissolveTrigger + 3 && remaining > 0.15 && remaining <= dissolveTrigger) {
         studioState.deckDissolving = true;
         fadeDeckVolume(player, player.volume, 0.02, Math.max(300, remaining * 900)).then(() => {
           if (studioState.activeLibraryRow === row && player === getDeckPlayers().active && !player.paused) {
@@ -4578,12 +4598,283 @@ function initNowPlayingStage() {
   });
 }
 
+function initGlobalPlaybackShortcuts() {
+  window.addEventListener("keydown", (event) => {
+    if (event.code !== "Space" && event.key !== " ") return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement) {
+      const tag = target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "A" || target.isContentEditable) {
+        return;
+      }
+    }
+    const stage = document.querySelector("#nowPlayingStage");
+    if (stage && !stage.hidden) return; // Handled by Stage keyboard listener
+    event.preventDefault();
+    const row = studioState.activeLibraryRow || libraryTrackRows()[0];
+    if (row) playLibraryRow(row);
+  });
+}
+
+function initSettingsPanel() {
+  const dialog = document.querySelector("#settingsDialog");
+  const openBtn = document.querySelector("#headerSettingsButton");
+  const closeBtn = document.querySelector("#closeSettingsButton");
+  const doneBtn = document.querySelector("#doneSettingsButton");
+  const resetBtn = document.querySelector("#resetSettingsButton");
+  const crossfadeRange = document.querySelector("#crossfadeDurationRange");
+  const crossfadeValue = document.querySelector("#crossfadeDurationValue");
+  const curveSelect = document.querySelector("#crossfadeCurveSelect");
+  const dissolveRange = document.querySelector("#dissolveDurationRange");
+  const dissolveValue = document.querySelector("#dissolveDurationValue");
+  const keepAwakeCheckbox = document.querySelector("#keepAwakeCheckbox");
+  const stageModeSelect = document.querySelector("#defaultStageModeSelect");
+  const previewBtn = document.querySelector("#previewTransitionButton");
+  const previewStatus = document.querySelector("#transitionPreviewStatus");
+  const meterA = document.querySelector("#previewMeterA");
+  const meterB = document.querySelector("#previewMeterB");
+  if (!dialog || !openBtn) return;
+
+  const DEFAULTS = {
+    crossfadeSec: 13.5,
+    crossfadeCurve: "ambient",
+    dissolveSec: 1.6,
+    keepAwake: true,
+  };
+
+  const saveSettings = () => {
+    try {
+      window.localStorage.setItem("rynell.studioSettings", JSON.stringify(studioState.settings));
+    } catch {
+      // Ignore storage restrictions.
+    }
+  };
+
+  const syncUi = () => {
+    if (crossfadeRange) crossfadeRange.value = String(studioState.settings.crossfadeSec);
+    if (crossfadeValue) crossfadeValue.textContent = `${Number(studioState.settings.crossfadeSec).toFixed(1)} s`;
+    if (curveSelect) curveSelect.value = studioState.settings.crossfadeCurve;
+    if (dissolveRange) dissolveRange.value = String(studioState.settings.dissolveSec);
+    if (dissolveValue) dissolveValue.textContent = `${Number(studioState.settings.dissolveSec).toFixed(1)} s`;
+    if (keepAwakeCheckbox) keepAwakeCheckbox.checked = Boolean(studioState.settings.keepAwake);
+    if (stageModeSelect) {
+      const savedMode = window.localStorage.getItem("rynell.stageMode") || "cinema";
+      stageModeSelect.value = ["cinema", "waveform", "halo"].includes(savedMode) ? savedMode : "cinema";
+    }
+  };
+
+  try {
+    const stored = JSON.parse(window.localStorage.getItem("rynell.studioSettings") || "null");
+    if (stored && typeof stored === "object") {
+      if (Number.isFinite(Number(stored.crossfadeSec))) {
+        studioState.settings.crossfadeSec = Math.max(2, Math.min(20, Number(stored.crossfadeSec)));
+      }
+      if (["ambient", "equal", "tight"].includes(stored.crossfadeCurve)) {
+        studioState.settings.crossfadeCurve = stored.crossfadeCurve;
+      }
+      if (Number.isFinite(Number(stored.dissolveSec))) {
+        studioState.settings.dissolveSec = Math.max(0.5, Math.min(5, Number(stored.dissolveSec)));
+      }
+      if (typeof stored.keepAwake === "boolean") {
+        studioState.settings.keepAwake = stored.keepAwake;
+      }
+    }
+  } catch {
+    // Use defaults.
+  }
+  syncUi();
+
+  // Live Web Audio Transition Preview (synthesizes two warm Nordic ambient chords so it works 100% offline)
+  let previewCleanup = null;
+  const stopPreview = () => {
+    if (previewCleanup) {
+      previewCleanup();
+      previewCleanup = null;
+    }
+    if (previewBtn) previewBtn.textContent = "▶ Preview";
+    if (previewStatus) previewStatus.textContent = "Test your current Crossfade or Dissolve";
+    if (meterA) meterA.style.width = "0%";
+    if (meterB) meterB.style.width = "0%";
+  };
+
+  const startPreview = async () => {
+    if (previewCleanup) {
+      stopPreview();
+      return;
+    }
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+
+    const mode = studioState.libraryTransition;
+    const isCrossfade = mode === "crossfade";
+    const overlapSec = isCrossfade ? studioState.settings.crossfadeSec : studioState.settings.dissolveSec;
+    const leadSec = 1.6;
+    const tailSec = 2.0;
+    const breathSec = isCrossfade ? 0 : 0.25;
+    const transitionSec = isCrossfade ? overlapSec : overlapSec * 1.1 + breathSec;
+    const totalSec = leadSec + transitionSec + tailSec;
+
+    const createPad = (freqs, cutoff) => {
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = cutoff;
+      filter.Q.value = 0.7;
+      gain.gain.value = 0;
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      const oscs = freqs.map((hz, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = idx % 2 === 0 ? "triangle" : "sine";
+        osc.frequency.value = hz;
+        osc.detune.value = (idx - 1.5) * 4;
+        osc.connect(filter);
+        osc.start();
+        return osc;
+      });
+      return { gain, oscs, filter };
+    };
+
+    // Track A: warm D-minor 9th pad; Track B: bright F-major 9th pad
+    const padA = createPad([146.83, 220.0, 261.63, 329.63], 920);
+    const padB = createPad([174.61, 261.63, 329.63, 392.0], 1280);
+    const baseGain = 0.14;
+    const exp = crossfadeCurveExponent();
+    const startMs = Date.now();
+
+    if (previewBtn) previewBtn.textContent = "■ Stop";
+    if (previewStatus) {
+      previewStatus.textContent = isCrossfade
+        ? `Previewing ${overlapSec.toFixed(1)}s ${studioState.settings.crossfadeCurve} Crossfade…`
+        : `Previewing ${overlapSec.toFixed(1)}s Dissolve…`;
+    }
+
+    const tick = () => {
+      const elapsed = (Date.now() - startMs) / 1000;
+      if (elapsed >= totalSec) {
+        stopPreview();
+        return;
+      }
+      let gA = 0;
+      let gB = 0;
+
+      if (elapsed < leadSec) {
+        gA = Math.min(1, elapsed / 0.35);
+      } else if (elapsed < leadSec + transitionSec) {
+        const t = elapsed - leadSec;
+        if (isCrossfade) {
+          const p = Math.min(1, t / Math.max(0.1, transitionSec));
+          const angle = p * (Math.PI / 2);
+          gA = Math.pow(Math.cos(angle), exp);
+          gB = Math.pow(Math.sin(angle), exp);
+        } else {
+          const outDur = overlapSec * 0.45;
+          const inDur = overlapSec * 0.65;
+          if (t < outDur) {
+            const p = t / Math.max(0.05, outDur);
+            gA = 0.5 + 0.5 * Math.cos(p * Math.PI);
+          } else if (t > outDur + breathSec) {
+            const p = Math.min(1, (t - outDur - breathSec) / Math.max(0.05, inDur));
+            gB = 0.5 - 0.5 * Math.cos(p * Math.PI);
+          }
+        }
+      } else {
+        const rem = totalSec - elapsed;
+        gB = Math.min(1, rem / 0.5);
+      }
+
+      const now = ctx.currentTime;
+      padA.gain.gain.setTargetAtTime(gA * baseGain, now, 0.025);
+      padB.gain.gain.setTargetAtTime(gB * baseGain, now, 0.025);
+      if (meterA) meterA.style.width = `${Math.round(gA * 100)}%`;
+      if (meterB) meterB.style.width = `${Math.round(gB * 100)}%`;
+    };
+
+    const timer = window.setInterval(tick, 40);
+    tick();
+
+    previewCleanup = () => {
+      window.clearInterval(timer);
+      const now = ctx.currentTime;
+      padA.gain.gain.setTargetAtTime(0, now, 0.03);
+      padB.gain.gain.setTargetAtTime(0, now, 0.03);
+      window.setTimeout(() => {
+        for (const osc of [...padA.oscs, ...padB.oscs]) {
+          try { osc.stop(); } catch { /* ignore */ }
+        }
+        padA.gain.disconnect();
+        padB.gain.disconnect();
+      }, 150);
+    };
+  };
+
+  crossfadeRange?.addEventListener("input", () => {
+    studioState.settings.crossfadeSec = Number(crossfadeRange.value) || 13.5;
+    if (crossfadeValue) crossfadeValue.textContent = `${studioState.settings.crossfadeSec.toFixed(1)} s`;
+    saveSettings();
+  });
+  curveSelect?.addEventListener("change", () => {
+    studioState.settings.crossfadeCurve = curveSelect.value;
+    saveSettings();
+  });
+  dissolveRange?.addEventListener("input", () => {
+    studioState.settings.dissolveSec = Number(dissolveRange.value) || 1.6;
+    if (dissolveValue) dissolveValue.textContent = `${studioState.settings.dissolveSec.toFixed(1)} s`;
+    saveSettings();
+  });
+  keepAwakeCheckbox?.addEventListener("change", () => {
+    studioState.settings.keepAwake = keepAwakeCheckbox.checked;
+    saveSettings();
+    syncPlaybackWakeLock();
+  });
+  stageModeSelect?.addEventListener("change", () => {
+    const val = stageModeSelect.value;
+    try { window.localStorage.setItem("rynell.stageMode", val); } catch { /* ignore */ }
+    const stage = document.querySelector("#nowPlayingStage");
+    if (stage) stage.dataset.stageMode = val;
+    document.querySelectorAll("[data-stage-mode-choice]").forEach((btn) => {
+      const active = btn.dataset.stageModeChoice === val;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  });
+
+  previewBtn?.addEventListener("click", startPreview);
+  resetBtn?.addEventListener("click", () => {
+    stopPreview();
+    Object.assign(studioState.settings, DEFAULTS);
+    saveSettings();
+    try { window.localStorage.setItem("rynell.stageMode", "cinema"); } catch { /* ignore */ }
+    syncUi();
+    syncPlaybackWakeLock();
+    studioToast("Studio settings reset to defaults.");
+  });
+
+  openBtn.addEventListener("click", () => {
+    syncUi();
+    if (!dialog.open) dialog.showModal();
+  });
+  const closeSettings = () => {
+    stopPreview();
+    if (dialog.open) dialog.close();
+  };
+  closeBtn?.addEventListener("click", closeSettings);
+  doneBtn?.addEventListener("click", closeSettings);
+  dialog.addEventListener("close", stopPreview);
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) closeSettings();
+  });
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
 renderRecentSourcePresets();
 initSharedLibraryDeck();
 initNowPlayingStage();
+initSettingsPanel();
+initGlobalPlaybackShortcuts();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();

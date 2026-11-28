@@ -55,6 +55,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.8-3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
 
+        <button class="picker-icon-button" id="headerSettingsButton" type="button" aria-label="Open playback and transition settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+
         <button class="picker-count-button" id="headerBagButton" type="button" aria-label="Open merch store and bag" title="Recorder Merch & Bag">
           <svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           <span id="headerBagCount">( 0 )</span>
@@ -1014,6 +1018,126 @@
               <button class="secondary-action" id="clearBagButton" type="button">Clear bag</button>
               <button class="btn btn-primary" id="checkoutBagButton" type="button">Copy checkout order</button>
             </div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Slide-over Studio Settings Panel -->
+      <dialog class="merch-bag-dialog settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+        <div class="bag-drawer settings-drawer">
+          <div class="bag-head">
+            <div>
+              <span class="eyebrow">Recorder · Preferences</span>
+              <h2 id="settingsTitle">Studio settings</h2>
+            </div>
+            <button class="field-action-button" id="closeSettingsButton" type="button" aria-label="Close settings">Close ✕</button>
+          </div>
+
+          <div class="settings-body">
+            <section class="settings-section" aria-labelledby="settings-transitions-heading">
+              <div class="settings-section-head">
+                <h3 id="settings-transitions-heading">Transitions</h3>
+                <p>Fine-tune how library tracks blend into each other, then test with a live audio preview.</p>
+              </div>
+
+              <div class="settings-row">
+                <span class="settings-label">Active transition</span>
+                <div class="transition-switcher" id="settingsTransitionToggle" role="group" aria-label="Track transition">
+                  <button class="transition-pill is-active" type="button" data-transition-choice="dissolve" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c4 0 5-10 9-10s5 10 9 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 17h18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 3" stroke-linecap="round" opacity="0.55"/></svg>
+                    <span>Dissolve</span>
+                  </button>
+                  <button class="transition-pill" type="button" data-transition-choice="crossfade" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <span>Crossfade</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="crossfadeDurationRange">Crossfade overlap</label>
+                  <strong class="settings-value" id="crossfadeDurationValue">13.5 s</strong>
+                </div>
+                <input id="crossfadeDurationRange" type="range" min="2" max="20" step="0.5" value="13.5" />
+                <div class="settings-scale"><span>2s · Snappy</span><span>10s · Radio</span><span>20s · Deep ambient</span></div>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="crossfadeCurveSelect">Crossfade blend curve</label>
+                </div>
+                <select id="crossfadeCurveSelect">
+                  <option value="ambient" selected>Gentle Ambient (intertwined plateau)</option>
+                  <option value="equal">Equal Power (balanced studio blend)</option>
+                  <option value="tight">Tight DJ (crisp handoff)</option>
+                </select>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="dissolveDurationRange">Dissolve fade duration</label>
+                  <strong class="settings-value" id="dissolveDurationValue">1.6 s</strong>
+                </div>
+                <input id="dissolveDurationRange" type="range" min="0.5" max="5" step="0.1" value="1.6" />
+                <div class="settings-scale"><span>0.5s · Quick</span><span>2.0s · Smooth</span><span>5.0s · Cinematic</span></div>
+              </div>
+
+              <div class="transition-preview-box">
+                <div class="transition-preview-head">
+                  <div>
+                    <span class="micro-label">Live audio preview</span>
+                    <strong id="transitionPreviewStatus">Test your current Crossfade or Dissolve</strong>
+                  </div>
+                  <button class="btn btn-primary" id="previewTransitionButton" type="button">▶ Preview</button>
+                </div>
+                <div class="transition-preview-meters" aria-hidden="true">
+                  <div class="preview-meter-row">
+                    <span>Track A</span>
+                    <div class="preview-meter-track"><i class="preview-meter-bar is-a" id="previewMeterA"></i></div>
+                  </div>
+                  <div class="preview-meter-row">
+                    <span>Track B</span>
+                    <div class="preview-meter-track"><i class="preview-meter-bar is-b" id="previewMeterB"></i></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section" aria-labelledby="settings-playback-heading">
+              <div class="settings-section-head">
+                <h3 id="settings-playback-heading">Playback &amp; Display</h3>
+              </div>
+
+              <label class="settings-toggle-row" for="keepAwakeCheckbox">
+                <div>
+                  <strong>Keep screen awake while looping</strong>
+                  <span>Uses browser Wake Lock so idle energy saving won’t pause continuous playback.</span>
+                </div>
+                <input id="keepAwakeCheckbox" type="checkbox" checked />
+              </label>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
+                  <label for="defaultStageModeSelect">Default Stage display mode</label>
+                </div>
+                <select id="defaultStageModeSelect">
+                  <option value="cinema" selected>Cinema (full-bleed Ken Burns pan &amp; scan)</option>
+                  <option value="waveform">Waveform (framed art + animated fragment)</option>
+                  <option value="halo">Halo (circular art + beat rings)</option>
+                </select>
+              </div>
+
+              <div class="settings-shortcuts-hint">
+                <span class="micro-label">Keyboard shortcuts</span>
+                <p><kbd>Space</kbd> Play / Pause · <kbd>←</kbd> <kbd>→</kbd> Prev / Next (in Stage) · <kbd>F</kbd> Fullscreen</p>
+              </div>
+            </section>
+          </div>
+
+          <div class="settings-footer">
+            <button class="secondary-action" id="resetSettingsButton" type="button">Reset defaults</button>
+            <button class="btn btn-primary" id="doneSettingsButton" type="button">Done</button>
           </div>
         </div>
       </dialog>
