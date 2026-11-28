@@ -1178,6 +1178,18 @@
 
               <div class="settings-control">
                 <div class="settings-control-head">
+                  <label for="stageWeatherSelect">Atmospheric weather overlay</label>
+                </div>
+                <select id="stageWeatherSelect">
+                  <option value="none" selected>Clear (no weather overlay)</option>
+                  <option value="aurora">Aurora Borealis (sky-blended Northern Lights)</option>
+                  <option value="snow">Nordic Snow (soft bokeh drift)</option>
+                  <option value="rain">Night Rain (fine cinematic streaks)</option>
+                </select>
+              </div>
+
+              <div class="settings-control">
+                <div class="settings-control-head">
                   <label for="kenBurnsSpeedSelect">Ken Burns pan speed</label>
                 </div>
                 <select id="kenBurnsSpeedSelect">
@@ -1323,18 +1335,27 @@
       </aside>
 
       <!-- Full-Screen Hi-Res Now Playing Stage & Beat-Synced Visualizer -->
-      <div class="now-playing-stage" id="nowPlayingStage" role="dialog" aria-modal="true" data-stage-mode="cinema" aria-labelledby="stageTrackTitle" hidden>
+      <div class="now-playing-stage" id="nowPlayingStage" role="dialog" aria-modal="true" data-stage-mode="cinema" data-stage-weather="none" aria-labelledby="stageTrackTitle" hidden>
         <div class="stage-shell" id="stageShell">
           <div class="stage-backdrop" id="stageBackdrop" aria-hidden="true"></div>
           <div class="stage-vignette" aria-hidden="true"></div>
+          <canvas class="stage-weather-canvas" id="stageWeatherCanvas" aria-hidden="true"></canvas>
           <canvas class="stage-halo-canvas" id="stageHaloCanvas" aria-hidden="true"></canvas>
 
           <header class="stage-hud-top">
             <img class="stage-brand-logo" src="/assets/recorder-logo-light.svg?v=3" alt="Recorder" width="112" height="28" />
-            <div class="stage-mode-switcher" role="group" aria-label="Visual effect mode">
-              <button class="stage-mode-pill is-active" type="button" data-stage-mode-choice="cinema" aria-pressed="true">Cinema</button>
-              <button class="stage-mode-pill" type="button" data-stage-mode-choice="waveform" aria-pressed="false">Waveform</button>
-              <button class="stage-mode-pill" type="button" data-stage-mode-choice="halo" aria-pressed="false">Halo</button>
+            <div class="stage-hud-switchers">
+              <div class="stage-mode-switcher" role="group" aria-label="Visual effect mode">
+                <button class="stage-mode-pill is-active" type="button" data-stage-mode-choice="cinema" aria-pressed="true">Cinema</button>
+                <button class="stage-mode-pill" type="button" data-stage-mode-choice="waveform" aria-pressed="false">Waveform</button>
+                <button class="stage-mode-pill" type="button" data-stage-mode-choice="halo" aria-pressed="false">Halo</button>
+              </div>
+              <div class="stage-mode-switcher stage-weather-switcher" role="group" aria-label="Atmospheric weather overlay">
+                <button class="stage-mode-pill is-active" type="button" data-stage-weather-choice="none" aria-pressed="true" title="Clear sky">Clear</button>
+                <button class="stage-mode-pill" type="button" data-stage-weather-choice="aurora" aria-pressed="false" title="Aurora Borealis">Aurora</button>
+                <button class="stage-mode-pill" type="button" data-stage-weather-choice="snow" aria-pressed="false" title="Nordic snow">Snow</button>
+                <button class="stage-mode-pill" type="button" data-stage-weather-choice="rain" aria-pressed="false" title="Night rain">Rain</button>
+              </div>
             </div>
             <div class="stage-top-actions">
               <button class="stage-icon-btn" id="stageFullscreenButton" type="button" aria-label="Toggle fullscreen" title="Fullscreen">

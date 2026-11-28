@@ -4516,6 +4516,7 @@ function initNowPlayingStage() {
   const titleEl = document.querySelector("#stageTrackTitle");
   const waveCanvas = document.querySelector("#stageWaveformCanvas");
   const haloCanvas = document.querySelector("#stageHaloCanvas");
+  const weatherCanvas = document.querySelector("#stageWeatherCanvas");
   const timeCurrentEl = document.querySelector("#stageTimeCurrent");
   const timeTotalEl = document.querySelector("#stageTimeTotal");
   const progressTrack = document.querySelector("#stageProgressTrack");
@@ -4524,10 +4525,12 @@ function initNowPlayingStage() {
   const playBtn = document.querySelector("#stagePlayButton");
   const nextBtn = document.querySelector("#stageNextButton");
   const modeButtons = [...document.querySelectorAll("[data-stage-mode-choice]")];
+  const weatherButtons = [...document.querySelectorAll("[data-stage-weather-choice]")];
   if (!dialog || !openBtn || !waveCanvas || !haloCanvas) return;
 
   const waveCtx = waveCanvas.getContext("2d");
   const haloCtx = haloCanvas.getContext("2d");
+  const weatherCtx = weatherCanvas ? weatherCanvas.getContext("2d") : null;
   let rafId = null;
   let hudTimer = null;
   let smoothBeat = 0;
@@ -4535,6 +4538,177 @@ function initNowPlayingStage() {
   let lastBeatTime = 0;
   const rings = [];
   const splashes = [];
+
+  // Organic weather particle pools (initialized lazily)
+  const snowFlakes = Array.from({ length: 95 }, () => {
+    const depth = Math.random(); // 0 = far/tiny, 1 = near/bokeh
+    return {
+      x: Math.random(),
+      y: Math.random(),
+      depth,
+      radius: 0.9 + depth * depth * 5.2,
+      speedY: 0.00045 + depth * 0.00145,
+      swayAmp: 0.00025 + Math.random() * 0.00065,
+      swayPhase: Math.random() * Math.PI * 2,
+      alpha: 0.22 + depth * 0.52,
+    };
+  });
+  const rainDrops = Array.from({ length: 115 }, () => {
+    const depth = Math.random();
+    return {
+      x: Math.random(),
+      y: Math.random(),
+      depth,
+      len: 14 + depth * 24,
+      speedY: 0.011 + depth * 0.016,
+      alpha: 0.09 + depth * 0.2,
+    };
+  });
+  const rainRipples = [];
+
+  const setWeather = (weather) => {
+    const valid = ["none", "aurora", "snow", "rain"].includes(weather) ? weather : "none";
+    dialog.dataset.stageWeather = valid;
+    for (const btn of weatherButtons) {
+      const active = btn.dataset.stageWeatherChoice === valid;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+    const selectEl = document.querySelector("#stageWeatherSelect");
+    if (selectEl) selectEl.value = valid;
+    try {
+      window.localStorage.setItem("rynell.stageWeather", valid);
+    } catch {
+      // Ignore storage restrictions.
+    }
+  };
+  window.setRecorderStageWeather = setWeather;
+  try {
+    setWeather(window.localStorage.getItem("rynell.stageWeather") || "none");
+  } catch {
+    setWeather("none");
+  }
+  for (const btn of weatherButtons) {
+    btn.addEventListener("click", () => setWeather(btn.dataset.stageWeatherChoice));
+  }
+
+  const drawWeatherOverlay = (now, beat, energy, dpr) => {
+    if (!weatherCanvas || !weatherCtx) return;
+    const weather = dialog.dataset.stageWeather || "none";
+    const ww = Math.max(1, Math.floor(weatherCanvas.clientWidth * dpr));
+    const wh = Math.max(1, Math.floor(weatherCanvas.clientHeight * dpr));
+    if (weatherCanvas.width !== ww || weatherCanvas.height !== wh) {
+      weatherCanvas.width = ww;
+      weatherCanvas.height = wh;
+    }
+    weatherCtx.clearRect(0, 0, ww, wh);
+    if (weather === "none") return;
+
+    const t = now * 0.001;
+    if (weather === "aurora") {
+      // Sky-confined Aurora Borealis: 3 translucent silk curtains strictly in the upper sky (0% -> 48% height)
+      weatherCtx.save();
+      weatherCtx.globalCompositeOperation = "screen";
+      const curtains = [
+        { baseY: 0.14, height: 0.30, freq: 2.2, speed: 0.22, phase: 0.0, core: "rgba(76, 224, 179, 0.24)", tip: "rgba(125, 91, 166, 0.14)" },
+        { baseY: 0.19, height: 0.26, freq: 3.1, speed: -0.17, phase: 2.1, core: "rgba(145, 189, 181, 0.22)", tip: "rgba(88, 130, 193, 0.12)" },
+        { baseY: 0.10, height: 0.24, freq: 1.7, speed: 0.14, phase: 4.3, core: "rgba(47, 198, 152, 0.18)", tip: "rgba(154, 106, 176, 0.11)" },
+      ];
+      const cols = 64;
+      const colW = ww / cols + 1.5 * dpr;
+      const glowBoost = 0.82 + energy * 0.42 + beat * 0.28;
+
+      for (const c of curtains) {
+        for (let i = 0; i < cols; i += 1) {
+          const u = i / (cols - 1);
+          const edgeFade = Math.sin(u * Math.PI);
+          const shimmer = 0.55 + 0.45 * Math.sin(u * 14 + t * c.speed * 4.5 + c.phase);
+          const waveY = (c.baseY + Math.sin(u * Math.PI * c.freq + t * c.speed + c.phase) * 0.055 + Math.cos(u * 5 - t * 0.19) * 0.025) * wh;
+          const bandH = c.height * wh * (0.72 + shimmer * 0.45) * (0.9 + beat * 0.16);
+          const topY = Math.max(0, waveY - bandH * 0.35);
+          const botY = Math.min(wh * 0.54, topY + bandH);
+          if (botY <= topY) continue;
+
+          const grad = weatherCtx.createLinearGradient(0, topY, 0, botY);
+          grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+          grad.addColorStop(0.24, c.tip);
+          grad.addColorStop(0.62, c.core);
+          grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+          weatherCtx.globalAlpha = Math.min(1, edgeFade * shimmer * glowBoost);
+          weatherCtx.fillStyle = grad;
+          weatherCtx.fillRect(u * ww - colW * 0.5, topY, colW, botY - topY);
+        }
+      }
+      weatherCtx.restore();
+      return;
+    }
+
+    if (weather === "snow") {
+      // Soft 3-plane camera-lens bokeh snow with gentle sinusoidal wind sway
+      const gust = Math.sin(t * 0.35) * 0.00045 + beat * 0.0003;
+      for (const f of snowFlakes) {
+        f.y += f.speedY * (0.92 + energy * 0.25);
+        f.x += Math.sin(t * 0.8 + f.swayPhase) * f.swayAmp + gust * (0.4 + f.depth);
+        if (f.y > 1.03) { f.y = -0.03; f.x = Math.random(); }
+        if (f.x > 1.03) f.x = -0.03;
+        if (f.x < -0.03) f.x = 1.03;
+
+        const px = f.x * ww;
+        const py = f.y * wh;
+        const r = f.radius * dpr;
+        const grad = weatherCtx.createRadialGradient(px, py, 0, px, py, r * 1.9);
+        grad.addColorStop(0, `rgba(255, 248, 238, ${f.alpha})`);
+        grad.addColorStop(0.55, `rgba(245, 235, 220, ${(f.alpha * 0.45).toFixed(3)})`);
+        grad.addColorStop(1, "rgba(245, 235, 220, 0)");
+        weatherCtx.fillStyle = grad;
+        weatherCtx.beginPath();
+        weatherCtx.arc(px, py, r * 1.9, 0, Math.PI * 2);
+        weatherCtx.fill();
+      }
+      return;
+    }
+
+    if (weather === "rain") {
+      // Fine slanted Nordic night rain streaks + subtle lower-edge mist ripples
+      weatherCtx.lineCap = "round";
+      const slantX = -0.17;
+      for (const d of rainDrops) {
+        d.y += d.speedY * (0.95 + energy * 0.18);
+        d.x += d.speedY * slantX * 0.65;
+        if (d.y > 1.04) {
+          if (Math.random() < 0.18 && rainRipples.length < 18) {
+            rainRipples.push({ x: d.x, y: 0.84 + Math.random() * 0.13, r: 2, alpha: 0.26 });
+          }
+          d.y = -0.05 - Math.random() * 0.08;
+          d.x = Math.random() * 1.15;
+        }
+        const x1 = d.x * ww;
+        const y1 = d.y * wh;
+        const len = d.len * dpr;
+        weatherCtx.strokeStyle = `rgba(235, 238, 242, ${d.alpha})`;
+        weatherCtx.lineWidth = (0.7 + d.depth * 0.7) * dpr;
+        weatherCtx.beginPath();
+        weatherCtx.moveTo(x1, y1);
+        weatherCtx.lineTo(x1 + len * slantX, y1 + len);
+        weatherCtx.stroke();
+      }
+      for (let i = rainRipples.length - 1; i >= 0; i -= 1) {
+        const rp = rainRipples[i];
+        rp.r += 0.45 * dpr;
+        rp.alpha *= 0.94;
+        if (rp.alpha < 0.015) {
+          rainRipples.splice(i, 1);
+          continue;
+        }
+        weatherCtx.strokeStyle = `rgba(245, 235, 220, ${rp.alpha.toFixed(3)})`;
+        weatherCtx.lineWidth = 1 * dpr;
+        weatherCtx.beginPath();
+        weatherCtx.ellipse(rp.x * ww, rp.y * wh, rp.r * 2.2, rp.r * 0.55, 0, 0, Math.PI * 2);
+        weatherCtx.stroke();
+      }
+    }
+  };
 
   const spawnBeatSplashes = (intensity, waveOriginY = 0.74) => {
     const scale = Math.max(0, Number(studioState.settings.splashIntensity) || 0) / 100;
@@ -4731,8 +4905,9 @@ function initNowPlayingStage() {
     shell?.style.setProperty("--beat", beat.toFixed(3));
     shell?.style.setProperty("--energy", energy.toFixed(3));
 
-    // 1. Draw beat-synced Halo rings on full-screen halo canvas
+    // 1. Draw atmospheric weather overlay (Aurora / Snow / Rain) & beat-synced Halo rings
     const dpr = Math.min(2, window.devicePixelRatio || 1);
+    drawWeatherOverlay(now, beat, energy, dpr);
     const hw = Math.max(1, Math.floor(haloCanvas.clientWidth * dpr));
     const hh = Math.max(1, Math.floor(haloCanvas.clientHeight * dpr));
     if (haloCanvas.width !== hw || haloCanvas.height !== hh) {
@@ -4990,6 +5165,7 @@ function initSettingsPanel() {
   const sleepTimerSelect = document.querySelector("#sleepTimerSelect");
   const sleepTimerReadout = document.querySelector("#sleepTimerReadout");
   const stageModeSelect = document.querySelector("#defaultStageModeSelect");
+  const stageWeatherSelect = document.querySelector("#stageWeatherSelect");
   const kenBurnsSelect = document.querySelector("#kenBurnsSpeedSelect");
   const splashRange = document.querySelector("#splashIntensityRange");
   const splashValue = document.querySelector("#splashIntensityValue");
@@ -5060,6 +5236,10 @@ function initSettingsPanel() {
     if (stageModeSelect) {
       const savedMode = window.localStorage.getItem("rynell.stageMode") || "cinema";
       stageModeSelect.value = ["cinema", "waveform", "halo"].includes(savedMode) ? savedMode : "cinema";
+    }
+    if (stageWeatherSelect) {
+      const savedWeather = window.localStorage.getItem("rynell.stageWeather") || "none";
+      stageWeatherSelect.value = ["none", "aurora", "snow", "rain"].includes(savedWeather) ? savedWeather : "none";
     }
     if (kenBurnsSelect) kenBurnsSelect.value = studioState.settings.kenBurnsSpeed;
     if (splashRange) splashRange.value = String(studioState.settings.splashIntensity);
@@ -5337,6 +5517,11 @@ function initSettingsPanel() {
       btn.setAttribute("aria-pressed", String(active));
     });
   });
+  stageWeatherSelect?.addEventListener("change", () => {
+    if (typeof window.setRecorderStageWeather === "function") {
+      window.setRecorderStageWeather(stageWeatherSelect.value);
+    }
+  });
   kenBurnsSelect?.addEventListener("change", () => {
     studioState.settings.kenBurnsSpeed = kenBurnsSelect.value;
     saveSettings();
@@ -5383,6 +5568,7 @@ function initSettingsPanel() {
     studioState.shuffleHistory.clear();
     saveSettings();
     try { window.localStorage.setItem("rynell.stageMode", "cinema"); } catch { /* ignore */ }
+    if (typeof window.setRecorderStageWeather === "function") window.setRecorderStageWeather("none");
     syncUi();
     applyStagePanSpeed();
     applyStudioEq();

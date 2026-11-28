@@ -619,7 +619,7 @@ export default {
       const trackId = pathname.slice("/api/library/".length, -"/thumb".length);
       const track = await env.DB.prepare("SELECT id, title, filename, thumb_media_id FROM library_tracks WHERE id = ?").bind(trackId).first();
       if (!track) return jsonResponse({ error: "Library track not found." }, 404);
-      const thumbMediaId = await generateTrackThumbnail(env, track.filename || track.title, null, true);
+      const thumbMediaId = await generateTrackThumbnail(env, track.title || track.filename, null, true);
       if (!thumbMediaId) return jsonResponse({ error: "Could not generate AI thumbnail." }, 502);
       await env.DB.prepare("UPDATE library_tracks SET thumb_media_id = ? WHERE id = ?").bind(thumbMediaId, trackId).run();
       if (track.thumb_media_id && track.thumb_media_id !== thumbMediaId) {
