@@ -2514,14 +2514,14 @@ async function loadSavedMediaSource(mediaId, name) {
   }
 }
 
-async function addFileToSavedLibrary(file, sourceKind = "uploaded") {
+async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title } = {}) {
   if (!studioState.dbAvailable) {
     studioToast("Start with `npm run dev` (Cloudflare Wrangler) to persist files in D1.");
     return null;
   }
   const form = new FormData();
   form.append("file", file, file.name);
-  form.append("title", file.name.replace(/\.[^.]+$/, ""));
+  form.append("title", (title || file.name.replace(/\.[^.]+$/, "")).trim());
   form.append("sourceKind", sourceKind);
   if (studioState.currentProjectId) form.append("projectId", studioState.currentProjectId);
   const response = await fetch("/api/library", { method: "POST", body: form });
@@ -4135,10 +4135,21 @@ function renderDiscoveredSourceTracks(discovery) {
 
     const thumbWrap = document.createElement("div");
     thumbWrap.className = "track-thumb-wrap";
-    const placeholder = document.createElement("div");
-    placeholder.className = "track-thumb-button";
-    placeholder.textContent = track.filename.split(".").pop()?.toUpperCase().slice(0, 4) || "AUD";
-    thumbWrap.append(placeholder);
+    if (track.artworkUrl) {
+      const img = document.createElement("img");
+      img.className = "track-thumb";
+      img.src = track.artworkUrl;
+      img.alt = `Cover art for ${track.title}`;
+      img.width = 52;
+      img.height = 52;
+      img.loading = "lazy";
+      thumbWrap.append(img);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = "track-thumb-button";
+      placeholder.textContent = (track.downloadFilename || track.filename).split(".").pop()?.toUpperCase().slice(0, 4) || "AUD";
+      thumbWrap.append(placeholder);
+    }
 
     const titleWrap = document.createElement("div");
     titleWrap.className = "track-title";
@@ -4166,17 +4177,40 @@ function renderDiscoveredSourceTracks(discovery) {
 
     const durStat = document.createElement("div");
     durStat.className = "track-stat";
-    durStat.innerHTML = '<span>Length</span><strong class="track-duration">—</strong>';
+    const durText = Number.isFinite(track.durationSec)
+      ? `${Math.floor(track.durationSec / 60)}:${String(Math.floor(track.durationSec % 60)).padStart(2, "0")}`
+      : "—";
+    durStat.innerHTML = `<span>Length</span><strong class="track-duration">${durText}</strong>`;
 
     const sizeStat = document.createElement("div");
     sizeStat.className = "track-stat";
-    sizeStat.innerHTML = `<span>Source</span><strong>${track.sizeBytes ? humanFileSize(track.sizeBytes) : "URL"}</strong>`;
+    sizeStat.innerHTML = `<span>Source</span><strong>${track.sizeBytes ? humanFileSize(track.sizeBytes) : (track.sourceLabel || "URL")}</strong>`;
 
     const download = document.createElement("a");
     download.className = "track-download";
     download.href = track.downloadUrl;
-    download.download = track.filename;
-    download.textContent = "Download";
+    download.download = track.downloadFilename || track.filename;
+    download.textContent = studioState.dbAvailable ? "Save" : "Download";
+    if (studioState.dbAvailable) {
+      download.addEventListener("click", async (event) => {
+        event.preventDefault();
+        download.textContent = "Saving…";
+        try {
+          const res = await fetch(track.proxyUrl);
+          if (!res.ok) throw new Error(`Audio returned ${res.status}`);
+          const blob = await res.blob();
+          const fileObj = new File([blob], track.downloadFilename || track.filename, { type: blob.type || track.mimeType || "audio/mp4" });
+          const saved = await addFileToSavedLibrary(fileObj, "imported", { title: track.artist ? `${track.title} — ${track.artist}` : track.title });
+          if (saved) {
+            download.textContent = "Saved ✓";
+            studioToast(`Saved "${saved.title}" to your Cloudflare D1 library.`);
+          }
+        } catch (error) {
+          download.textContent = "Save";
+          studioToast(`Could not save track: ${error.message}`);
+        }
+      });
+    }
 
     const analyzeBtn = document.createElement("button");
     analyzeBtn.className = "track-analyze";

@@ -888,6 +888,178 @@ export default {
       }
     }
 
+async function lookupItunesPreview(query) {
+  try {
+    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=1`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hit = (data.results || []).find((item) => item.previewUrl);
+    if (!hit) return null;
+    return {
+      previewUrl: hit.previewUrl,
+      artworkUrl: hit.artworkUrl100 ? hit.artworkUrl100.replace(/100x100bb/i, "1000x1000bb") : null,
+      artist: hit.artistName || "",
+      trackName: hit.trackName || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function discoverAppleMusic(target) {
+  const songParam = target.searchParams.get("i");
+  const pathMatch = target.pathname.match(/\/(?:song|album|music-video)\/(?:[^/]+\/)?(?:id)?(\d+)/i);
+  const lookupId = songParam || pathMatch?.[1] || target.pathname.match(/(\d{6,})/)?.[1];
+  if (!lookupId) return null;
+
+  const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(lookupId)}&entity=song&limit=50`);
+  if (!res.ok) return null;
+  const data = await res.json();
+  const results = Array.isArray(data.results) ? data.results : [];
+  const collection = results.find((item) => item.wrapperType === "collection");
+  const songs = results.filter((item) => item.previewUrl);
+  if (!songs.length) return null;
+
+  const sourceTitle = collection?.collectionName
+    ? `${collection.collectionName}${collection.artistName ? ` — ${collection.artistName}` : ""}`
+    : `${songs[0].trackName || "Apple Music"}${songs[0].artistName ? ` — ${songs[0].artistName}` : ""}`;
+
+  return {
+    kind: "apple-music",
+    sourceTitle,
+    sourceHost: "Apple Music · Previews",
+    sourceUrl: target.href,
+    tracks: songs.map((song) => {
+      const title = song.trackName || "Untitled track";
+      const artist = song.artistName || "";
+      const safeFile = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "preview"}.m4a`;
+      const artworkUrl = song.artworkUrl100 ? song.artworkUrl100.replace(/100x100bb/i, "1000x1000bb") : null;
+      return {
+        title,
+        artist,
+        filename: artist ? `${artist} · 30s preview` : safeFile,
+        downloadFilename: safeFile,
+        url: song.previewUrl,
+        proxyUrl: `/api/proxy-audio?url=${encodeURIComponent(song.previewUrl)}`,
+        downloadUrl: `/api/proxy-audio?url=${encodeURIComponent(song.previewUrl)}&download=1`,
+        artworkUrl,
+        durationSec: 30,
+        sourceLabel: "Apple 30s",
+        mimeType: "audio/mp4",
+      };
+    }),
+  };
+}
+
+async function discoverSpotify(target) {
+  const match = target.pathname.match(/\/(track|album|playlist)\/([a-zA-Z0-9]+)/);
+  if (!match) return null;
+  const [, kind, id] = match;
+  let sourceTitle = "Spotify";
+  let coverFallback = null;
+  const rawEntries = [];
+
+  // 1. Try Spotify's public embed page (__NEXT_DATA__ contains tracklist + preview URLs + hi-res cover art)
+  try {
+    const embedRes = await fetch(`https://open.spotify.com/embed/${kind}/${id}`, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (embedRes.ok) {
+      const html = await embedRes.text();
+      const nextDataMatch = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      if (nextDataMatch) {
+        const parsed = JSON.parse(nextDataMatch[1]);
+        const entity = parsed?.props?.pageProps?.state?.data?.entity;
+        if (entity) {
+          sourceTitle = entity.name || entity.title || sourceTitle;
+          const imgs = entity.visualIdentity?.image || entity.coverArt?.sources || [];
+          if (imgs.length) coverFallback = imgs[0].url || null;
+          if (kind === "track") {
+            const artist = (entity.artists || []).map((a) => a.name).filter(Boolean).join(", ");
+            rawEntries.push({
+              title: entity.name || entity.title || "Spotify Track",
+              artist,
+              previewUrl: entity.audioPreview?.url || null,
+              artworkUrl: coverFallback,
+            });
+          } else if (Array.isArray(entity.trackList)) {
+            for (const item of entity.trackList.slice(0, 20)) {
+              rawEntries.push({
+                title: item.title || "Untitled track",
+                artist: item.subtitle || "",
+                previewUrl: item.audioPreview?.url || null,
+                artworkUrl: coverFallback,
+              });
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to oEmbed fallback.
+  }
+
+  // 2. Fallback to Spotify oEmbed if embed markup didn't yield tracks
+  if (!rawEntries.length) {
+    try {
+      const oembedRes = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(target.href)}`);
+      if (oembedRes.ok) {
+        const oembed = await oembedRes.json();
+        sourceTitle = oembed.title || sourceTitle;
+        coverFallback = oembed.thumbnail_url || coverFallback;
+        rawEntries.push({
+          title: oembed.title || "Spotify Track",
+          artist: "",
+          previewUrl: null,
+          artworkUrl: coverFallback,
+        });
+      }
+    } catch {
+      // Ignore oEmbed errors.
+    }
+  }
+
+  if (!rawEntries.length) return null;
+
+  // Fill any missing previews + upgrade to 1000x1000 artwork via Apple's free iTunes Search API
+  const resolved = await Promise.all(rawEntries.map(async (entry) => {
+    let previewUrl = entry.previewUrl;
+    let artworkUrl = entry.artworkUrl || coverFallback;
+    if (!previewUrl) {
+      const hit = await lookupItunesPreview(`${entry.title} ${entry.artist}`.trim());
+      if (hit) {
+        previewUrl = hit.previewUrl;
+        if (hit.artworkUrl) artworkUrl = hit.artworkUrl;
+      }
+    }
+    if (!previewUrl) return null;
+    const ext = previewUrl.includes(".m4a") ? "m4a" : "mp3";
+    const safeFile = `${entry.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "preview"}.${ext}`;
+    return {
+      title: entry.title,
+      artist: entry.artist,
+      filename: entry.artist ? `${entry.artist} · 30s preview` : safeFile,
+      downloadFilename: safeFile,
+      url: previewUrl,
+      proxyUrl: `/api/proxy-audio?url=${encodeURIComponent(previewUrl)}`,
+      downloadUrl: `/api/proxy-audio?url=${encodeURIComponent(previewUrl)}&download=1`,
+      artworkUrl,
+      durationSec: 30,
+      sourceLabel: "Spotify 30s",
+      mimeType: ext === "m4a" ? "audio/mp4" : "audio/mpeg",
+    };
+  }));
+
+  const tracks = resolved.filter(Boolean);
+  return {
+    kind: "spotify",
+    sourceTitle,
+    sourceHost: "Spotify · Previews",
+    sourceUrl: target.href,
+    tracks,
+  };
+}
+
     // --- Dynamic URL Audio Discovery, Proxy & ZIP ---
     if (pathname === "/api/discover" && request.method === "GET") {
       const target = isSafePublicHttpUrl(url.searchParams.get("url") || "");
@@ -895,6 +1067,15 @@ export default {
         return jsonResponse({ error: "Enter a valid public http:// or https:// URL." }, 400);
       }
       try {
+        const host = target.hostname.toLowerCase();
+        if (host.includes("music.apple.com") || host.includes("itunes.apple.com")) {
+          const appleDiscovery = await discoverAppleMusic(target);
+          if (appleDiscovery) return jsonResponse(appleDiscovery);
+        }
+        if (host.includes("open.spotify.com")) {
+          const spotifyDiscovery = await discoverSpotify(target);
+          if (spotifyDiscovery) return jsonResponse(spotifyDiscovery);
+        }
         const upstream = await fetch(target.href, {
           headers: { Accept: "text/html,application/json,audio/*,*/*;q=0.8" },
           redirect: "follow",
