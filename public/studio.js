@@ -4155,7 +4155,7 @@ function initNowPlayingStage() {
   };
 
   const setMode = (mode) => {
-    const valid = ["waveform", "cinema", "halo"].includes(mode) ? mode : "waveform";
+    const valid = ["cinema", "waveform", "halo"].includes(mode) ? mode : "cinema";
     dialog.dataset.stageMode = valid;
     for (const btn of modeButtons) {
       const active = btn.dataset.stageModeChoice === valid;
@@ -4169,9 +4169,9 @@ function initNowPlayingStage() {
     }
   };
   try {
-    setMode(window.localStorage.getItem("rynell.stageMode") || "waveform");
+    setMode(window.localStorage.getItem("rynell.stageMode") || "cinema");
   } catch {
-    setMode("waveform");
+    setMode("cinema");
   }
   for (const btn of modeButtons) {
     btn.addEventListener("click", () => setMode(btn.dataset.stageModeChoice));
@@ -4448,10 +4448,43 @@ function initNowPlayingStage() {
     if (!rafId) rafId = window.requestAnimationFrame(drawFrame);
   };
 
+  const getFullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+
+  const syncFullscreenButton = () => {
+    if (!fullscreenBtn) return;
+    const isFs = Boolean(getFullscreenElement());
+    fullscreenBtn.setAttribute("aria-pressed", String(isFs));
+    fullscreenBtn.title = isFs ? "Exit fullscreen (F)" : "Enter fullscreen (F)";
+    fullscreenBtn.innerHTML = isFs
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6m10-10h-6V4M14 10l7-7M10 14l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  };
+
+  const toggleStageFullscreen = async () => {
+    if (getFullscreenElement()) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFn) await Promise.resolve(exitFn.call(document)).catch(() => {});
+      return;
+    }
+    // Use documentElement first for reliable true macOS/Safari fullscreen while <dialog> stays top-layer
+    const targets = [document.documentElement, shell, dialog].filter(Boolean);
+    for (const target of targets) {
+      const reqFn = target.requestFullscreen || target.webkitRequestFullscreen;
+      if (!reqFn) continue;
+      try {
+        await Promise.resolve(reqFn.call(target));
+        return;
+      } catch {
+        // Try next fullscreen target.
+      }
+    }
+  };
+
   const closeStage = () => {
     window.clearTimeout(hudTimer);
-    if (document.fullscreenElement === dialog) {
-      document.exitFullscreen().catch(() => {});
+    if (getFullscreenElement()) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFn) Promise.resolve(exitFn.call(document)).catch(() => {});
     }
     if (dialog.open) dialog.close();
     if (rafId) {
@@ -4464,6 +4497,10 @@ function initNowPlayingStage() {
   closeBtn?.addEventListener("click", closeStage);
   dialog.addEventListener("close", () => {
     window.clearTimeout(hudTimer);
+    if (getFullscreenElement()) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFn) Promise.resolve(exitFn.call(document)).catch(() => {});
+    }
     if (rafId) {
       window.cancelAnimationFrame(rafId);
       rafId = null;
@@ -4472,13 +4509,9 @@ function initNowPlayingStage() {
   dialog.addEventListener("pointermove", revealHud);
   dialog.addEventListener("pointerdown", revealHud);
 
-  fullscreenBtn?.addEventListener("click", () => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else if (typeof dialog.requestFullscreen === "function") {
-      dialog.requestFullscreen().catch(() => {});
-    }
-  });
+  document.addEventListener("fullscreenchange", syncFullscreenButton);
+  document.addEventListener("webkitfullscreenchange", syncFullscreenButton);
+  fullscreenBtn?.addEventListener("click", toggleStageFullscreen);
 
   prevBtn?.addEventListener("click", () => stepLibraryTrack(-1));
   nextBtn?.addEventListener("click", () => stepLibraryTrack(1));
