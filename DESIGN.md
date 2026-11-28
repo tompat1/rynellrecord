@@ -1,9 +1,22 @@
 # Recorder — Design Makeover & Agent Execution Contract
 
-Version: 1.0 · 27 November 2026  
+Version: 2.0 · 28 November 2026  
 Owner: Thomas Rynell  
 Product: Recorder · brand family: Picker / Rynell  
 Purpose: implement the supplied Recorder design system in the existing application while preserving its audio, project and composition functionality.
+
+## 0. Brand Refresh · v2 (Authoritative Brand Masters)
+
+> Source package archived in `design/brand-v2/` (`DESIGN.md`, `Recorder-Brand-Guide-v2.pdf`, `Recorder-Brand-Guide-v2.png`, `tokens.css`, `tokens.json`) and deployed in `public/assets/`.
+
+- **Master logos**: `public/assets/recorder-logo-dark.svg` (light/cream surfaces) and `public/assets/recorder-logo-light.svg` (espresso/dark surfaces) are the authoritative masters with outlined lettering. Do not substitute a font, stretch the logo, or redraw the `R`; preserve the intentionally clipped baseline of the supplied `R` and leave at least one play-triangle width of clear space.
+- **Reusable marks & waveforms**: Four isolated `R` marks (`recorder-mark-*.svg`), four app icon colorways (`app-icon-*.svg` + PNG sizes), root favicons (`public/favicon.ico`, `public/favicon.svg`), and three decorative waveform treatments (`recorder-waveform-dark.svg`, `recorder-waveform-light.svg`, `recorder-waveform-mono.svg` + lockups). Keep the orange highlighted waveform box and both selection handles visible together.
+- **Official v2 palette (`design/brand-v2/tokens.css` & `tokens.json`)**:
+  - Espresso: `#281B16` (`--recorder-espresso`)
+  - Cream: `#F5EBDC` (`--recorder-cream`)
+  - Studio orange: `#FF742E` (`--recorder-orange`)
+  - Muted teal: `#91BDB5` (`--recorder-teal`)
+- **Merch execution**: Use supplied SVG masters for print/embroidery production artwork; product photographs in `public/merch/*.webp` (55 v2 colorways across 14 products) are visual previews.
 
 > **Agent instruction:** Read this document fully, inspect the actual repository, then execute the makeover in verified increments. Use the supplied design assets as references and preserve working application services. Do not replace the production app with the demonstration prototype. Finish with a working, reviewed change and an evidence-based handoff.
 

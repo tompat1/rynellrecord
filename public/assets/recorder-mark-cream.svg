@@ -1,1 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 116"><path fill="#F5EBDC" fill-rule="evenodd" d="M12 8H58C82 8 96 22 96 43C96 59 88 70 74 76L100 108H66L46 81H38V108H12Z M40 30V60L66 45Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 8 88 90"><defs><clipPath id="r-clip"><path d="M12 8H100V98H12Z"/></clipPath></defs><path clip-path="url(#r-clip)" fill="#F5EBDC" fill-rule="evenodd" d="M12,8L58,8C82,8 96,22 96,43C96,59 88,70 74,76L100,108L66,108L46,81L38,81L38,108L12,108L12,8ZM40,30L40,60L66,45L40,30Z"/></svg>

@@ -2630,7 +2630,7 @@ try {
   applyTheme("daylight");
 }
 
-// --- Recorder Merch Store (14 unique products, 51 colorway WebP photos), Zoom/Pan Lightbox & Checkout Bag ---
+// --- Recorder Merch Store (14 unique products, 55 colorway WebP photos), Zoom/Pan Lightbox & Checkout Bag ---
 const MERCH_CATALOG = [
   {
     id: "waveform-heavy-tee",
@@ -2641,10 +2641,10 @@ const MERCH_CATALOG = [
     desc: "Relaxed-fit heavyweight cotton tee featuring the signature R/play mark, “Keep the passing sound.” editorial script, and an orange-highlighted audio waveform print.",
     sizes: ["XS", "S", "M", "L", "XL", "XXL"],
     colors: [
-      { name: "Espresso", hex: "#281B16", image: "/merch/premium-recorder-play-logo-t-shirt-2.webp" },
-      { name: "Cream", hex: "#F5F0E8", image: "/merch/premium-recorder-t-shirt-with-play-logo-1.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-recorder-r-play-t-shirt-3.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/recorder-r-play-premium-graphic-tee-4.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/t-shirt-espresso.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/t-shirt-cream.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/t-shirt-teal.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/t-shirt-orange.webp" },
     ],
   },
   {
@@ -2656,8 +2656,8 @@ const MERCH_CATALOG = [
     desc: "Clean everyday studio tee with the crisp orange R/play Recorder lockup printed across the chest and a woven neck label.",
     sizes: ["XS", "S", "M", "L", "XL", "XXL"],
     colors: [
-      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-t-shirt-with-orange-recorder-logo-1.webp" },
-      { name: "Studio White", hex: "#FAF8F5", image: "/merch/recorder-white-tee-with-orange-chest-logo-2.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/t-shirt-black-classic.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/t-shirt-white-classic.webp" },
     ],
   },
   {
@@ -2669,10 +2669,10 @@ const MERCH_CATALOG = [
     desc: "Structured French terry crewneck sweatshirt with full-front R/play waveform graphic and an embroidered R cuff detail.",
     sizes: ["S", "M", "L", "XL", "XXL"],
     colors: [
-      { name: "Espresso", hex: "#281B16", image: "/merch/recorder-espresso-crewneck-with-play-emblem-9.webp" },
-      { name: "Cream", hex: "#F5F0E8", image: "/merch/recorder-crewneck-with-r-play-print-10.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/recorder-crewneck-with-signature-r-play-11.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-recorder-play-crewneck-12.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/sweatshirt-espresso.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/sweatshirt-cream.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/sweatshirt-orange.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/sweatshirt-teal.webp" },
     ],
   },
   {
@@ -2684,8 +2684,8 @@ const MERCH_CATALOG = [
     desc: "Minimal studio pullover sweatshirt with a clean orange R/play chest lockup, rib-knit cuffs, and soft brushed interior.",
     sizes: ["S", "M", "L", "XL", "XXL"],
     colors: [
-      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-sweatshirt-with-orange-recorder-logo-8.webp" },
-      { name: "Studio White", hex: "#FAF8F5", image: "/merch/white-recorder-logo-crewneck-sweatshirt-9.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/sweatshirt-black-classic.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/sweatshirt-white-classic.webp" },
     ],
   },
   {
@@ -2697,12 +2697,12 @@ const MERCH_CATALOG = [
     desc: "Oversized late-night mixing hoodie with double-lined hood, kangaroo pocket, and bold Recorder waveform/logo artwork.",
     sizes: ["S", "M", "L", "XL", "XXL"],
     colors: [
-      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-recorder-hoodie-with-play-graphic-18.webp" },
-      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-hoodie-with-orange-waveform-branding-20.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-r-play-hoodie-rear-view-19.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-r-play-hoodie-back-21.webp" },
-      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-recorder-hoodie-with-orange-back-graphic-11.webp" },
-      { name: "Studio White", hex: "#FAF8F5", image: "/merch/recorder-logo-white-pullover-hoodie-10.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/hoodie-espresso.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/hoodie-cream.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/hoodie-orange.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/hoodie-teal.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/hoodie-black-classic.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/hoodie-white-front.webp" },
     ],
   },
   {
@@ -2714,10 +2714,10 @@ const MERCH_CATALOG = [
     desc: "Breathable textured cotton piqué polo finished with a two-button placket and high-density embroidered R/play chest emblem.",
     sizes: ["S", "M", "L", "XL", "XXL"],
     colors: [
-      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-recorder-pique-polo-14.webp" },
-      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-polo-with-orange-r-embroidery-17.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/muted-teal-polo-espresso-branding-15.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-polo-with-espresso-branding-16.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/polo-espresso.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/polo-cream.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/polo-teal.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/polo-orange.webp" },
     ],
   },
   {
@@ -2729,11 +2729,12 @@ const MERCH_CATALOG = [
     desc: "Unstructured six-panel dad cap with curved brim, contrast woven side tag, and raised R/play front embroidery.",
     sizes: ["One Size (Adjustable)"],
     colors: [
-      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-twill-cap-with-orange-play-embroidery-4.webp" },
-      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-colorway-with-espresso-orange-branding-9.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-signature-collection-12.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-product-set-with-espresso-accents-11.webp" },
-      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-cap-with-orange-r-embroidery-3.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/cap-espresso.webp" },
+      { name: "Espresso Minimal", hex: "#3B2820", image: "/merch/cap-espresso-minimal.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/cap-cream.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/cap-orange.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/cap-teal.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/cap-black-classic.webp" },
     ],
   },
   {
@@ -2745,9 +2746,9 @@ const MERCH_CATALOG = [
     desc: "Warm fisherman-cuff rib-knit beanie built for cold-morning field recording, topped with an embroidered Recorder emblem.",
     sizes: ["One Size"],
     colors: [
-      { name: "Pitch Black", hex: "#1A1817", image: "/merch/black-rib-knit-beanie-with-embroidered-recorder-logo-13.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-recorder-beanie-with-espresso-logo-14.webp" },
-      { name: "Studio White", hex: "#FAF8F5", image: "/merch/white-recorder-beanie-orange-play-icon-15.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/beanie-black.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/beanie-orange.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/beanie-white.webp" },
     ],
   },
   {
@@ -2759,12 +2760,13 @@ const MERCH_CATALOG = [
     desc: "Gusseted heavyweight canvas record bag sized for 12-inch vinyl, headphones, and field gear with screen-printed Recorder graphics.",
     sizes: ["One Size (15L)"],
     colors: [
-      { name: "Cream Waveform", hex: "#F5F0E8", image: "/merch/cream-recorder-tote-with-waveform-graphic-2.webp" },
-      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-variant-with-orange-and-cream-accents-4.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-colorway-with-espresso-accents-5.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-colorway-with-espresso-and-orange-accents-6.webp" },
-      { name: "Pitch Black", hex: "#1A1817", image: "/merch/recorder-black-canvas-tote-with-orange-logo-4.webp" },
-      { name: "Cream Editorial", hex: "#EFE7DB", image: "/merch/recorder-canvas-tote-with-bold-editorial-print-5.webp" },
+      { name: "Cream Waveform", hex: "#F5F0E8", image: "/merch/tote-cream.webp" },
+      { name: "Cream Horizontal", hex: "#EFE7DB", image: "/merch/tote-cream-horizontal.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/tote-espresso.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/tote-orange.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/tote-teal.webp" },
+      { name: "Pitch Black", hex: "#1A1817", image: "/merch/tote-black-classic.webp" },
+      { name: "Studio White", hex: "#FAF8F5", image: "/merch/tote-white-classic.webp" },
     ],
   },
   {
@@ -2776,10 +2778,11 @@ const MERCH_CATALOG = [
     desc: "Speckled enamel studio mug with cream interior, rolled espresso rim, and bold R/play Recorder emblem.",
     sizes: ["350 ml"],
     colors: [
-      { name: "Cream", hex: "#F5F0E8", image: "/merch/recorder-orange-r-enamel-camp-mug-3.webp" },
-      { name: "Espresso", hex: "#281B16", image: "/merch/espresso-variant-with-orange-and-cream-accents-7.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-branded-collection-colorway-8.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-product-set-with-espresso-accents-10.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/mug-cream.webp" },
+      { name: "Cream Minimal", hex: "#EFE7DB", image: "/merch/mug-cream-minimal.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/mug-espresso.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/mug-orange.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/mug-teal.webp" },
     ],
   },
   {
@@ -2791,10 +2794,11 @@ const MERCH_CATALOG = [
     desc: "Matched pair of dense 12-inch anti-static felt turntable slipmats screen-printed with the Recorder R/play mark and concentric border.",
     sizes: ["12\" Pair"],
     colors: [
-      { name: "Espresso", hex: "#281B16", image: "/merch/premium-espresso-felt-slipmats-1.webp" },
-      { name: "Cream", hex: "#F5F0E8", image: "/merch/cream-color-variant-with-espresso-and-orange-accents-2.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/orange-colorway-with-signature-r-branding-1.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-colorway-with-contrasting-brand-accents-3.webp" },
+      { name: "Espresso", hex: "#281B16", image: "/merch/slipmats-espresso.webp" },
+      { name: "Espresso Minimal", hex: "#3B2820", image: "/merch/slipmats-espresso-minimal.webp" },
+      { name: "Cream", hex: "#F5F0E8", image: "/merch/slipmats-cream.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/slipmats-orange.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/slipmats-teal.webp" },
     ],
   },
   {
@@ -2806,11 +2810,11 @@ const MERCH_CATALOG = [
     desc: "Museum-grade archival giclée art print on 310 gsm matte cotton rag, framed under anti-reflective glass in natural studio oak.",
     sizes: ["30×40 cm", "50×70 cm", "70×100 cm"],
     colors: [
-      { name: "Espresso Waveform", hex: "#281B16", image: "/merch/framed-recorder-soundwave-art-print-6.webp" },
-      { name: "Cream Waveform", hex: "#F5F0E8", image: "/merch/framed-recorder-print-with-waveform-5.webp" },
-      { name: "Studio Orange", hex: "#FF742E", image: "/merch/recorder-orange-framed-art-print-7.webp" },
-      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/teal-recorder-framed-art-print-8.webp" },
-      { name: "Sunlit Cream R", hex: "#EFE7DB", image: "/merch/recorder-r-framed-print-in-sunlight-7.webp" },
+      { name: "Espresso Waveform", hex: "#281B16", image: "/merch/framed-art-espresso.webp" },
+      { name: "Cream Waveform", hex: "#F5F0E8", image: "/merch/framed-art-cream.webp" },
+      { name: "Studio Orange", hex: "#FF742E", image: "/merch/framed-art-orange.webp" },
+      { name: "Muted Teal", hex: "#7EA8A0", image: "/merch/framed-art-teal.webp" },
+      { name: "Classic Studio", hex: "#EFE7DB", image: "/merch/framed-art-classic.webp" },
     ],
   },
   {
@@ -2822,7 +2826,7 @@ const MERCH_CATALOG = [
     desc: "Shock-absorbing matte black protective case with microfiber lining, MagSafe ring, and debossed orange R/play Recorder logo.",
     sizes: ["iPhone 17", "iPhone 17 Pro", "iPhone 17 Pro Max"],
     colors: [
-      { name: "Matte Black", hex: "#1A1817", image: "/merch/matte-black-iphone-17-recorder-case-12.webp" },
+      { name: "Matte Black", hex: "#1A1817", image: "/merch/iphone-case.webp" },
     ],
   },
   {
@@ -2834,7 +2838,7 @@ const MERCH_CATALOG = [
     desc: "Thick UV-resistant satin vinyl die-cut sticker for laptops, flight cases, synth racks, and field recorders.",
     sizes: ["8 cm Single", "3-Pack"],
     colors: [
-      { name: "Espresso & Orange", hex: "#281B16", image: "/merch/recorder-logo-satin-vinyl-sticker-6.webp" },
+      { name: "Espresso & Orange", hex: "#281B16", image: "/merch/sticker.webp" },
     ],
   },
 ];

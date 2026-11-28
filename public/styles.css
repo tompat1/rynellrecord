@@ -1,5 +1,9 @@
 :root {
-  --canvas: #F5F0E8;
+  --recorder-orange: #FF742E;
+  --recorder-espresso: #281B16;
+  --recorder-cream: #F5EBDC;
+  --recorder-teal: #91BDB5;
+  --canvas: #F5EBDC;
   --surface: #FFFCF7;
   --ink: #281B16;
   --muted: #746B64;
