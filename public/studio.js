@@ -4313,7 +4313,6 @@ function renderRecentSourcePresets() {
   const recent = loadRecentSourceUrls();
   const baseChips = [
     { label: "Any open tab", url: "", kind: "tab" },
-    { label: "Landsväg · LAND–ONUDY2", url: "https://landsvag.magnusengstrom.com/?seed=LAND-ONUDY2", kind: "landsvag" },
   ];
   const merged = [...baseChips];
   recent.forEach((item) => {
