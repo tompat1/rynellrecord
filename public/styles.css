@@ -1069,7 +1069,6 @@ select:disabled {
 .deck-controls audio { flex: 1 1 200px; min-width: 0; height: 38px; }
 .deck-controls audio[hidden] { display: none; }
 .deck-step-button,
-.deck-transition-button,
 .deck-loop-button,
 .deck-output-button {
   min-height: 38px;
@@ -1087,26 +1086,79 @@ select:disabled {
   gap: 6px;
   transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
 }
-.deck-transition-button svg,
 .deck-loop-button svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .deck-loop-button {
   width: 38px;
   padding: 0;
 }
 .deck-step-button:hover,
-.deck-transition-button:hover,
 .deck-loop-button:hover,
 .deck-output-button:hover,
-.deck-loop-button[aria-pressed="true"],
-.deck-transition-button[data-transition="crossfade"] {
+.deck-loop-button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
 }
-.deck-loop-button[aria-pressed="true"]:hover,
-.deck-transition-button[data-transition="crossfade"]:hover {
+.deck-loop-button[aria-pressed="true"]:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+  color: var(--accent-ink);
+}
+
+/* Segmented Dissolve / Crossfade toggle (matches Picker/Recorder Studio/Daylight pill) */
+.transition-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: #EFE7DB;
+  border: 1px solid var(--line);
+  gap: 2px;
+}
+:root[data-theme="studio"] .transition-switcher,
+.transition-switcher.is-deck {
+  background: var(--studio-raised);
+  border-color: #6E594D;
+}
+.transition-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+:root[data-theme="studio"] .transition-pill:not(.is-active),
+.transition-switcher.is-deck .transition-pill:not(.is-active) {
+  color: var(--on-studio-muted);
+}
+.transition-pill svg { width: 14px; height: 14px; flex: none; }
+.transition-pill:hover:not(.is-active) { color: var(--ink); }
+:root[data-theme="studio"] .transition-pill:hover:not(.is-active),
+.transition-switcher.is-deck .transition-pill:hover:not(.is-active) {
+  color: var(--on-studio);
+}
+.transition-pill.is-active,
+:root[data-theme="studio"] .transition-pill.is-active,
+.transition-switcher.is-deck .transition-pill.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(40, 27, 22, 0.24);
+}
+.transition-pill.is-active:hover,
+:root[data-theme="studio"] .transition-pill.is-active:hover,
+.transition-switcher.is-deck .transition-pill.is-active:hover {
+  background: var(--accent-hover);
   color: var(--accent-ink);
 }
 .deck-thumb {
@@ -2872,7 +2924,6 @@ select:disabled {
     height: 36px;
   }
   .deck-step-button,
-  .deck-transition-button,
   .deck-loop-button,
   .deck-output-button {
     min-height: 36px;
@@ -2880,7 +2931,8 @@ select:disabled {
     font-size: 11px;
   }
   .deck-step-button { flex: 1 1 0; }
-  .deck-transition-button { flex: 1.3 1 0; }
+  .transition-switcher.is-deck { flex: 0 0 auto; padding: 2px; }
+  .transition-switcher.is-deck .transition-pill { min-height: 30px; padding: 4px 9px; font-size: 11px; }
   .deck-loop-button { width: 38px; flex: 0 0 38px; }
   .deck-output-button { flex: 1 1 auto; }
 
@@ -2910,12 +2962,17 @@ select:disabled {
   }
   .library-search-wrap { flex: 1 1 100%; min-width: 0; }
   .library-liked-filter,
-  .library-loop-button,
-  .library-transition-button {
-    flex: 1 1 auto;
+  .library-loop-button {
+    flex: 1 1 0;
     min-height: 40px;
     justify-content: center;
   }
+  .library-toolbar .transition-switcher {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .library-toolbar .transition-pill { min-height: 34px; }
   .library-toolbar-meta {
     flex: 1 1 100%;
     font-size: 11px;
@@ -3133,8 +3190,8 @@ select:disabled {
   .picker-cta-button { min-height: 32px; padding: 5px 9px; font-size: 11px; }
   .picker-count-button span { font-size: 11px; }
   .page-head h1, .page-head h2 { font-size: 27px; }
-  .deck-transition-button span { display: none; }
-  .deck-transition-button { width: 38px; flex: 0 0 38px; padding: 0; }
+  .transition-switcher.is-deck .transition-pill { padding: 4px 8px; gap: 4px; font-size: 11px; }
+  .transition-switcher.is-deck .transition-pill svg { width: 12px; height: 12px; }
   .lightbox-cta-row { grid-template-columns: 1fr; }
 }
 

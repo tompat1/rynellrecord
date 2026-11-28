@@ -1588,12 +1588,17 @@ function nextLibraryRowAfter(currentRow, delta = 1) {
   return null;
 }
 
+function isDeckAirPlayActive(player) {
+  return Boolean(player && player.webkitCurrentPlaybackTargetIsWireless);
+}
+
 async function playLibraryRow(row, { restart = false, auto = false } = {}) {
   const { active: currentPlayer, standby: standbyPlayer } = getDeckPlayers();
   if (!currentPlayer || !row?.dataset.src) return;
   const src = row.dataset.src;
   const sameRow = studioState.activeLibraryRow === row;
   const mode = studioState.libraryTransition;
+  const airplayLocked = isDeckAirPlayActive(currentPlayer);
 
   if (sameRow && !restart) {
     cancelDeckFade();
@@ -1615,12 +1620,13 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
   studioState.deckDissolving = true;
   if (studio.deckThumb) studio.deckThumb.classList.add("is-dissolving");
 
-  // True overlapping equal-power crossfade using the dual-deck players
-  if (mode === "crossfade" && wasPlaying && standbyPlayer) {
+  // True overlapping equal-power crossfade using the dual-deck players (disabled during AirPlay so Safari never drops the speaker)
+  if (mode === "crossfade" && wasPlaying && standbyPlayer && !airplayLocked) {
     const outgoing = currentPlayer;
     const incoming = standbyPlayer;
 
     if (!incoming.paused) incoming.pause();
+    incoming.preload = "auto";
     if (incoming.getAttribute("src") !== src) {
       incoming.src = src;
     }
@@ -1631,21 +1637,22 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
     incoming.currentTime = 0;
     incoming.volume = 0;
 
+    // Wait for the incoming track to start playing BEFORE swapping visibility so outgoing keeps playing while buffering
+    await incoming.play().catch(() => {});
+    if (transitionId !== studioState.deckTransitionId) return;
+
     studioState.activeLibraryRow = row;
     studioState.activeDeckSlot = incoming === studio.libraryCrossfadePlayer ? "b" : "a";
     outgoing.hidden = true;
     incoming.hidden = false;
     row.scrollIntoView({ behavior: "smooth", block: "nearest" });
-
-    await incoming.play().catch(() => {});
-    if (transitionId !== studioState.deckTransitionId) return;
     syncActiveLibraryVisuals();
     if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
 
     const remainingMs = Number.isFinite(outgoing.duration) && outgoing.duration > 0
-      ? Math.max(600, (outgoing.duration - outgoing.currentTime) * 950)
-      : 2600;
-    const crossfadeMs = auto ? Math.min(2600, remainingMs) : 1200;
+      ? Math.max(800, (outgoing.duration - outgoing.currentTime) * 950)
+      : 3600;
+    const crossfadeMs = auto ? Math.min(3600, remainingMs) : 1800;
     await crossfadeDeckVolumes(outgoing, incoming, crossfadeMs);
     if (transitionId !== studioState.deckTransitionId) return;
 
@@ -1656,14 +1663,17 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
     return;
   }
 
-  // Single-deck Dissolve or Cut (preserves AirPlay / Cast / sinkId routing)
-  const useDissolve = mode === "dissolve";
+  // Single-deck transition (Dissolve, or AirPlay-locked rapid blend so Safari keeps AirPlay connected)
+  const useRapidBlend = mode === "crossfade" && airplayLocked;
+  const fadeOutMs = useRapidBlend ? 280 : 650;
+  const fadeInMs = useRapidBlend ? 480 : (wasPlaying ? 1050 : 450);
+
   if (standbyPlayer && !standbyPlayer.paused) {
     standbyPlayer.pause();
     standbyPlayer.currentTime = 0;
   }
-  if (useDissolve && wasPlaying && currentPlayer.volume > 0.05) {
-    await fadeDeckVolume(currentPlayer, currentPlayer.volume, 0.02, 420);
+  if (wasPlaying && currentPlayer.volume > 0.05) {
+    await fadeDeckVolume(currentPlayer, currentPlayer.volume, 0.02, fadeOutMs);
     if (transitionId !== studioState.deckTransitionId) return;
   }
 
@@ -1677,18 +1687,15 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
   }
   currentPlayer.currentTime = 0;
   row.scrollIntoView({ behavior: "smooth", block: "nearest" });
-
-  currentPlayer.volume = useDissolve ? 0.02 : studioState.deckBaseVolume;
+  currentPlayer.volume = 0.02;
 
   await currentPlayer.play().catch(() => {});
   if (transitionId !== studioState.deckTransitionId) return;
   syncActiveLibraryVisuals();
   if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
 
-  if (useDissolve) {
-    await fadeDeckVolume(currentPlayer, 0.02, studioState.deckBaseVolume, wasPlaying ? 900 : 450);
-    if (transitionId !== studioState.deckTransitionId) return;
-  }
+  await fadeDeckVolume(currentPlayer, 0.02, studioState.deckBaseVolume, fadeInMs);
+  if (transitionId !== studioState.deckTransitionId) return;
   studioState.deckDissolving = false;
 }
 
@@ -1850,14 +1857,26 @@ function initSharedLibraryDeck() {
 
       const remaining = player.duration - player.currentTime;
       const mode = studioState.libraryTransition;
+      const airplayLocked = isDeckAirPlayActive(player);
       if (studioState.deckDissolving || player.paused) return;
 
-      if (mode === "crossfade" && player.duration > 8 && remaining > 0.2 && remaining <= 2.8) {
+      // Pre-buffer the next track on the standby deck 12s before the end so Crossfade overlaps with 0ms delay
+      if (mode === "crossfade" && !airplayLocked && player.duration > 14 && remaining > 4.2 && remaining <= 12) {
+        const upcoming = nextLibraryRowAfter(row, 1);
+        const { standby } = getDeckPlayers();
+        if (upcoming?.dataset.src && standby && standby.paused && standby.getAttribute("src") !== upcoming.dataset.src) {
+          standby.preload = "auto";
+          standby.src = upcoming.dataset.src;
+          standby.load();
+        }
+      }
+
+      if (mode === "crossfade" && !airplayLocked && player.duration > 8 && remaining > 0.3 && remaining <= 4.2) {
         const upcoming = nextLibraryRowAfter(row, 1);
         if (upcoming) {
           playLibraryRow(upcoming, { restart: true, auto: true });
         }
-      } else if (mode === "dissolve" && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
+      } else if ((mode === "dissolve" || airplayLocked) && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
         const upcoming = nextLibraryRowAfter(row, 1);
         if (upcoming) {
           studioState.deckDissolving = true;
@@ -1894,36 +1913,23 @@ function initSharedLibraryDeck() {
     });
   }
 
-  // Transition mode selector: Dissolve (fade out -> fade in), Crossfade (overlapping equal-power blend), Cut (off)
+  // Transition segmented toggle: Dissolve (fade out -> fade in) vs Crossfade (overlapping equal-power blend)
   const transitionMeta = {
     dissolve: {
-      label: "Dissolve",
-      title: "Track transition: Dissolve (fade out, then fade in — AirPlay safe)",
       toast: "Transition set to Dissolve — smooth fade between tracks.",
     },
     crossfade: {
-      label: "Crossfade",
-      title: "Track transition: Crossfade (overlapping equal-power blend)",
       toast: "Transition set to Crossfade — overlapping blend between tracks.",
     },
-    off: {
-      label: "Cut",
-      title: "Track transition: Cut (instant switch, no fade)",
-      toast: "Track transitions turned off (instant cut).",
-    },
   };
-  const transitionOrder = ["dissolve", "crossfade", "off"];
+  const transitionButtons = [...document.querySelectorAll("[data-transition-choice]")];
   const applyTransitionState = (mode) => {
-    const valid = transitionOrder.includes(mode) ? mode : "dissolve";
+    const valid = mode === "crossfade" ? "crossfade" : "dissolve";
     studioState.libraryTransition = valid;
-    const meta = transitionMeta[valid];
-    for (const button of [studio.deckTransitionButton, studio.libraryTransitionButton]) {
-      if (!button) continue;
-      button.dataset.transition = valid;
-      button.title = meta.title;
-      button.setAttribute("aria-label", `Track transition: ${meta.label}`);
-      const labelEl = button.querySelector("[data-transition-label]");
-      if (labelEl) labelEl.textContent = meta.label;
+    for (const button of transitionButtons) {
+      const active = button.dataset.transitionChoice === valid;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
     }
     try {
       window.localStorage.setItem("rynell.libraryTransition", valid);
@@ -1936,13 +1942,19 @@ function initSharedLibraryDeck() {
   } catch {
     applyTransitionState("dissolve");
   }
-  const cycleTransition = () => {
-    const nextMode = transitionOrder[(transitionOrder.indexOf(studioState.libraryTransition) + 1) % transitionOrder.length];
-    applyTransitionState(nextMode);
-    studioToast(transitionMeta[nextMode].toast);
-  };
-  studio.deckTransitionButton?.addEventListener("click", cycleTransition);
-  studio.libraryTransitionButton?.addEventListener("click", cycleTransition);
+  for (const button of transitionButtons) {
+    button.addEventListener("click", () => {
+      const choice = button.dataset.transitionChoice;
+      if (choice === studioState.libraryTransition) return;
+      applyTransitionState(choice);
+      const { active } = getDeckPlayers();
+      if (choice === "crossfade" && isDeckAirPlayActive(active)) {
+        studioToast("AirPlay active — keeping single-deck blend so your speaker stays connected.");
+      } else {
+        studioToast(transitionMeta[choice].toast);
+      }
+    });
+  }
 
   // Forever loop toggle (synced across gallery toolbar & sticky deck, persisted in localStorage)
   const applyLoopState = (enabled) => {
