@@ -156,9 +156,10 @@ const studioState = {
   libraryTransition: "dissolve",
   activeDeckSlot: "a",
   deckBaseVolume: 1,
-  deckFadeFrame: null,
+  deckFadeTimer: null,
   deckDissolving: false,
   deckTransitionId: 0,
+  wakeLockSentinel: null,
   activeDeckBlobUrl: null,
   preparedTransition: null,
   preparingTransitionKey: "",
@@ -1528,10 +1529,34 @@ function syncActiveLibraryVisuals() {
   }
 }
 
+async function syncPlaybackWakeLock() {
+  if (!("wakeLock" in navigator) || typeof navigator.wakeLock?.request !== "function") return;
+  const { active } = getDeckPlayers();
+  const shouldHold = Boolean(studioState.libraryLoop && active && !active.paused && !active.ended);
+  if (shouldHold) {
+    if (studioState.wakeLockSentinel) return;
+    try {
+      const sentinel = await navigator.wakeLock.request("screen");
+      studioState.wakeLockSentinel = sentinel;
+      sentinel.addEventListener("release", () => {
+        if (studioState.wakeLockSentinel === sentinel) {
+          studioState.wakeLockSentinel = null;
+        }
+      });
+    } catch {
+      // Ignore if tab is hidden or browser denies wake lock.
+    }
+  } else if (studioState.wakeLockSentinel) {
+    const sentinel = studioState.wakeLockSentinel;
+    studioState.wakeLockSentinel = null;
+    sentinel.release().catch(() => {});
+  }
+}
+
 function cancelDeckFade() {
-  if (studioState.deckFadeFrame) {
-    window.cancelAnimationFrame(studioState.deckFadeFrame);
-    studioState.deckFadeFrame = null;
+  if (studioState.deckFadeTimer) {
+    window.clearInterval(studioState.deckFadeTimer);
+    studioState.deckFadeTimer = null;
   }
 }
 
@@ -1539,21 +1564,20 @@ function fadeDeckVolume(targetPlayer, fromVol, toVol, durationMs) {
   const player = targetPlayer || getDeckPlayers().active;
   if (!player) return Promise.resolve();
   cancelDeckFade();
-  const start = performance.now();
+  const start = Date.now();
   return new Promise((resolve) => {
-    const step = (now) => {
-      const progress = Math.min(1, (now - start) / Math.max(1, durationMs));
-      // Smooth sine ease-in-out dissolve curve
+    const step = () => {
+      const progress = Math.min(1, (Date.now() - start) / Math.max(1, durationMs));
+      // Smooth sine ease-in-out dissolve curve (uses wall-clock interval so background tabs never stall)
       const eased = 0.5 - 0.5 * Math.cos(progress * Math.PI);
       player.volume = Math.max(0, Math.min(1, fromVol + (toVol - fromVol) * eased));
-      if (progress < 1) {
-        studioState.deckFadeFrame = window.requestAnimationFrame(step);
-      } else {
-        studioState.deckFadeFrame = null;
+      if (progress >= 1) {
+        cancelDeckFade();
         resolve();
       }
     };
-    studioState.deckFadeFrame = window.requestAnimationFrame(step);
+    step();
+    studioState.deckFadeTimer = window.setInterval(step, 40);
   });
 }
 
@@ -1562,24 +1586,23 @@ function crossfadeDeckVolumes(outPlayer, inPlayer, durationMs) {
   cancelDeckFade();
   const outStart = outPlayer.volume;
   const targetVol = studioState.deckBaseVolume;
-  const start = performance.now();
+  const start = Date.now();
   return new Promise((resolve) => {
-    const step = (now) => {
-      const progress = Math.min(1, (now - start) / Math.max(1, durationMs));
-      // Lush ambient intertwined curve: both tracks hold strong through the middle (~0.78 each at 50%) before melting cleanly
+    const step = () => {
+      const progress = Math.min(1, (Date.now() - start) / Math.max(1, durationMs));
+      // Deep gentle ambient overlap: both tracks breathe together through the middle (~0.80 each at 50%) before melting cleanly
       const angle = progress * (Math.PI / 2);
-      const outGain = Math.pow(Math.cos(angle), 0.72);
-      const inGain = Math.pow(Math.sin(angle), 0.72);
+      const outGain = Math.pow(Math.cos(angle), 0.65);
+      const inGain = Math.pow(Math.sin(angle), 0.65);
       outPlayer.volume = Math.max(0, Math.min(1, outStart * outGain));
       inPlayer.volume = Math.max(0, Math.min(1, targetVol * inGain));
-      if (progress < 1) {
-        studioState.deckFadeFrame = window.requestAnimationFrame(step);
-      } else {
-        studioState.deckFadeFrame = null;
+      if (progress >= 1) {
+        cancelDeckFade();
         resolve();
       }
     };
-    studioState.deckFadeFrame = window.requestAnimationFrame(step);
+    step();
+    studioState.deckFadeTimer = window.setInterval(step, 40);
   });
 }
 
@@ -1704,9 +1727,9 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
     if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
 
     const remainingMs = Number.isFinite(outgoing.duration) && outgoing.duration > 0
-      ? Math.max(1200, (outgoing.duration - outgoing.currentTime) * 960)
-      : 9000;
-    const crossfadeMs = auto ? Math.min(9000, remainingMs) : 4500;
+      ? Math.max(1500, (outgoing.duration - outgoing.currentTime) * 960)
+      : 13500;
+    const crossfadeMs = auto ? Math.min(13500, remainingMs) : 6000;
     await crossfadeDeckVolumes(outgoing, incoming, crossfadeMs);
     if (transitionId !== studioState.deckTransitionId) return;
 
@@ -1889,15 +1912,21 @@ function initSharedLibraryDeck() {
   for (const player of decks) {
     player.addEventListener("volumechange", () => {
       if (player !== getDeckPlayers().active) return;
-      if (!studioState.deckDissolving && !studioState.deckFadeFrame && player.volume > 0.05) {
+      if (!studioState.deckDissolving && !studioState.deckFadeTimer && player.volume > 0.05) {
         studioState.deckBaseVolume = player.volume;
       }
     });
     player.addEventListener("play", () => {
-      if (player === getDeckPlayers().active) syncActiveLibraryVisuals();
+      if (player === getDeckPlayers().active) {
+        syncActiveLibraryVisuals();
+        syncPlaybackWakeLock();
+      }
     });
     player.addEventListener("pause", () => {
-      if (player === getDeckPlayers().active) syncActiveLibraryVisuals();
+      if (player === getDeckPlayers().active) {
+        syncActiveLibraryVisuals();
+        syncPlaybackWakeLock();
+      }
     });
     player.addEventListener("timeupdate", () => {
       if (player !== getDeckPlayers().active) return;
@@ -1917,8 +1946,8 @@ function initSharedLibraryDeck() {
       const upcoming = nextLibraryRowAfter(row, 1);
       if (!upcoming) return;
 
-      // Pre-buffer the next real HTTP track on the standby deck 18s before the end for instant ambient Crossfade
-      if (mode === "crossfade" && !airplayLocked && player.duration > 20 && remaining > 9.5 && remaining <= 18) {
+      // Pre-buffer the next real HTTP track on the standby deck 24s before the end for a gentle 13.5s ambient Crossfade
+      if (mode === "crossfade" && !airplayLocked && player.duration > 28 && remaining > 14 && remaining <= 24) {
         const { standby } = getDeckPlayers();
         if (upcoming.dataset.src && standby && standby.paused && standby.getAttribute("src") !== upcoming.dataset.src) {
           standby.preload = "auto";
@@ -1927,7 +1956,7 @@ function initSharedLibraryDeck() {
         }
       }
 
-      if (mode === "crossfade" && !airplayLocked && player.duration > 14 && remaining > 0.4 && remaining <= 9.5) {
+      if (mode === "crossfade" && !airplayLocked && player.duration > 18 && remaining > 0.4 && remaining <= 14) {
         playLibraryRow(upcoming, { restart: true, auto: true });
       } else if (mode === "dissolve" && !airplayLocked && player.duration > 6 && remaining > 0.15 && remaining <= 1.6) {
         studioState.deckDissolving = true;
@@ -2028,10 +2057,14 @@ function initSharedLibraryDeck() {
   }
   const toggleLoop = () => {
     applyLoopState(!studioState.libraryLoop);
-    studioToast(studioState.libraryLoop ? "Continuous loop enabled — library will play forever." : "Continuous loop turned off.");
+    syncPlaybackWakeLock();
+    studioToast(studioState.libraryLoop ? "Continuous loop enabled — keeping screen awake while playing." : "Continuous loop turned off.");
   };
   studio.deckLoopButton?.addEventListener("click", toggleLoop);
   studio.libraryLoopButton?.addEventListener("click", toggleLoop);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") syncPlaybackWakeLock();
+  });
 
   studio.deckPrevButton?.addEventListener("click", () => stepLibraryTrack(-1));
   studio.deckNextButton?.addEventListener("click", () => stepLibraryTrack(1));
