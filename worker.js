@@ -1117,9 +1117,14 @@ async function discoverSpotify(target) {
 
       const searchApple = async () => {
         try {
-          const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=10`);
+          const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&country=US&limit=10`, {
+            headers: {
+              Accept: "application/json, text/javascript, */*; q=0.01",
+              "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            },
+          });
           if (!res.ok) return [];
-          const data = await res.json();
+          const data = JSON.parse(await res.text());
           return (data.results || []).filter((s) => s.trackName).map((s) => {
             const title = s.trackName;
             const artist = s.artistName || "";

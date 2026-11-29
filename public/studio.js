@@ -5609,6 +5609,38 @@ function renderCaptureSearchResults() {
   }));
 }
 
+async function searchAppleMusicDirect(query) {
+  try {
+    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=10`);
+    if (!res.ok) return [];
+    const data = JSON.parse(await res.text());
+    return (data.results || []).filter((s) => s.trackName).map((s) => {
+      const title = s.trackName;
+      const artist = s.artistName || "";
+      const safeFile = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "preview"}.m4a`;
+      return {
+        id: `apple:${s.trackId}`,
+        source: "apple",
+        sourceLabel: "Apple Music",
+        title,
+        artist,
+        album: s.collectionName || "",
+        artworkUrl: s.artworkUrl100 ? s.artworkUrl100.replace(/100x100bb/i, "1000x1000bb") : null,
+        previewUrl: s.previewUrl || null,
+        proxyUrl: s.previewUrl ? `/api/proxy-audio?url=${encodeURIComponent(s.previewUrl)}` : null,
+        downloadFilename: safeFile,
+        durationSec: s.previewUrl ? 30 : Math.round((s.trackTimeMillis || 0) / 1000) || null,
+        appleUrl: s.trackViewUrl || null,
+        spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(`${title} ${artist}`.trim())}`,
+        externalUrl: s.trackViewUrl || null,
+        mimeType: "audio/mp4",
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 async function searchMusicCatalog(query) {
   const q = String(query || "").trim();
   if (!q) return;
@@ -5618,10 +5650,33 @@ async function searchMusicCatalog(query) {
   studio.scanSourceUrlButton.classList.add("is-loading");
   studio.scanSourceUrlButton.textContent = "Searching…";
   try {
-    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(payload.error || `Search returned ${res.status}`);
-    captureSearchResultsState = Array.isArray(payload.results) ? payload.results : [];
+    const [serverRes, directApple] = await Promise.all([
+      fetch(`/api/search?q=${encodeURIComponent(q)}`),
+      searchAppleMusicDirect(q),
+    ]);
+    const payload = await serverRes.json().catch(() => ({}));
+    if (!serverRes.ok && !directApple.length) throw new Error(payload.error || `Search returned ${serverRes.status}`);
+    const serverResults = Array.isArray(payload.results) ? payload.results : [];
+    const hasServerApple = serverResults.some((item) => item.source === "apple");
+    const rawCombined = hasServerApple ? serverResults : [...directApple, ...serverResults];
+    const merged = [];
+    const seen = new Map();
+    for (const item of rawCombined) {
+      const key = `${String(item.title || "").toLowerCase().replace(/[^a-z0-9]/g, "")}|${String(item.artist || "").toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+      if (seen.has(key)) {
+        const existing = seen.get(key);
+        if (!existing.previewUrl && item.previewUrl) {
+          existing.previewUrl = item.previewUrl;
+          existing.proxyUrl = item.proxyUrl;
+        }
+        if (!existing.appleUrl && item.appleUrl) existing.appleUrl = item.appleUrl;
+        if (!existing.spotifyUrl && item.spotifyUrl) existing.spotifyUrl = item.spotifyUrl;
+        continue;
+      }
+      seen.set(key, item);
+      merged.push(item);
+    }
+    captureSearchResultsState = merged.slice(0, 28);
     captureSearchSourceFilter = "all";
     document.querySelectorAll("[data-search-source]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.searchSource === "all");
