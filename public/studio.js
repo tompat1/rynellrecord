@@ -16,6 +16,8 @@ const studio = {
   readout: document.querySelector("#selectionReadout"),
   preview: document.querySelector("#previewSelectionButton"),
   analyze: document.querySelector("#analyzeSelectionButton"),
+  studyProgressCard: document.querySelector("#studyProgressCard"),
+  composeProgressCard: document.querySelector("#composeProgressCard"),
   sheet: document.querySelector("#analysisSheet"),
   measurements: document.querySelector("#measurementGrid"),
   measured: document.querySelector("#measuredDescription"),
@@ -291,6 +293,34 @@ const SECTION_ROLE_PRESETS = {
 
 const waveContext = studio.canvas.getContext("2d");
 
+const busyProgressTimers = new WeakMap();
+
+function setBusyProgressCard(card, { active = false, title = "", detail = "" } = {}) {
+  if (!card) return;
+  const existing = busyProgressTimers.get(card);
+  if (existing) {
+    window.clearInterval(existing);
+    busyProgressTimers.delete(card);
+  }
+  if (!active) {
+    card.hidden = true;
+    return;
+  }
+  const titleEl = card.querySelector(".busy-progress-title");
+  const detailEl = card.querySelector(".busy-progress-detail");
+  const elapsedEl = card.querySelector(".busy-progress-elapsed");
+  if (titleEl && title) titleEl.textContent = title;
+  if (detailEl && detail) detailEl.textContent = detail;
+  const startedAt = Date.now();
+  if (elapsedEl) elapsedEl.textContent = "0:00";
+  card.hidden = false;
+  const timer = window.setInterval(() => {
+    const secs = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+    if (elapsedEl) elapsedEl.textContent = formatSongLength(secs);
+  }, 1000);
+  busyProgressTimers.set(card, timer);
+}
+
 function studioToast(message) {
   window.clearTimeout(studioState.toastTimer);
   studio.toast.textContent = message;
@@ -434,7 +464,8 @@ function setSelection(start, end) {
 async function loadAudioBlob(blob, name) {
   stopSelectionPreview();
   studio.sourceStatus.classList.remove("is-ready");
-  studio.sourceStatus.querySelector("small").textContent = "Decoding source";
+  studio.sourceStatus.classList.add("is-loading");
+  studio.sourceStatus.querySelector("small").textContent = "Decoding source…";
   studio.sourceStatus.querySelector("strong").textContent = name;
   studio.analyze.disabled = true;
   studio.preview.disabled = true;
@@ -454,6 +485,7 @@ async function loadAudioBlob(blob, name) {
     studio.end.disabled = false;
     studio.start.max = decoded.duration.toFixed(1);
     studio.end.max = decoded.duration.toFixed(1);
+    studio.sourceStatus.classList.remove("is-loading");
     studio.sourceStatus.classList.add("is-ready");
     studio.sourceStatus.querySelector("small").textContent = `${formatClock(decoded.duration)} · ${humanFileSize(blob.size)} · ${decoded.numberOfChannels === 1 ? "mono" : "stereo"}`;
     studio.sourceStatus.querySelector("strong").textContent = name;
@@ -463,6 +495,7 @@ async function loadAudioBlob(blob, name) {
   } catch (error) {
     studioState.audioBuffer = null;
     studio.waveEditor.dataset.ready = "false";
+    studio.sourceStatus.classList.remove("is-loading");
     studio.sourceStatus.querySelector("small").textContent = "Could not decode source";
     studio.sourceStatus.querySelector("strong").textContent = error.message || "Unsupported audio format";
     studioToast("This browser could not decode that audio file. Try MP3, M4A, WAV, OGG or WebM.");
@@ -472,13 +505,16 @@ async function loadAudioBlob(blob, name) {
 async function loadLibraryTrack(file) {
   if (!file) return;
   studio.librarySelect.value = file;
-  studio.sourceStatus.querySelector("small").textContent = "Recovering original file";
+  studio.sourceStatus.classList.remove("is-ready");
+  studio.sourceStatus.classList.add("is-loading");
+  studio.sourceStatus.querySelector("small").textContent = "Loading audio file…";
   studio.sourceStatus.querySelector("strong").textContent = file;
   try {
     const response = await fetch(`/download/track/${encodeURIComponent(file)}`);
     if (!response.ok) throw new Error(`Source returned ${response.status}`);
     await loadAudioBlob(await response.blob(), file);
   } catch (error) {
+    studio.sourceStatus.classList.remove("is-loading");
     studioToast(`The library track could not be loaded: ${error.message}`);
     studio.sourceStatus.querySelector("small").textContent = "Source unavailable";
   }
@@ -1291,11 +1327,18 @@ function audioSelectionToWav() {
 async function enrichAnalysisWithAi() {
   if (!studioState.aiAvailable) {
     studio.analyze.disabled = false;
+    studio.analyze.classList.remove("is-loading");
     studio.analyze.innerHTML = 'Analyze fragment <span aria-hidden="true">→</span>';
     return null;
   }
   studio.analyze.disabled = true;
+  studio.analyze.classList.add("is-loading");
   studio.analyze.textContent = "Cloud listening…";
+  setBusyProgressCard(studio.studyProgressCard, {
+    active: true,
+    title: "Cloud listening with ElevenLabs…",
+    detail: "Detecting instruments, effects, tempo, vocal character, and section structure…",
+  });
   try {
     const response = await fetch("/api/analyze", {
       method: "POST",
@@ -1313,6 +1356,7 @@ async function enrichAnalysisWithAi() {
     return null;
   } finally {
     studio.analyze.disabled = false;
+    studio.analyze.classList.remove("is-loading");
     studio.analyze.innerHTML = 'Analyze fragment <span aria-hidden="true">→</span>';
   }
 }
@@ -1322,19 +1366,32 @@ async function analyzeSelection() {
   stopSelectionPreview();
   setStudioStep("study");
   studio.analyze.disabled = true;
+  studio.analyze.classList.add("is-loading");
   studio.analyze.textContent = "Measuring signal…";
-  await new Promise((resolve) => window.setTimeout(resolve, 40));
-  const analysis = analyzeSignal();
-  studioState.localAnalysis = analysis;
-  renderAnalysis(analysis);
-  const plan = await enrichAnalysisWithAi();
-  if (plan) {
-    studioState.compositionPlan = plan;
-    renderAnalysis(analysis, plan);
+  setBusyProgressCard(studio.studyProgressCard, {
+    active: true,
+    title: "Analyzing fragment…",
+    detail: "Measuring pulse, loudness, spectral balance, and dynamic shape…",
+  });
+  try {
+    await new Promise((resolve) => window.setTimeout(resolve, 40));
+    const analysis = analyzeSignal();
+    studioState.localAnalysis = analysis;
+    renderAnalysis(analysis);
+    const plan = await enrichAnalysisWithAi();
+    if (plan) {
+      studioState.compositionPlan = plan;
+      renderAnalysis(analysis, plan);
+    }
+    applyStudyToCompose({ force: true, silent: true });
+    studio.sheet.scrollIntoView({ behavior: "smooth", block: "start" });
+    setStudioStep("compose");
+  } finally {
+    studio.analyze.disabled = false;
+    studio.analyze.classList.remove("is-loading");
+    studio.analyze.innerHTML = 'Analyze fragment <span aria-hidden="true">→</span>';
+    setBusyProgressCard(studio.studyProgressCard, { active: false });
   }
-  applyStudyToCompose({ force: true, silent: true });
-  studio.sheet.scrollIntoView({ behavior: "smooth", block: "start" });
-  setStudioStep("compose");
 }
 
 function selectedInstruments() {
@@ -2015,7 +2072,13 @@ async function draftPlanWithEleven() {
   }
   const original = studio.draftPlanButton.textContent;
   studio.draftPlanButton.disabled = true;
+  studio.draftPlanButton.classList.add("is-loading");
   studio.draftPlanButton.textContent = "Drafting plan…";
+  setBusyProgressCard(studio.composeProgressCard, {
+    active: true,
+    title: "Drafting arrangement with ElevenLabs…",
+    detail: "Building section blocks, dynamics, and lyrics from your study profile…",
+  });
   try {
     const response = await fetch("/api/plan", {
       method: "POST",
@@ -2042,7 +2105,9 @@ async function draftPlanWithEleven() {
     studioToast(`Could not draft arrangement plan: ${error.message}`);
   } finally {
     studio.draftPlanButton.disabled = false;
+    studio.draftPlanButton.classList.remove("is-loading");
     studio.draftPlanButton.textContent = original;
+    setBusyProgressCard(studio.composeProgressCard, { active: false });
   }
 }
 
@@ -2070,10 +2135,22 @@ function updatePromptPreview() {
 }
 
 function setGenerationState(state, message) {
+  const isBusy = state === "busy";
   studio.generationLight.classList.toggle("is-ready", state === "ready");
-  studio.generationLight.classList.toggle("is-busy", state === "busy");
+  studio.generationLight.classList.toggle("is-busy", isBusy);
   studio.generationStatus.textContent = message;
-  studio.generate.disabled = state === "busy";
+  studio.generate.disabled = isBusy;
+  studio.generate.classList.toggle("is-loading", isBusy);
+  if (isBusy) {
+    const renderer = selectedRenderer();
+    setBusyProgressCard(studio.composeProgressCard, {
+      active: true,
+      title: renderer === "local" ? "Rendering local WAV…" : "Composing with Eleven Music…",
+      detail: message,
+    });
+  } else {
+    setBusyProgressCard(studio.composeProgressCard, { active: false });
+  }
 }
 
 function selectedRenderer() {
@@ -3297,6 +3374,12 @@ async function saveCurrentProject(silent = false) {
     || "Untitled project";
   studio.projectTitleInput.value = title;
   studio.dbStatus.textContent = "Saving to D1…";
+  const origSaveLabel = studio.saveProjectButton?.textContent || "Save project";
+  if (studio.saveProjectButton && !silent) {
+    studio.saveProjectButton.disabled = true;
+    studio.saveProjectButton.classList.add("is-loading");
+    studio.saveProjectButton.textContent = "Saving…";
+  }
 
   try {
     const response = await fetch("/api/projects", {
@@ -3338,6 +3421,12 @@ async function saveCurrentProject(silent = false) {
     studio.dbStatus.textContent = "D1 save failed";
     if (!silent) studioToast(`Could not save project: ${error.message}`);
     return null;
+  } finally {
+    if (studio.saveProjectButton && !silent) {
+      studio.saveProjectButton.disabled = false;
+      studio.saveProjectButton.classList.remove("is-loading");
+      studio.saveProjectButton.textContent = origSaveLabel;
+    }
   }
 }
 
@@ -4744,6 +4833,10 @@ studio.saveGeneratedToLibrary.addEventListener("click", async () => {
     studioToast("Start with `npm run dev` (Cloudflare Wrangler) to save to the D1 library.");
     return;
   }
+  const origLabel = studio.saveGeneratedToLibrary.textContent;
+  studio.saveGeneratedToLibrary.disabled = true;
+  studio.saveGeneratedToLibrary.classList.add("is-loading");
+  studio.saveGeneratedToLibrary.textContent = "Saving…";
   try {
     let mediaId = studioState.latestMediaId;
     const title = studio.projectTitleInput.value.trim() || studio.theme.value.trim().slice(0, 60) || "Generated composition";
@@ -4773,6 +4866,10 @@ studio.saveGeneratedToLibrary.addEventListener("click", async () => {
     studioToast(`Saved "${payload.title}" to your persistent library.`);
   } catch (error) {
     studioToast(`Could not save track to library: ${error.message}`);
+  } finally {
+    studio.saveGeneratedToLibrary.disabled = false;
+    studio.saveGeneratedToLibrary.classList.remove("is-loading");
+    studio.saveGeneratedToLibrary.textContent = origLabel;
   }
 });
 
@@ -5219,6 +5316,7 @@ async function scanDynamicSourceUrl(rawUrl) {
   studio.sourceUrlInput.value = normalized;
   const originalLabel = studio.scanSourceUrlButton.innerHTML;
   studio.scanSourceUrlButton.disabled = true;
+  studio.scanSourceUrlButton.classList.add("is-loading");
   studio.scanSourceUrlButton.textContent = "Scanning…";
   try {
     const response = await fetch(`/api/discover?url=${encodeURIComponent(normalized)}`);
@@ -5236,6 +5334,7 @@ async function scanDynamicSourceUrl(rawUrl) {
     studioToast(`Could not scan URL: ${error.message}`);
   } finally {
     studio.scanSourceUrlButton.disabled = false;
+    studio.scanSourceUrlButton.classList.remove("is-loading");
     studio.scanSourceUrlButton.innerHTML = originalLabel;
   }
 }
@@ -5430,6 +5529,7 @@ async function searchMusicCatalog(query) {
   const panel = document.querySelector("#captureSearchResults");
   const originalLabel = studio.scanSourceUrlButton.innerHTML;
   studio.scanSourceUrlButton.disabled = true;
+  studio.scanSourceUrlButton.classList.add("is-loading");
   studio.scanSourceUrlButton.textContent = "Searching…";
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
@@ -5450,6 +5550,7 @@ async function searchMusicCatalog(query) {
     studioToast(`Could not search: ${error.message}`);
   } finally {
     studio.scanSourceUrlButton.disabled = false;
+    studio.scanSourceUrlButton.classList.remove("is-loading");
     studio.scanSourceUrlButton.innerHTML = originalLabel;
   }
 }
@@ -5538,12 +5639,20 @@ studio.saveTakeToLibraryButton?.addEventListener("click", async () => {
     studioToast("Record a take first before saving to the library.");
     return;
   }
+  const origLabel = studio.saveTakeToLibraryButton.textContent;
+  studio.saveTakeToLibraryButton.disabled = true;
+  studio.saveTakeToLibraryButton.classList.add("is-loading");
+  studio.saveTakeToLibraryButton.textContent = "Saving…";
   try {
     const file = new File([latest.blob], latest.filename || `rynell-recording-${Date.now()}.webm`, { type: latest.blob.type || "audio/webm" });
     const saved = await addFileToSavedLibrary(file, "recorded");
     if (saved) studioToast(`Saved recording "${saved.title}" to your Cloudflare D1 library.`);
   } catch (error) {
     studioToast(`Could not save recording to library: ${error.message}`);
+  } finally {
+    studio.saveTakeToLibraryButton.disabled = false;
+    studio.saveTakeToLibraryButton.classList.remove("is-loading");
+    studio.saveTakeToLibraryButton.textContent = origLabel;
   }
 });
 

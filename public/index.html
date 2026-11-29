@@ -602,6 +602,18 @@
                     Analyze fragment →
                   </button>
                 </div>
+
+                <div class="busy-progress-card" id="studyProgressCard" role="status" aria-live="polite" hidden>
+                  <div class="import-progress-head">
+                    <span class="import-spinner" aria-hidden="true"></span>
+                    <div class="import-progress-meta">
+                      <strong class="busy-progress-title">Analyzing fragment…</strong>
+                      <span class="busy-progress-detail">Measuring pulse, energy, and listening cues…</span>
+                    </div>
+                    <span class="import-progress-pct busy-progress-elapsed">0:00</span>
+                  </div>
+                  <div class="busy-progress-bar" aria-hidden="true"><i></i></div>
+                </div>
               </section>
 
               <section class="analysis-sheet" id="analysisSheet" aria-labelledby="analysis-title">
@@ -923,6 +935,18 @@
                       Render local WAV →
                     </button>
                   </div>
+                </div>
+
+                <div class="busy-progress-card" id="composeProgressCard" role="status" aria-live="polite" hidden>
+                  <div class="import-progress-head">
+                    <span class="import-spinner" aria-hidden="true"></span>
+                    <div class="import-progress-meta">
+                      <strong class="busy-progress-title">Composing track…</strong>
+                      <span class="busy-progress-detail">Arranging sections and rendering audio…</span>
+                    </div>
+                    <span class="import-progress-pct busy-progress-elapsed">0:00</span>
+                  </div>
+                  <div class="busy-progress-bar" aria-hidden="true"><i></i></div>
                 </div>
               </div>
 
