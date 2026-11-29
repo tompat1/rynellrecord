@@ -1197,6 +1197,16 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
     studio.studyCarryBadge.hidden = false;
   }
 
+  // Persist analyzed genre to Capture History / Latest metadata
+  if (typeof window.saveCaptureGenreMeta === "function") {
+    const bpmSuffix = analysis.tempo ? ` · ${analysis.tempo} BPM` : "";
+    window.saveCaptureGenreMeta({
+      mediaId: studioState.sourceMediaId,
+      filename: studioState.sourceName,
+      genre: `${titleCaseChip(profile.genreLabel)}${bpmSuffix}`,
+    });
+  }
+
   // 4. Auto-populate "Give it a scene."
   studio.theme.value = profile.scenes[0] || "";
 
@@ -2212,6 +2222,9 @@ async function refreshSavedLibrary() {
     const payload = await response.json();
     studioState.savedLibraryTracks = Array.isArray(payload.tracks) ? payload.tracks : [];
     renderSavedLibrary();
+    if (typeof window.refreshCaptureHistoryView === "function") {
+      window.refreshCaptureHistoryView();
+    }
   } catch {
     // Keep existing UI state if offline.
   }
@@ -6910,6 +6923,446 @@ function handleSharedTrackDeepLink() {
   studioToast(`Loaded "${title}" from shared link.`);
 }
 
+// --- Capture History / Latest Tab (IndexedDB + Cloud D1 auto-sync) ---
+function initCaptureHistory() {
+  const tabLive = document.querySelector("#captureTabLive");
+  const tabHistory = document.querySelector("#captureTabHistory");
+  const livePane = document.querySelector("#captureLivePane");
+  const historyPane = document.querySelector("#captureHistoryPane");
+  const historyList = document.querySelector("#captureHistoryList");
+  const historyEmpty = document.querySelector("#captureHistoryEmpty");
+  const historyCount = document.querySelector("#captureHistoryCount");
+  const newFromHistoryBtn = document.querySelector("#captureNewFromHistoryButton");
+  if (!tabLive || !tabHistory || !livePane || !historyPane || !historyList) return;
+
+  const DB_NAME = "rynell_capture_history";
+  const STORE_NAME = "captures";
+  let localCaptures = [];
+  let previewAudio = null;
+  let activePreviewKey = "";
+  let activePreviewBtn = null;
+  let activePreviewBlobUrl = "";
+
+  const openDb = () => new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) { reject(new Error("IndexedDB unavailable")); return; }
+    const req = window.indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("Could not open capture history DB"));
+  });
+
+  const loadLocalCaptures = async () => {
+    try {
+      const db = await openDb();
+      const items = await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      localCaptures = items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    } catch {
+      localCaptures = [];
+    }
+  };
+
+  const putLocalCapture = async (record) => {
+    try {
+      const db = await openDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch {
+      // Non-fatal if browser blocks IndexedDB (e.g. private mode).
+    }
+  };
+
+  const removeLocalCapture = async (id) => {
+    try {
+      const db = await openDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch {
+      // Ignore.
+    }
+  };
+
+  const stopHistoryPreview = () => {
+    if (previewAudio) {
+      previewAudio.pause();
+      previewAudio.removeAttribute("src");
+      previewAudio = null;
+    }
+    if (activePreviewBlobUrl) {
+      URL.revokeObjectURL(activePreviewBlobUrl);
+      activePreviewBlobUrl = "";
+    }
+    if (activePreviewBtn) {
+      activePreviewBtn.textContent = "▶ Play";
+      activePreviewBtn.classList.remove("is-playing");
+      activePreviewBtn = null;
+    }
+    activePreviewKey = "";
+  };
+
+  const GENRE_STORAGE_KEY = "rynell.captureGenres";
+  const loadGenreMap = () => {
+    try { return JSON.parse(window.localStorage.getItem(GENRE_STORAGE_KEY) || "{}") || {}; }
+    catch { return {}; }
+  };
+  const saveGenreMap = (map) => {
+    try { window.localStorage.setItem(GENRE_STORAGE_KEY, JSON.stringify(map)); } catch {}
+  };
+  const lookupCaptureGenre = ({ mediaId, cloudId, filename, title, sourceLabel, storedGenre }) => {
+    const map = loadGenreMap();
+    const byId = (mediaId && map[`m:${mediaId}`]) || (cloudId && map[`c:${cloudId}`]);
+    const byFile = filename && map[`f:${String(filename).toLowerCase()}`];
+    if (byId) return byId;
+    if (byFile) return byFile;
+    if (storedGenre) return storedGenre;
+    // Try inferring from source/title/filename if keywords match a known genre
+    const hay = `${sourceLabel || ""} ${title || ""} ${filename || ""}`.toLowerCase();
+    for (const [, prof] of Object.entries(GENRE_PROFILES)) {
+      if (prof.keywords.some((kw) => hay.includes(kw))) {
+        return titleCaseChip(prof.label);
+      }
+    }
+    return "";
+  };
+
+  window.saveCaptureGenreMeta = ({ mediaId, cloudId, filename, genre }) => {
+    const clean = String(genre || "").trim();
+    if (!clean) return;
+    const map = loadGenreMap();
+    if (mediaId) map[`m:${mediaId}`] = clean;
+    if (cloudId) map[`c:${cloudId}`] = clean;
+    if (filename) map[`f:${String(filename).toLowerCase()}`] = clean;
+    saveGenreMap(map);
+    localCaptures.forEach((loc) => {
+      if ((filename && String(loc.filename || "").toLowerCase() === String(filename).toLowerCase())
+        || (cloudId && loc.cloudId === cloudId)) {
+        loc.genre = clean;
+        putLocalCapture(loc);
+      }
+    });
+    renderCaptureHistory();
+  };
+
+  const parseCaptureTimestamp = (raw, filename = "") => {
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+    if (typeof raw === "string" && raw.trim()) {
+      const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw.trim())
+        ? `${raw.trim().replace(" ", "T")}Z`
+        : raw.trim();
+      const parsed = Date.parse(normalized);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    const epochMatch = String(filename || "").match(/(\d{13})/);
+    if (epochMatch) {
+      const n = Number(epochMatch[1]);
+      if (Number.isFinite(n) && n > 1000000000000) return n;
+    }
+    return Date.now();
+  };
+
+  const formatCaptureTime = (ts) => {
+    const d = new Date(parseCaptureTimestamp(ts));
+    if (Number.isNaN(d.getTime())) return "Just now";
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    const hhmm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (isToday) return `Today · ${hhmm}`;
+    return `${d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" })} · ${hhmm}`;
+  };
+
+  const mergedCaptures = () => {
+    const cloudRecorded = (studioState.savedLibraryTracks || [])
+      .filter((t) => t.sourceKind === "recorded")
+      .map((t) => ({
+        key: `cloud:${t.id}`,
+        cloudId: t.id,
+        mediaId: t.mediaId,
+        title: t.title || t.filename || "Recorded capture",
+        filename: t.filename || "capture.webm",
+        sizeBytes: t.sizeBytes || 0,
+        durationSec: Number(t.durationSec) || 0,
+        createdAt: parseCaptureTimestamp(t.createdAt, t.filename),
+        genre: lookupCaptureGenre({ mediaId: t.mediaId, cloudId: t.id, filename: t.filename, title: t.title }),
+        url: t.url,
+        downloadUrl: t.downloadUrl || t.url,
+        storageLabel: "Cloud library",
+        blob: null,
+      }));
+
+    const seenCloudIds = new Set(cloudRecorded.map((c) => c.cloudId));
+    const seenFileSizes = new Set(cloudRecorded.map((c) => `${String(c.filename).toLowerCase()}|${c.sizeBytes}`));
+
+    const locals = localCaptures
+      .filter((loc) => {
+        if (loc.cloudId && seenCloudIds.has(loc.cloudId)) return false;
+        const sig = `${String(loc.filename || "").toLowerCase()}|${loc.sizeBytes || 0}`;
+        if (seenFileSizes.has(sig)) return false;
+        return true;
+      })
+      .map((loc) => ({
+        key: `local:${loc.id}`,
+        localId: loc.id,
+        cloudId: loc.cloudId || null,
+        title: loc.title || loc.filename || "Recorded capture",
+        filename: loc.filename || "capture.webm",
+        sizeBytes: loc.sizeBytes || loc.blob?.size || 0,
+        durationSec: Number(loc.durationSec) || 0,
+        createdAt: parseCaptureTimestamp(loc.createdAt, loc.filename),
+        sourceLabel: loc.sourceLabel || "Tab audio",
+        genre: lookupCaptureGenre({
+          cloudId: loc.cloudId,
+          filename: loc.filename,
+          title: loc.title,
+          sourceLabel: loc.sourceLabel,
+          storedGenre: loc.genre,
+        }),
+        storageLabel: "Local history",
+        blob: loc.blob || null,
+      }));
+
+    return [...cloudRecorded, ...locals].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  };
+
+  const renderCaptureHistory = () => {
+    const items = mergedCaptures();
+    if (historyCount) historyCount.textContent = String(items.length);
+    if (historyEmpty) historyEmpty.hidden = items.length > 0;
+
+    historyList.replaceChildren(...items.map((entry, idx) => {
+      const li = document.createElement("li");
+      li.className = "capture-history-row";
+
+      const num = document.createElement("span");
+      num.className = "track-number";
+      num.textContent = String(idx + 1).padStart(2, "0");
+
+      const meta = document.createElement("div");
+      meta.className = "capture-history-meta";
+      const titleEl = document.createElement("strong");
+      titleEl.textContent = entry.title;
+      const subEl = document.createElement("span");
+      const durText = entry.durationSec > 0 ? formatSongLength(Math.round(entry.durationSec)) : "—";
+      const timeText = formatCaptureTime(entry.createdAt);
+      subEl.textContent = `${timeText} · ${durText} · ${humanFileSize(entry.sizeBytes || 0)}`;
+
+      const badgesRow = document.createElement("div");
+      badgesRow.className = "capture-history-badges";
+
+      const genreBtn = document.createElement("button");
+      genreBtn.type = "button";
+      genreBtn.className = `capture-genre-pill${entry.genre ? " has-genre" : ""}`;
+      genreBtn.textContent = entry.genre || "+ Tag music / genre";
+      genreBtn.title = entry.genre
+        ? `Music / genre: ${entry.genre} (click to edit)`
+        : "Click to tag genre or click Study → to detect automatically";
+      genreBtn.addEventListener("click", () => {
+        const next = window.prompt("Type of music / genre for this capture:", entry.genre || "");
+        if (next === null) return;
+        const trimmed = next.trim();
+        if (!trimmed) return;
+        window.saveCaptureGenreMeta({
+          mediaId: entry.mediaId,
+          cloudId: entry.cloudId,
+          filename: entry.filename,
+          genre: trimmed,
+        });
+        studioToast(`Tagged "${entry.title}" as ${trimmed}.`);
+      });
+
+      const badge = document.createElement("span");
+      badge.className = "track-kind-badge";
+      badge.textContent = entry.storageLabel;
+
+      badgesRow.append(genreBtn, badge);
+      meta.append(titleEl, subEl, badgesRow);
+
+      const actions = document.createElement("div");
+      actions.className = "capture-history-actions";
+
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "field-action-button";
+      playBtn.textContent = activePreviewKey === entry.key ? "❚❚ Pause" : "▶ Play";
+      if (activePreviewKey === entry.key) {
+        playBtn.classList.add("is-playing");
+        activePreviewBtn = playBtn;
+      }
+      playBtn.addEventListener("click", async () => {
+        if (activePreviewKey === entry.key && previewAudio) {
+          stopHistoryPreview();
+          return;
+        }
+        stopHistoryPreview();
+        let src = entry.url || "";
+        if (!src && entry.blob) {
+          activePreviewBlobUrl = URL.createObjectURL(entry.blob);
+          src = activePreviewBlobUrl;
+        }
+        if (!src) {
+          studioToast("Audio data for this capture is unavailable.");
+          return;
+        }
+        previewAudio = new Audio(src);
+        activePreviewKey = entry.key;
+        activePreviewBtn = playBtn;
+        playBtn.textContent = "❚❚ Pause";
+        playBtn.classList.add("is-playing");
+        previewAudio.addEventListener("ended", stopHistoryPreview, { once: true });
+        try {
+          await previewAudio.play();
+        } catch {
+          stopHistoryPreview();
+        }
+      });
+
+      const studyBtn = document.createElement("button");
+      studyBtn.type = "button";
+      studyBtn.className = "track-analyze";
+      studyBtn.innerHTML = 'Study <span aria-hidden="true">→</span>';
+      studyBtn.addEventListener("click", async () => {
+        stopHistoryPreview();
+        window.recorderSwitchMode?.("study");
+        if (entry.mediaId) {
+          await loadSavedMediaSource(entry.mediaId, entry.filename);
+          studio.librarySelect.value = `saved:${entry.mediaId}`;
+        } else if (entry.blob) {
+          await loadAudioBlob(entry.blob, entry.filename);
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+
+      const dlBtn = document.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "field-action-button";
+      dlBtn.textContent = "Download";
+      dlBtn.addEventListener("click", () => {
+        const a = document.createElement("a");
+        if (entry.downloadUrl) {
+          a.href = entry.downloadUrl;
+          a.download = entry.filename;
+          document.body.append(a);
+          a.click();
+          a.remove();
+        } else if (entry.blob) {
+          const blobUrl = URL.createObjectURL(entry.blob);
+          a.href = blobUrl;
+          a.download = entry.filename;
+          document.body.append(a);
+          a.click();
+          a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "track-delete";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        if (activePreviewKey === entry.key) stopHistoryPreview();
+        if (entry.localId) {
+          await removeLocalCapture(entry.localId);
+          localCaptures = localCaptures.filter((item) => item.id !== entry.localId);
+        }
+        if (entry.cloudId) {
+          try {
+            await fetch(`/api/library/${encodeURIComponent(entry.cloudId)}`, { method: "DELETE" });
+            await refreshSavedLibrary();
+          } catch {
+            // Keep local removal.
+          }
+        }
+        renderCaptureHistory();
+        studioToast(`Removed "${entry.title}" from capture history.`);
+      });
+
+      actions.append(playBtn, studyBtn, dlBtn, delBtn);
+      li.append(num, meta, actions);
+      return li;
+    }));
+  };
+
+  const switchCaptureTab = (tab) => {
+    const isHistory = tab === "history";
+    tabLive.classList.toggle("is-active", !isHistory);
+    tabLive.setAttribute("aria-selected", String(!isHistory));
+    tabHistory.classList.toggle("is-active", isHistory);
+    tabHistory.setAttribute("aria-selected", String(isHistory));
+    livePane.hidden = isHistory;
+    historyPane.hidden = !isHistory;
+    if (isHistory) renderCaptureHistory();
+    else stopHistoryPreview();
+  };
+
+  tabLive.addEventListener("click", () => switchCaptureTab("live"));
+  tabHistory.addEventListener("click", () => switchCaptureTab("history"));
+  newFromHistoryBtn?.addEventListener("click", () => {
+    switchCaptureTab("live");
+    studio.startCaptureButton?.focus();
+  });
+
+  window.addEventListener("rynell:capture-complete", async (event) => {
+    const detail = event.detail || {};
+    if (!detail.blob) return;
+    const filename = detail.filename || `rynell-recording-${Date.now()}.webm`;
+    const durationSec = Math.max(1, Math.round((Number(detail.durationMs) || 0) / 1000));
+    const localId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const record = {
+      id: localId,
+      title: filename.replace(/\.[^.]+$/, ""),
+      filename,
+      sizeBytes: detail.blob.size || 0,
+      durationSec,
+      sourceLabel: detail.sourceLabel || "Tab audio",
+      createdAt: detail.createdAt || Date.now(),
+      blob: detail.blob,
+      cloudId: null,
+    };
+
+    localCaptures.unshift(record);
+    await putLocalCapture(record);
+    renderCaptureHistory();
+
+    // Automatically persist to Cloudflare D1 library too when connected
+    if (studioState.dbAvailable) {
+      try {
+        const file = new File([detail.blob], filename, { type: detail.blob.type || "audio/webm" });
+        const saved = await addFileToSavedLibrary(file, "recorded", { title: record.title });
+        if (saved?.id) {
+          record.cloudId = saved.id;
+          await putLocalCapture(record);
+          renderCaptureHistory();
+        }
+      } catch {
+        // Already safely stored in local IndexedDB capture history.
+      }
+    }
+  });
+
+  window.refreshCaptureHistoryView = renderCaptureHistory;
+  loadLocalCaptures().then(renderCaptureHistory);
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
@@ -6918,6 +7371,7 @@ initSharedLibraryDeck();
 initNowPlayingStage();
 initSettingsPanel();
 initGlobalPlaybackShortcuts();
+initCaptureHistory();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 handleSharedTrackDeepLink();
 buildDefaultArrangement(Number(studio.duration.value) || 60);

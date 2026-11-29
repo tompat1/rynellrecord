@@ -155,7 +155,17 @@
               <h1 id="page-title">Keep the <em>passing sound.</em></h1>
               <p>Record a moment from any open browser tab or paste a music URL to discover direct audio files.</p>
             </div>
+            <div class="capture-tab-switcher" role="tablist" aria-label="Capture views">
+              <button class="capture-tab-pill is-active" id="captureTabLive" type="button" role="tab" aria-selected="true" data-capture-tab="live">
+                Recorder
+              </button>
+              <button class="capture-tab-pill" id="captureTabHistory" type="button" role="tab" aria-selected="false" data-capture-tab="history">
+                History / Latest <span class="capture-tab-count" id="captureHistoryCount">0</span>
+              </button>
+            </div>
           </div>
+
+          <div id="captureLivePane" role="tabpanel" aria-labelledby="captureTabLive">
 
           <section class="target-strip" aria-labelledby="source-label">
             <div class="source-picker-top">
@@ -326,6 +336,21 @@
               </div>
             </section>
           </div>
+          </div>
+
+          <section class="capture-history-panel" id="captureHistoryPane" role="tabpanel" aria-labelledby="captureTabHistory" hidden>
+            <div class="capture-history-head">
+              <div>
+                <span class="micro-label">Saved captures · newest first</span>
+                <h2>History &amp; latest takes</h2>
+              </div>
+              <button class="field-action-button" id="captureNewFromHistoryButton" type="button">+ New capture</button>
+            </div>
+            <ol class="capture-history-list" id="captureHistoryList"></ol>
+            <p class="saved-library-empty" id="captureHistoryEmpty">
+              No captures yet. Record any browser tab in the Recorder tab and every take will be saved here automatically.
+            </p>
+          </section>
         </section>
 
         <!-- 02 LIBRARY -->

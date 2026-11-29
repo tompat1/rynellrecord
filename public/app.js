@@ -535,7 +535,16 @@ async function finishRecording() {
 
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(blob);
-  window.rynellLatestRecording = { blob, filename };
+  window.rynellLatestRecording = { blob, filename, durationMs: accumulatedTime };
+  window.dispatchEvent(new CustomEvent("rynell:capture-complete", {
+    detail: {
+      blob,
+      filename,
+      durationMs: accumulatedTime,
+      sourceLabel: elements.source?.textContent || "Tab audio",
+      createdAt: Date.now(),
+    },
+  }));
   if (window.rynellStudioSettings?.autoSaveTakes) {
     window.dispatchEvent(new CustomEvent("rynell:autosave-take"));
   }

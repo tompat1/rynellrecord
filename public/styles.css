@@ -4147,6 +4147,154 @@ button.is-loading::before {
   .lightbox-cta-row { grid-template-columns: 1fr; }
 }
 
+.capture-tab-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  flex: none;
+}
+.capture-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+.capture-tab-pill:hover:not(.is-active) {
+  color: var(--ink);
+  background: rgba(40, 27, 22, 0.06);
+}
+:root[data-theme="studio"] .capture-tab-pill:hover:not(.is-active) {
+  background: #33251E;
+}
+.capture-tab-pill.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.capture-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(40, 27, 22, 0.14);
+  font: 700 11px var(--font-mono);
+}
+.capture-tab-pill.is-active .capture-tab-count {
+  background: rgba(40, 27, 22, 0.22);
+  color: var(--accent-ink);
+}
+
+.capture-history-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  padding: 20px 22px;
+}
+.capture-history-panel[hidden] { display: none; }
+.capture-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.capture-history-head h2 { margin: 2px 0 0; font-size: 20px; }
+.capture-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.capture-history-list:empty { display: none; }
+.capture-history-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.capture-history-row:last-child { border-bottom: 0; }
+.capture-history-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.capture-history-meta strong {
+  font-size: 14px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.capture-history-meta > span:not(.track-kind-badge) {
+  font: 11.5px var(--font-mono);
+  color: var(--muted);
+}
+.capture-history-meta .track-kind-badge { width: fit-content; margin-top: 0; }
+.capture-history-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+.capture-genre-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: 600 11px var(--font-mono);
+  cursor: pointer;
+  transition: border-color var(--duration-fast), color var(--duration-fast), background var(--duration-fast);
+}
+.capture-genre-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.capture-genre-pill.has-genre {
+  border-style: solid;
+  border-color: rgba(255, 116, 46, 0.36);
+  background: rgba(255, 116, 46, 0.12);
+  color: var(--accent);
+}
+.capture-history-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 800px) {
+  .capture-tab-switcher { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .capture-tab-pill { justify-content: center; }
+  .capture-history-row { grid-template-columns: 1fr; gap: 10px; }
+  .capture-history-row .track-number { display: none; }
+  .capture-history-actions { width: 100%; }
+  .capture-history-actions > * { flex: 1 1 auto; justify-content: center; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
