@@ -2150,8 +2150,6 @@ const RENDERER_META = {
   elevenlabs: { name: "Eleven Music v2.5", cta: "Create with Eleven Music", busy: "Composing with Eleven Music…", status: "Eleven Music v2.5 is ready. This render can use account credits." },
   local: { name: "Rynell Local", cta: "Render local WAV", busy: "Rendering local WAV…", status: "Rynell Local renders privately in this browser with no credits." },
   mureka: { name: "Mureka", cta: "Create with Mureka", busy: "Composing with Mureka…", status: "Mureka is ready using your configured API key." },
-  suno: { name: "Suno", cta: "Create with Suno", busy: "Composing with Suno…", status: "Suno is ready using your configured API key." },
-  udio: { name: "Udio", cta: "Create with Udio", busy: "Composing with Udio…", status: "Udio is ready using your configured API key." },
   lyria: { name: "Google Lyria / Flow Music", cta: "Create with Google Lyria", busy: "Composing with Google Lyria…", status: "Google Lyria / Flow Music is ready using your configured API key." },
   treblo: { name: "Treblo", cta: "Create with Treblo", busy: "Composing with Treblo…", status: "Treblo is ready using your configured API key." },
 };
@@ -6610,8 +6608,6 @@ function initSettingsPanel() {
   const providerInputs = [
     { id: "elevenlabs", keyEl: document.querySelector("#providerKeyElevenlabs"), urlEl: null },
     { id: "mureka", keyEl: document.querySelector("#providerKeyMureka"), urlEl: document.querySelector("#providerUrlMureka") },
-    { id: "suno", keyEl: document.querySelector("#providerKeySuno"), urlEl: document.querySelector("#providerUrlSuno") },
-    { id: "udio", keyEl: document.querySelector("#providerKeyUdio"), urlEl: document.querySelector("#providerUrlUdio") },
     { id: "lyria", keyEl: document.querySelector("#providerKeyLyria"), urlEl: document.querySelector("#providerUrlLyria") },
     { id: "treblo", keyEl: document.querySelector("#providerKeyTreblo"), urlEl: document.querySelector("#providerUrlTreblo") },
   ];

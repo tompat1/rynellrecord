@@ -439,8 +439,6 @@ export default {
         providers: {
           elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
           mureka: Boolean(env.MUREKA_API_KEY),
-          suno: Boolean(env.SUNO_API_KEY),
-          udio: Boolean(env.UDIO_API_KEY),
           lyria: Boolean(env.GOOGLE_LYRIA_API_KEY || env.GEMINI_API_KEY),
           treblo: Boolean(env.TREBLO_API_KEY),
         },
@@ -886,25 +884,15 @@ export default {
               envKey: env.MUREKA_API_KEY,
               defaultEndpoint: "https://api.mureka.ai/v1/song/generate",
             },
-            suno: {
-              name: "Suno",
-              envKey: env.SUNO_API_KEY,
-              defaultEndpoint: "https://api.sunoapi.org/api/v1/generate",
-            },
-            udio: {
-              name: "Udio",
-              envKey: env.UDIO_API_KEY,
-              defaultEndpoint: "https://api.udioapi.pro/api/v2/generate",
-            },
             lyria: {
               name: "Google Lyria / Flow Music",
               envKey: env.GOOGLE_LYRIA_API_KEY || env.GEMINI_API_KEY,
-              defaultEndpoint: "https://generativelanguage.googleapis.com/v1beta/models/lyria-002:predict",
+              defaultEndpoint: "https://generativelanguage.googleapis.com/v1beta/interactions",
             },
             treblo: {
               name: "Treblo",
               envKey: env.TREBLO_API_KEY,
-              defaultEndpoint: "https://api.treblo.ai/v1/music/generate",
+              defaultEndpoint: "https://api.treblo.com/v1/generations/v3",
             },
           }[provider];
           if (!providerMeta) {
@@ -917,7 +905,6 @@ export default {
 
           const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
           const lyrics = typeof input.lyrics === "string" ? input.lyrics.trim().slice(0, 3000) : "";
-          const durationSec = Math.max(15, Math.min(600, Math.round((Number(input.durationMs) || 60000) / 1000)));
           const instrumental = Boolean(input.forceInstrumental);
           const endpoint = safeEndpoint(input.providerEndpoint, providerMeta.defaultEndpoint);
 
@@ -927,32 +914,26 @@ export default {
 
           if (provider === "lyria") {
             if (targetUrl.includes("generativelanguage.googleapis.com")) {
-              const u = new URL(targetUrl);
-              if (!u.searchParams.has("key")) u.searchParams.set("key", apiKey);
-              targetUrl = u.href;
+              headers["x-goog-api-key"] = apiKey;
+              bodyPayload = targetUrl.includes(":predict")
+                ? { instances: [{ prompt, negative_prompt: instrumental ? "vocals, singing" : "" }], parameters: { sample_count: 1 } }
+                : { model: "lyria-3-clip-preview", input: instrumental ? `${prompt} (instrumental, no vocals)` : prompt };
             } else {
               headers.Authorization = `Bearer ${apiKey}`;
+              bodyPayload = { instances: [{ prompt, negative_prompt: instrumental ? "vocals, singing" : "" }], parameters: { sample_count: 1 } };
             }
-            bodyPayload = {
-              instances: [{ prompt, negative_prompt: instrumental ? "vocals, singing" : "" }],
-              parameters: { sample_count: 1 },
-            };
           } else if (provider === "mureka") {
             headers.Authorization = `Bearer ${apiKey}`;
             bodyPayload = {
               prompt,
-              lyrics: instrumental ? "[Instrumental]" : (lyrics || "[Verse]\n" + prompt.slice(0, 300)),
+              lyrics: instrumental ? "[Instrumental]" : (lyrics || `[Verse]\n${prompt.slice(0, 300)}`),
               model: "auto",
             };
-          } else {
+          } else if (provider === "treblo") {
             headers.Authorization = `Bearer ${apiKey}`;
             bodyPayload = {
               prompt,
-              lyrics: instrumental ? "" : lyrics,
-              make_instrumental: instrumental,
-              instrumental,
-              duration: durationSec,
-              title: String(input.title || "Recorder Composition").slice(0, 80),
+              ...(instrumental ? { instrumental: true } : lyrics ? { lyrics } : {}),
             };
           }
 
@@ -967,44 +948,75 @@ export default {
             throw new Error(`${providerMeta.name} returned ${upstream.status}${errText ? `: ${errText}` : ""}`);
           }
 
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           let audioBytes = null;
           let mimeType = "audio/mpeg";
           if (respType.startsWith("audio/") || respType.includes("octet-stream")) {
             audioBytes = new Uint8Array(await upstream.arrayBuffer());
             mimeType = respType.startsWith("audio/") ? respType.split(";")[0] : "audio/mpeg";
           } else {
-            const data = await upstream.json().catch(() => ({}));
-            const b64 = data?.predictions?.[0]?.bytesBase64Encoded
+            let data = await upstream.json().catch(() => ({}));
+
+            // Built-in async polling for official Treblo & Mureka task IDs
+            const taskId = data?.task_id || data?.id || "";
+            if (taskId && provider === "treblo" && !data?.song_paths?.length) {
+              const base = new URL(endpoint).origin;
+              for (let attempt = 0; attempt < 18; attempt += 1) {
+                await sleep(2500);
+                const stRes = await fetch(`${base}/v1/generations/status/${encodeURIComponent(taskId)}`, {
+                  headers: { Authorization: `Bearer ${apiKey}` },
+                });
+                const st = await stRes.json().catch(() => "");
+                if (st === "SUCCESS") {
+                  const doneRes = await fetch(`${base}/v1/generations/${encodeURIComponent(taskId)}`, {
+                    headers: { Authorization: `Bearer ${apiKey}` },
+                  });
+                  data = await doneRes.json().catch(() => ({}));
+                  break;
+                }
+                if (st === "FAILURE") throw new Error("Treblo generation failed.");
+              }
+            } else if (taskId && provider === "mureka" && !data?.choices?.length) {
+              const base = new URL(endpoint).origin;
+              for (let attempt = 0; attempt < 18; attempt += 1) {
+                await sleep(2500);
+                const qRes = await fetch(`${base}/v1/song/query/${encodeURIComponent(taskId)}`, {
+                  headers: { Authorization: `Bearer ${apiKey}` },
+                });
+                if (!qRes.ok) continue;
+                const qData = await qRes.json().catch(() => ({}));
+                if (qData?.status === "succeeded" || qData?.choices?.length) {
+                  data = qData;
+                  break;
+                }
+                if (qData?.status === "failed") throw new Error(qData?.failed_reason || "Mureka generation failed.");
+              }
+            }
+
+            const b64 = data?.output_audio?.data
+              || data?.predictions?.[0]?.bytesBase64Encoded
               || data?.predictions?.[0]?.audioContent
               || data?.audioBase64
               || data?.audio_base64
-              || data?.data?.[0]?.audio_base64
               || "";
-            const audioUrl = data?.audio_url
+            const audioUrl = data?.song_paths?.[0]
+              || data?.choices?.[0]?.url
+              || data?.audio_url
               || data?.audioUrl
               || data?.url
-              || data?.choices?.[0]?.url
-              || data?.data?.[0]?.audio_url
-              || data?.data?.[0]?.url
-              || data?.songs?.[0]?.audio_url
               || "";
             if (b64) {
               const bin = atob(b64);
               audioBytes = new Uint8Array(bin.length);
               for (let i = 0; i < bin.length; i += 1) audioBytes[i] = bin.charCodeAt(i);
-              mimeType = data?.predictions?.[0]?.mimeType || (provider === "lyria" ? "audio/wav" : "audio/mpeg");
+              mimeType = data?.output_audio?.mime_type || data?.predictions?.[0]?.mimeType || (provider === "lyria" ? "audio/mp3" : "audio/mpeg");
             } else if (audioUrl) {
               const dl = await fetch(audioUrl);
               if (!dl.ok) throw new Error(`${providerMeta.name} audio download failed (${dl.status}).`);
               audioBytes = new Uint8Array(await dl.arrayBuffer());
               mimeType = (dl.headers.get("content-type") || "audio/mpeg").split(";")[0];
             } else {
-              const taskId = data?.id || data?.task_id || data?.data?.taskId || "";
-              throw new Error(
-                taskId
-                  ? `${providerMeta.name} accepted async job (${taskId}). Configure a synchronous gateway endpoint in Settings or wait for provider webhook support.`
-                  : `${providerMeta.name} responded without playable audio. Check your API key and endpoint URL in Settings.`
-              );
+              throw new Error(`${providerMeta.name} is still processing or returned no audio URL. Try again or verify your API key.`);
             }
           }
 
