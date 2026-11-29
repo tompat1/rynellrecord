@@ -24,13 +24,19 @@ const studio = {
   tags: document.querySelector("#analysisStyleTags"),
   aiStatus: document.querySelector("#aiConnectionStatus"),
   form: document.querySelector("#compositionForm"),
+  studyCarryBadge: document.querySelector("#studyCarryBadge"),
+  instrumentGrid: document.querySelector("#instrumentGrid"),
+  customInstrumentInput: document.querySelector("#customInstrumentInput"),
+  addCustomInstrumentButton: document.querySelector("#addCustomInstrumentButton"),
   preserve: document.querySelector("#preserveMode"),
   theme: document.querySelector("#trackTheme"),
+  suggestScene: document.querySelector("#suggestSceneButton"),
   copyTheme: document.querySelector("#copyThemeButton"),
   saveTheme: document.querySelector("#saveThemeButton"),
   vocalMode: document.querySelector("#vocalMode"),
   vocalistGender: document.querySelector("#vocalistGender"),
   language: document.querySelector("#lyricLanguage"),
+  voiceAnalysisNote: document.querySelector("#voiceAnalysisNote"),
   lyricsField: document.querySelector("#lyricsField"),
   lyricsModeBadge: document.querySelector("#lyricsModeBadge"),
   lyricsNote: document.querySelector("#lyricsNote"),
@@ -186,13 +192,17 @@ const studioState = {
   discoveredSource: null,
   defaultTrackListHtml: "",
   timelinePxPerSec: 5.5,
+  availableInstruments: [],
+  studyProfile: null,
+  vocalCharacter: "",
+  lastAppliedStudyKey: "",
 };
 
 const PX_PER_SECOND = 5.5;
 const MAX_SONG_SECONDS = 600;
 const MAX_SECTIONS = 30;
 
-const ALL_INSTRUMENTS = [
+const DEFAULT_INSTRUMENTS = [
   { label: "Fiddle", value: "expressive solo fiddle" },
   { label: "Nyckelharpa", value: "resonant nyckelharpa" },
   { label: "Accordion", value: "warm folk accordion" },
@@ -202,6 +212,8 @@ const ALL_INSTRUMENTS = [
   { label: "Bass", value: "upright bass" },
   { label: "Vocal drone", value: "wordless vocal drone" },
 ];
+
+studioState.availableInstruments = DEFAULT_INSTRUMENTS.map((item) => ({ ...item }));
 
 const CARRY_SHORT_LABELS = {
   "the atmosphere, pacing, and instrumental character": "Atmosphere",
@@ -553,7 +565,7 @@ function analyzeSignal() {
 }
 
 function extractPlanDetails(plan) {
-  if (!plan) return { styles: [], sections: [], hasLyrics: false };
+  if (!plan) return { styles: [], allStyles: [], sections: [], hasLyrics: false };
   const styles = new Set([...(plan.positive_global_styles || [])]);
   const sections = [];
   let hasLyrics = false;
@@ -567,7 +579,634 @@ function extractPlanDetails(plan) {
     if ((chunk.lines && chunk.lines.length) || text.split("\n").slice(1).join("").trim()) hasLyrics = true;
   });
 
-  return { styles: [...styles].slice(0, 12), sections, hasLyrics };
+  const allStyles = [...styles].map((item) => String(item || "").trim()).filter(Boolean);
+  return { styles: allStyles.slice(0, 12), allStyles, sections, hasLyrics };
+}
+
+function cleanStudySourceTitle(rawName) {
+  const base = String(rawName || "")
+    .replace(/\.[a-z0-9]{2,5}$/i, "")
+    .replace(/[_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!base || /^rynell-\d+$/i.test(base) || /^reference$/i.test(base) || /^recording-\d+$/i.test(base)) {
+    return "";
+  }
+  return base;
+}
+
+function titleCaseChip(text) {
+  const clean = String(text || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+const GENRE_PROFILES = {
+  synthwave: {
+    keywords: ["synthwave", "retrowave", "darksynth", "outrun", "vaporwave", "cyberpunk", "chillwave", "synth-pop", "synthpop", "new wave", "80s synth"],
+    label: "synthwave / electronic",
+    adjective: "synthwave",
+    productionNote: "Keep the mix wide, analog-warm, atmospheric, punchy, and production-ready.",
+    complementary: [
+      { label: "Analog lead synth", value: "warm analog lead synthesizer" },
+      { label: "Synth bass", value: "pulsing analog synth bass" },
+      { label: "Atmospheric pad", value: "wide atmospheric synth pads" },
+      { label: "Electronic beat", value: "steady punchy electronic beat" },
+      { label: "Arpeggiated synth", value: "shimmering arpeggiated synthesizer" },
+      { label: "Gated snare", value: "retro gated reverb snare" },
+      { label: "Tape delay & reverb", value: "lush hall reverb and warm tape delay" },
+      { label: "Sub bass", value: "deep cinematic sub bass" },
+    ],
+    defaultVoice: (analysis) => analysis?.brightness === "dark"
+      ? { gender: "female", character: "airy, reverb-washed nocturnal female lead vocals", label: "airy nocturnal female lead" }
+      : { gender: "male", character: "warm, hazy synth-pop male lead vocals with subtle chorus", label: "hazy synth-pop male lead" },
+    sceneTemplates: [
+      (c) => `A late-night drive down rain-slicked neon avenues under a low coastal mist — ${c.groove} pulsing at ${c.bpm} while ${c.tone} atmospheric synth textures open toward a glowing horizon. Extend the studied ${c.structure} fragment into a complete nocturnal journey with a fresh soaring lead motif.`,
+      (c) => `City skyline lights reflected across wet glass at 2 a.m., steady momentum carrying a solitary traveler from quiet shadows into a wide, luminous release at ${c.bpm}. Build a full-length ${c.genre} track that evolves the fragment's ${c.tone} character into new melodic territory.`,
+      (c) => `Distant headlights cutting through midnight fog as analog circuits warm up — intimate tension giving way to a sweeping, widescreen chorus at ${c.bpm}. Expand the studied ${c.genre} clip into an original cinematic track with layered synth movement.`,
+    ],
+  },
+  electronic: {
+    keywords: ["electronic", "edm", "house", "techno", "trance", "ambient", "downtempo", "idm", "drum and bass", "dnb", "dubstep", "electro", "club", "dance", "electronica", "synth", "arpeggio", "pad"],
+    label: "electronic",
+    adjective: "electronic",
+    productionNote: "Keep the sound design crisp, spatial, tactile, and club- or headphone-ready.",
+    complementary: [
+      { label: "Analog synth", value: "evolving analog synthesizer" },
+      { label: "Synth bass", value: "deep sculpted synth bass" },
+      { label: "Electronic drums", value: "crisp electronic drum groove" },
+      { label: "Atmospheric pad", value: "immersive atmospheric pads" },
+      { label: "Modular arpeggio", value: "hypnotic modular arpeggio" },
+      { label: "Shimmer reverb", value: "spacious shimmer reverb" },
+      { label: "Sidechain pulse", value: "subtle sidechained harmonic swell" },
+      { label: "Filter sweep", value: "dynamic analog filter sweeps" },
+    ],
+    defaultVoice: (analysis) => analysis?.energy === "strong"
+      ? { gender: "female", character: "crisp, ethereal electronic female lead vocals with subtle delay", label: "ethereal electronic female lead" }
+      : { gender: "any", character: "intimate, atmospheric processed vocals blended into the stereo field", label: "atmospheric blended voice" },
+    sceneTemplates: [
+      (c) => `Glass towers glowing at dusk as a steady ${c.bpm} pulse builds beneath wide, ${c.tone} electronic textures. Extend the studied ${c.structure} clip into a full-length original track that opens from subtle tension into a euphoric, hypnotic release.`,
+      (c) => `A quiet station platform before dawn, distant city hum turning into a driving ${c.bpm} rhythm and luminous harmonic swells. Carry the fragment's ${c.tone} atmosphere forward into an expansive, original ${c.genre} arrangement.`,
+      (c) => `Moving through strobe-lit mist toward open water at midnight, where sculpted bass and shimmering textures lock into a mesmerizing groove at ${c.bpm}. Grow the analyzed motif into a complete multi-section track.`,
+    ],
+  },
+  lofi: {
+    keywords: ["lo-fi", "lofi", "chillhop", "boom bap", "chillout", "study beat", "tape hiss", "vinyl"],
+    label: "lo-fi / chill",
+    adjective: "lo-fi",
+    productionNote: "Keep the tone dusty, warm, relaxed, tape-saturated, and intimate.",
+    complementary: [
+      { label: "Warm Rhodes", value: "warm dusty Rhodes electric piano" },
+      { label: "Muted bass", value: "round muted bassline" },
+      { label: "Dusty drums", value: "laid-back dusty boom-bap drums" },
+      { label: "Vinyl texture", value: "subtle vinyl crackle and tape warmth" },
+      { label: "Clean jazz guitar", value: "soft clean jazz guitar chords" },
+      { label: "Tape wobble", value: "gentle analog tape saturation" },
+    ],
+    defaultVoice: () => ({ gender: "female", character: "soft, close-mic lo-fi female vocals with warm tape intimacy", label: "soft close-mic female voice" }),
+    sceneTemplates: [
+      (c) => `Rain tapping softly on a late-night window while warm lamplight fills a quiet room at ${c.bpm}. Extend the studied ${c.structure} groove into a relaxed, full-length ${c.genre} track with fresh melodic turns.`,
+      (c) => `Early morning coffee steam drifting across a sunlit desk, dust motes suspended over a gentle ${c.bpm} sway. Grow the analyzed clip's ${c.tone} warmth into a complete, unhurried composition.`,
+      (c) => `A slow train ride past blurred streetlights at midnight, carried by warm chords and tactile tape texture at ${c.bpm}.`,
+    ],
+  },
+  hiphop: {
+    keywords: ["hip-hop", "hip hop", "rap", "trap", "drill", "r&b", "rnb", "neo-soul", "soul", "808"],
+    label: "hip-hop / R&B",
+    adjective: "hip-hop & R&B",
+    productionNote: "Keep the low end tight and deep, the pocket locked, and the mix crisp and modern.",
+    complementary: [
+      { label: "808 sub bass", value: "deep punchy 808 sub bass" },
+      { label: "Crisp trap hats", value: "crisp syncopated hi-hats and snare" },
+      { label: "Electric piano", value: "lush neo-soul electric piano" },
+      { label: "Atmospheric pad", value: "dark moody vocal pad" },
+      { label: "Guitar loop", value: "melancholic clean electric guitar motif" },
+      { label: "Plate reverb", value: "smooth vocal plate reverb" },
+    ],
+    defaultVoice: (analysis) => analysis?.brightness === "dark"
+      ? { gender: "male", character: "smooth, rhythmic low-register male R&B/rap vocals", label: "smooth low-register male lead" }
+      : { gender: "duet", character: "velvety R&B female hook paired with rhythmic male verses", label: "R&B female & male duet" },
+    sceneTemplates: [
+      (c) => `Midnight streets after the rain, streetlights gleaming on asphalt as a locked ${c.bpm} pocket drives forward. Extend the studied ${c.structure} fragment into a full track balancing ${c.tone} introspection with a bold, memorable hook.`,
+      (c) => `Late-night studio glow overlooking a sleeping skyline, deep low-end weight and unhurried swagger at ${c.bpm}. Carry the analyzed groove into an original full-length ${c.genre} cut.`,
+      (c) => `Quiet reflection turning into quiet confidence on a cross-town drive at dusk, anchored by the fragment's ${c.tone} energy and ${c.bpm} pulse.`,
+    ],
+  },
+  rock: {
+    keywords: ["rock", "indie", "alternative", "post-rock", "shoegaze", "metal", "punk", "grunge", "psychedelic", "electric guitar", "overdrive", "distortion"],
+    label: "indie / rock",
+    adjective: "indie rock",
+    productionNote: "Keep the band performance live-feeling, cohesive, dynamic, and punchy.",
+    complementary: [
+      { label: "Electric guitar", value: "expressive overdriven electric guitar" },
+      { label: "Bass guitar", value: "driving electric bass guitar" },
+      { label: "Live drum kit", value: "punchy live acoustic drum kit" },
+      { label: "Ambient guitar", value: "reverb-drenched shimmer guitar" },
+      { label: "Analog organ", value: "warm vintage organ pad" },
+      { label: "Room reverb", value: "natural live studio room reverb" },
+    ],
+    defaultVoice: (analysis) => analysis?.energy === "strong"
+      ? { gender: "male", character: "gritty, impassioned indie-rock male lead vocals", label: "impassioned indie-rock male lead" }
+      : { gender: "female", character: "hazy, expressive dream-rock female lead vocals", label: "hazy dream-rock female lead" },
+    sceneTemplates: [
+      (c) => `An open coastal highway under gathering storm clouds, guitars swelling against a steady ${c.bpm} pulse. Extend the studied ${c.structure} fragment into a soaring ${c.genre} anthem with raw dynamic lift.`,
+      (c) => `Amber stage lights in a small brick venue as a quiet riff builds into a wall of ${c.tone} sound at ${c.bpm}. Carry the clip's energy into a full original band arrangement.`,
+      (c) => `Dusk settling over an empty industrial pier, restless momentum breaking into a cathartic chorus at ${c.bpm}.`,
+    ],
+  },
+  jazz: {
+    keywords: ["jazz", "blues", "swing", "bebop", "bossa", "fusion", "lounge", "funk", "disco", "saxophone", "trumpet", "upright bass", "rhodes"],
+    label: "jazz / groove",
+    adjective: "jazz",
+    productionNote: "Keep the pocket fluid, warm, resonant, and alive with natural room acoustics.",
+    complementary: [
+      { label: "Upright bass", value: "warm walking upright bass" },
+      { label: "Brushed drums", value: "expressive brushed jazz drum kit" },
+      { label: "Grand piano", value: "warm acoustic jazz grand piano" },
+      { label: "Muted trumpet", value: "velvety muted trumpet" },
+      { label: "Tenor saxophone", value: "smoky tenor saxophone" },
+      { label: "Warm room reverb", value: "intimate jazz club room reverb" },
+    ],
+    defaultVoice: () => ({ gender: "female", character: "smoky, velvet-toned jazz female lead vocals", label: "smoky velvet female voice" }),
+    sceneTemplates: [
+      (c) => `Warm amber lamps inside a late-night listening bar as rain streaks the front window, an unhurried ${c.bpm} groove weaving between close-mic instruments. Extend the studied ${c.structure} fragment into an expressive full-length ${c.genre} piece.`,
+      (c) => `Golden hour spilling across a quiet courtyard, conversational phrasing and rich harmony breathing at ${c.bpm}.`,
+      (c) => `Midnight velvet and brass reflections in a dimly lit cellar room, expanding the clip's ${c.tone} pocket into fresh improvisatory turns.`,
+    ],
+  },
+  cinematic: {
+    keywords: ["cinematic", "orchestral", "soundtrack", "score", "classical", "chamber", "epic", "neoclassical", "strings", "cello", "violin", "piano", "choir"],
+    label: "cinematic / orchestral",
+    adjective: "cinematic",
+    productionNote: "Keep the staging wide, filmic, emotionally resonant, and concert-hall ready.",
+    complementary: [
+      { label: "String ensemble", value: "lush expressive string ensemble" },
+      { label: "Solo cello", value: "deep resonant solo cello" },
+      { label: "Felt piano", value: "intimate felt grand piano" },
+      { label: "French horns", value: "warm cinematic French horns" },
+      { label: "Cinematic percussion", value: "deep resonant cinematic percussion" },
+      { label: "Concert hall reverb", value: "expansive concert hall reverb" },
+    ],
+    defaultVoice: () => ({ gender: "female", character: "soaring, ethereal cinematic mezzo-soprano vocals", label: "ethereal cinematic female voice" }),
+    sceneTemplates: [
+      (c) => `First light breaking over snow-dusted mountain ridges as a lone motif swells into a widescreen horizon at ${c.bpm}. Extend the studied ${c.structure} fragment into an emotional, full-length ${c.genre} score.`,
+      (c) => `Quiet footsteps echoing across an empty stone hall before strings and low brass bloom into full motion at ${c.bpm}.`,
+      (c) => `A slow aerial drift above dark northern fjords at twilight, expanding the analyzed clip's ${c.tone} depth into a sweeping resolution.`,
+    ],
+  },
+  pop: {
+    keywords: ["pop", "dream pop", "indie pop", "ballad", "singer-songwriter", "contemporary", "hook", "upbeat"],
+    label: "modern pop",
+    adjective: "modern pop",
+    productionNote: "Keep the production polished, emotionally clear, hook-driven, and radio-ready.",
+    complementary: [
+      { label: "Warm synth keys", value: "polished modern synth keys" },
+      { label: "Punchy bass", value: "clean punchy bassline" },
+      { label: "Crisp drums", value: "modern crisp pop drum groove" },
+      { label: "Acoustic guitar", value: "bright strummed acoustic guitar" },
+      { label: "Shimmer pad", value: "wide atmospheric pop pad" },
+      { label: "Vocal shimmer", value: "silky plate reverb and delay" },
+    ],
+    defaultVoice: (analysis) => analysis?.brightness === "dark"
+      ? { gender: "male", character: "intimate, modern baritone-tenor pop male lead vocals", label: "intimate modern male lead" }
+      : { gender: "female", character: "clear, expressive modern pop female lead vocals", label: "expressive modern female lead" },
+    sceneTemplates: [
+      (c) => `Golden sunset light pouring through car windows on the last evening of summer, an effortless ${c.bpm} groove lifting into a wide-open chorus. Extend the studied ${c.structure} fragment into a complete, original ${c.genre} song.`,
+      (c) => `Two people walking home through warm twilight streets as unspoken feelings finally surface at ${c.bpm}.`,
+      (c) => `A bright rooftop view overlooking dusk-lit streets, transforming the clip's ${c.tone} character into a memorable new hook.`,
+    ],
+  },
+  folk: {
+    keywords: ["folk", "nordic", "scandinavian", "celtic", "acoustic", "country", "bluegrass", "americana", "fiddle", "nyckelharpa", "accordion", "banjo", "mandolin", "traditional"],
+    label: "acoustic folk",
+    adjective: "folk",
+    productionNote: "Keep the performance intimate, acoustic, expressive, and production-ready.",
+    complementary: DEFAULT_INSTRUMENTS.map((item) => ({ ...item })),
+    defaultVoice: () => ({ gender: "female", character: "clear, intimate acoustic folk female lead vocals", label: "intimate acoustic folk female voice" }),
+    sceneTemplates: [
+      (c) => `A winter road home through pine forest at first light, wooden resonance and steady ${c.bpm} footfalls opening into a warm clearing. Extend the studied ${c.structure} fragment into a full original ${c.genre} composition.`,
+      (c) => `Lantern light in a timber cabin as snow settles outside, intimate acoustic phrases gathering strength at ${c.bpm}.`,
+      (c) => `Early autumn wind moving across open valleys and stone walls, turning the fragment's ${c.tone} melody into a lasting story.`,
+    ],
+  },
+};
+
+const INSTRUMENT_OR_EFFECT_PATTERNS = [
+  /\b(synth|synthesizer|pad|pads|arp|arpeggio|arpeggiated|bass|sub|808|lead|keys|keyboard|piano|rhodes|organ|mellotron|electric piano)\b/i,
+  /\b(drum|drums|beat|beats|percussion|kick|snare|hi-?hat|hat|cymbal|clap|shaker|tambourine|taiko|timpani|rhythm|groove|pulse|breakbeat)\b/i,
+  /\b(guitar|fiddle|violin|viola|cello|strings|nyckelharpa|accordion|flute|whistle|clarinet|oboe|horn|brass|trumpet|sax|saxophone|trombone|harp|banjo|mandolin|ukulele|sitar|koto)\b/i,
+  /\b(reverb|delay|echo|chorus|flanger|phaser|distortion|overdrive|fuzz|saturation|tape|vinyl|crackle|sidechain|filter|sweep|shimmer|ambient|atmospheric|drone|texture|textures|lush|gated|lo-?fi|glitch)\b/i,
+];
+
+const VOCAL_TAG_PATTERNS = {
+  duet: /\b(duet|male and female|male & female|dual vocal|call and response vocal)\b/i,
+  female: /\b(female vocal|female singer|female voice|female lead|soprano|mezzo|alto|woman singing)\b/i,
+  male: /\b(male vocal|male singer|male voice|male lead|baritone|tenor|bass vocal|man singing)\b/i,
+  generic: /\b(vocal|vocals|singer|singing|sung|choir|choral|rap|rapping|spoken|harmony vocals|harmonies|lyric|lyrics|chant)\b/i,
+  instrumental: /\b(instrumental|no vocals|without vocals|non-vocal)\b/i,
+};
+
+function detectGenreFamily(allTags, sourceName = "") {
+  const haystack = `${allTags.join(" ")} ${sourceName}`.toLowerCase();
+  const scores = Object.entries(GENRE_PROFILES).map(([family, profile]) => {
+    let score = 0;
+    profile.keywords.forEach((kw) => {
+      if (haystack.includes(kw)) {
+        score += kw.includes(" ") ? 3 : 2;
+      }
+    });
+    return { family, score };
+  });
+  scores.sort((a, b) => b.score - a.score);
+  if (scores[0] && scores[0].score > 0) return scores[0].family;
+  return "electronic";
+}
+
+function normalizeChipKey(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function extractAnalyzedInstrumentsAndEffects(allTags, profile) {
+  const items = [];
+  const seen = new Set();
+  const checkedValues = new Set();
+
+  const addItem = (label, value, checked = false) => {
+    const cleanLabel = titleCaseChip(label);
+    const cleanValue = String(value || label).trim();
+    const key = normalizeChipKey(cleanLabel);
+    if (!cleanLabel || !cleanValue || !key || seen.has(key)) return;
+    seen.add(key);
+    items.push({ label: cleanLabel, value: cleanValue });
+    if (checked) checkedValues.add(cleanValue);
+  };
+
+  allTags.forEach((rawTag) => {
+    const tag = String(rawTag || "").trim();
+    if (!tag) return;
+    if (VOCAL_TAG_PATTERNS.instrumental.test(tag)) return;
+    const isInstOrFx = INSTRUMENT_OR_EFFECT_PATTERNS.some((pattern) => pattern.test(tag));
+    if (!isInstOrFx) return;
+
+    // Give short atmospheric/effect tags a richer prompt value while keeping the chip label clean
+    let label = tag;
+    let value = tag;
+    if (/^atmospheric$/i.test(tag)) {
+      label = "Atmospheric pad";
+      value = "wide atmospheric pads and ambient texture";
+    } else if (/^steady rhythm$/i.test(tag)) {
+      label = "Steady rhythm";
+      value = "steady locked rhythmic groove";
+    } else if (/^electronic beat$/i.test(tag)) {
+      label = "Electronic beat";
+      value = "punchy electronic drum beat";
+    } else if (/^synth bass$/i.test(tag)) {
+      label = "Synth bass";
+      value = "pulsing analog synth bass";
+    }
+    addItem(label, value, true);
+  });
+
+  // Always include complementary genre-matched instruments & effects
+  const minChecked = Math.min(3, profile.complementary.length);
+  profile.complementary.forEach((comp) => {
+    const compKey = normalizeChipKey(comp.label);
+    const alreadySimilar = [...seen].some((existing) => existing.includes(compKey) || compKey.includes(existing));
+    if (alreadySimilar) return;
+    const shouldCheck = checkedValues.size < minChecked;
+    addItem(comp.label, comp.value, shouldCheck);
+  });
+
+  return {
+    items: items.slice(0, 12),
+    checkedValues: [...checkedValues],
+  };
+}
+
+function detectVoiceFromStudy(allTags, hasLyrics, analysis, profile) {
+  const joined = allTags.join(", ");
+  const explicitlyInstrumental = VOCAL_TAG_PATTERNS.instrumental.test(joined);
+  const matchingVocalTags = allTags.filter((tag) => (
+    !VOCAL_TAG_PATTERNS.instrumental.test(tag)
+    && (
+      VOCAL_TAG_PATTERNS.duet.test(tag)
+      || VOCAL_TAG_PATTERNS.female.test(tag)
+      || VOCAL_TAG_PATTERNS.male.test(tag)
+      || VOCAL_TAG_PATTERNS.generic.test(tag)
+    )
+  ));
+
+  const hasDetectedVoice = !explicitlyInstrumental && (matchingVocalTags.length > 0 || hasLyrics);
+
+  if (hasDetectedVoice) {
+    let gender = "any";
+    if (VOCAL_TAG_PATTERNS.duet.test(joined)) gender = "duet";
+    else if (VOCAL_TAG_PATTERNS.female.test(joined)) gender = "female";
+    else if (VOCAL_TAG_PATTERNS.male.test(joined)) gender = "male";
+
+    const character = matchingVocalTags.length
+      ? matchingVocalTags.slice(0, 2).join(", ")
+      : (gender === "female" ? "expressive female lead vocals"
+        : gender === "male" ? "expressive male lead vocals"
+          : gender === "duet" ? "male and female duet vocals"
+            : "expressive lead vocals");
+
+    return {
+      detectedInClip: true,
+      mode: "generated",
+      gender,
+      character,
+      note: `Voice detected in clip (${character}) — matched automatically.`,
+    };
+  }
+
+  const created = profile.defaultVoice(analysis);
+  return {
+    detectedInClip: false,
+    mode: "generated",
+    gender: created.gender,
+    character: created.character,
+    note: `No vocals detected in clip — created a new ${created.label} to fit this ${profile.label} scene (switch Voice to Instrumental anytime).`,
+  };
+}
+
+function inferPreserveModeFromStudy(allTags, analysis) {
+  const joined = allTags.join(" ").toLowerCase();
+  if (/\b(atmospheric|ambient|cinematic|dreamy|dark|ethereal|moody|synthwave|pad|spacious)\b/.test(joined)) {
+    return "the atmosphere, pacing, and instrumental character";
+  }
+  if (/\b(steady rhythm|driving|groovy|beat|funk|house|techno|drum|percussive|upbeat)\b/.test(joined) && analysis?.energy === "strong") {
+    return "the rhythmic pulse and phrase lengths";
+  }
+  if (/\b(melodic|lead|solo|lyrical|hook|fiddle|violin|piano)\b/.test(joined)) {
+    return "the melodic contour as a transformed new motif";
+  }
+  if (analysis?.dynamics === "wide") {
+    return "the arrangement arc and dynamic shape";
+  }
+  return "the atmosphere, pacing, and instrumental character";
+}
+
+function buildStudyProfile(analysis, plan, sourceName) {
+  const planDetails = extractPlanDetails(plan);
+  const allTags = planDetails.allStyles;
+  const family = detectGenreFamily(allTags, sourceName);
+  const profile = GENRE_PROFILES[family] || GENRE_PROFILES.electronic;
+
+  const { items: instruments, checkedValues } = extractAnalyzedInstrumentsAndEffects(allTags, profile);
+  const vocal = detectVoiceFromStudy(allTags, planDetails.hasLyrics, analysis, profile);
+  const preserveMode = inferPreserveModeFromStudy(allTags, analysis);
+
+  const primaryGenreTags = allTags
+    .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
+    .slice(0, 4);
+  const genreLabel = primaryGenreTags.length ? primaryGenreTags.slice(0, 2).join(" · ") : profile.label;
+
+  const bpm = analysis?.tempo ? `${analysis.tempo} BPM` : "a steady midtempo pulse";
+  const tone = analysis?.brightness === "dark"
+    ? "dark, rich"
+    : analysis?.brightness === "bright"
+      ? "bright, luminous"
+      : "warm, balanced";
+  const structure = planDetails.sections.length ? planDetails.sections.join(" → ") : "studied";
+  const groove = checkedValues[0] || profile.complementary[0]?.value || "layered instrumentation";
+  const cleanTitle = cleanStudySourceTitle(sourceName);
+
+  const sceneCtx = {
+    bpm,
+    tone,
+    structure,
+    groove,
+    genre: profile.label,
+    sourceTitle: cleanTitle,
+  };
+  const scenes = profile.sceneTemplates.map((fn) => {
+    const base = fn(sceneCtx);
+    return cleanTitle ? `${base} Inspired by "${cleanTitle}".` : base;
+  });
+
+  const suggestedProjectTitle = cleanTitle
+    ? `${cleanTitle} (Extended)`
+    : `${titleCaseChip(profile.adjective)} ${analysis?.brightness === "dark" ? "Nocturne" : "Horizon"}`;
+
+  const studyKey = JSON.stringify({
+    sourceName,
+    start: Math.round((studioState.selectionStart || 0) * 10),
+    end: Math.round((studioState.selectionEnd || 0) * 10),
+    tempo: analysis?.tempo || 0,
+    tags: allTags.slice(0, 8),
+  });
+
+  return {
+    family,
+    genreLabel,
+    genreAdjective: profile.adjective,
+    productionNote: profile.productionNote,
+    preserveMode,
+    instruments,
+    checkedValues,
+    vocal,
+    scenes,
+    sceneIndex: 0,
+    analyzedTags: allTags,
+    analyzedSections: planDetails.sections,
+    suggestedProjectTitle,
+    studyKey,
+  };
+}
+
+function renderInstrumentGrid(items, checkedValues = null) {
+  if (!studio.instrumentGrid) return;
+  const checkedSet = new Set(
+    Array.isArray(checkedValues)
+      ? checkedValues
+      : selectedInstruments(),
+  );
+  studioState.availableInstruments = items.map((item) => ({
+    label: titleCaseChip(item.label || item.value),
+    value: String(item.value || item.label).trim(),
+  }));
+
+  studio.instrumentGrid.replaceChildren(...studioState.availableInstruments.map(({ label, value }) => {
+    const wrapper = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.name = "instrument";
+    input.value = value;
+    input.checked = checkedSet.has(value);
+    const span = document.createElement("span");
+    span.textContent = label;
+    wrapper.append(input, span);
+    return wrapper;
+  }));
+
+  renderSectionInspector();
+}
+
+function addCustomInstrument(rawName) {
+  const clean = String(rawName || "").trim().replace(/\s+/g, " ");
+  if (!clean) return;
+  const key = normalizeChipKey(clean);
+  const existing = studioState.availableInstruments.find((item) => normalizeChipKey(item.label) === key || normalizeChipKey(item.value) === key);
+  if (existing) {
+    const input = [...studio.instrumentGrid.querySelectorAll('input[name="instrument"]')].find((el) => el.value === existing.value);
+    if (input) input.checked = true;
+  } else {
+    const nextItems = [...studioState.availableInstruments, { label: titleCaseChip(clean), value: clean.toLowerCase() }];
+    const nextChecked = [...selectedInstruments(), clean.toLowerCase()];
+    renderInstrumentGrid(nextItems, nextChecked);
+  }
+  const activeSection = getSelectedSection();
+  if (activeSection) {
+    const val = existing ? existing.value : clean.toLowerCase();
+    if (!activeSection.instruments.includes(val)) {
+      activeSection.instruments.push(val);
+    }
+    renderArrangementSuite();
+  }
+  updatePromptPreview();
+}
+
+function buildExtendedArrangementFromStudy(profile, targetSeconds = Number(studio.duration.value) || 60) {
+  const safeTarget = Math.max(15, Math.min(MAX_SONG_SECONDS, Math.round(targetSeconds)));
+  const analyzedTags = (profile?.analyzedTags || [])
+    .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
+    .slice(0, 4);
+  const firstTwoNames = profile?.analyzedSections?.slice(0, 2) || [];
+  const introName = firstTwoNames[0] || "Intro";
+  const mainName = firstTwoNames[1] || "Main Theme";
+
+  const template = safeTarget < 95
+    ? [
+      ["intro", introName, 10],
+      ["verse", mainName, 16],
+      ["buildup", "Build-up", 10],
+      ["chorus", "Expanded Peak", 14],
+      ["outro", "Outro", 10],
+    ]
+    : safeTarget < 210
+      ? [
+        ["intro", introName, 14],
+        ["verse", mainName, 22],
+        ["buildup", "Build-up", 14],
+        ["chorus", "Expanded Chorus", 24],
+        ["breakdown", "Atmospheric Break", 16],
+        ["solo", "New Motif Lead", 22],
+        ["chorus", "Final Peak", 24],
+        ["outro", "Outro", 14],
+      ]
+      : [
+        ["intro", introName, 18],
+        ["verse", mainName, 28],
+        ["buildup", "First Build", 18],
+        ["chorus", "Chorus 1", 28],
+        ["verse", "Verse 2", 28],
+        ["chorus", "Chorus 2", 28],
+        ["breakdown", "Atmospheric Break", 20],
+        ["solo", "New Motif Lead", 32],
+        ["buildup", "Final Build-up", 18],
+        ["chorus", "Final Peak", 34],
+        ["outro", "Outro", 22],
+      ];
+
+  studioState.sections = [];
+  studioState.arrangementFromPlan = false;
+  const rawTotal = template.reduce((sum, [, , sec]) => sum + sec, 0);
+  const scale = safeTarget / rawTotal;
+  let running = 0;
+
+  template.forEach(([role, name, sec], index) => {
+    const isLast = index === template.length - 1;
+    const scaled = isLast
+      ? Math.max(3, Math.min(120, safeTarget - running))
+      : Math.max(3, Math.min(120, Math.round(sec * scale)));
+    running += scaled;
+    const preset = SECTION_ROLE_PRESETS[role] || SECTION_ROLE_PRESETS.verse;
+    const mergedStyles = [...new Set([...analyzedTags.slice(0, 2), ...preset.positiveStyles])];
+    studioState.sections.push(createSection(role, {
+      name,
+      duration: scaled,
+      carryForward: index < 2 ? profile.preserveMode : preset.carryForward,
+      positiveStyles: mergedStyles,
+    }));
+  });
+
+  studioState.selectedSectionId = studioState.sections[0]?.id || null;
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+}
+
+function applyStudyToCompose({ force = false, silent = false } = {}) {
+  const analysis = studioState.localAnalysis;
+  if (!analysis) return false;
+
+  const profile = buildStudyProfile(analysis, studioState.compositionPlan, studioState.sourceName);
+  studioState.studyProfile = profile;
+
+  if (!force && studioState.lastAppliedStudyKey === profile.studyKey) {
+    return false;
+  }
+  studioState.lastAppliedStudyKey = profile.studyKey;
+
+  // 1. Starting point: What should carry forward
+  studio.preserve.value = profile.preserveMode;
+
+  // 2. Dynamic Main instruments & effects from Study
+  renderInstrumentGrid(profile.instruments, profile.checkedValues);
+
+  // 3. Study summary badge in "The starting point"
+  if (studio.studyCarryBadge) {
+    const bpmText = analysis.tempo ? `${analysis.tempo} BPM` : "free tempo";
+    studio.studyCarryBadge.textContent = `From study · ${profile.genreLabel} · ${bpmText} · ${analysis.brightness}`;
+    studio.studyCarryBadge.hidden = false;
+  }
+
+  // 4. Auto-populate "Give it a scene."
+  studio.theme.value = profile.scenes[0] || "";
+
+  // 5. Voice / Singer inference (use clip's voice if present, otherwise create a tailored new voice)
+  studio.vocalMode.value = profile.vocal.mode;
+  studio.vocalistGender.value = profile.vocal.gender;
+  studioState.vocalCharacter = profile.vocal.character;
+  if (studio.voiceAnalysisNote) {
+    studio.voiceAnalysisNote.textContent = profile.vocal.note;
+    studio.voiceAnalysisNote.hidden = false;
+  }
+
+  // 6. Populate Project title if blank or previously auto-generated
+  if (studio.projectTitleInput && (!studio.projectTitleInput.value.trim() || studio.projectTitleInput.dataset.autoTitle === "true")) {
+    studio.projectTitleInput.value = profile.suggestedProjectTitle;
+    studio.projectTitleInput.dataset.autoTitle = "true";
+    syncSidebarProjectTitle();
+  }
+
+  // 7. Rebuild Arrangement Timeline with analyzed instruments, effects, and structure
+  buildExtendedArrangementFromStudy(profile, Number(studio.duration.value) || 60);
+
+  // 8. Refresh prompt preview & UI state
+  updatePromptPreview();
+
+  if (!silent) {
+    studioToast(`Loaded ${profile.genreLabel} study: ${profile.checkedValues.length} instruments & effects, scene idea, and voice configured.`);
+  }
+  return true;
+}
+
+function cycleSuggestedScene() {
+  const profile = studioState.studyProfile;
+  if (!profile || !profile.scenes.length) {
+    if (studioState.localAnalysis) {
+      applyStudyToCompose({ force: true, silent: true });
+      studioToast("Generated a scene idea from your analyzed clip.");
+    } else {
+      studioToast("Analyze a fragment in 03 Study first to generate tailored scene ideas.");
+    }
+    return;
+  }
+  profile.sceneIndex = (profile.sceneIndex + 1) % profile.scenes.length;
+  studio.theme.value = profile.scenes[profile.sceneIndex];
+  updatePromptPreview();
+  studioToast(`Scene idea ${profile.sceneIndex + 1} of ${profile.scenes.length} applied.`);
 }
 
 function renderMeasurements(analysis) {
@@ -693,6 +1332,7 @@ async function analyzeSelection() {
     studioState.compositionPlan = plan;
     renderAnalysis(analysis, plan);
   }
+  applyStudyToCompose({ force: true, silent: true });
   studio.sheet.scrollIntoView({ behavior: "smooth", block: "start" });
   setStudioStep("compose");
 }
@@ -703,6 +1343,15 @@ function selectedInstruments() {
 
 function vocalistPhrase() {
   const value = studio.vocalistGender.value;
+  if (studioState.vocalCharacter) {
+    const lower = studioState.vocalCharacter.toLowerCase();
+    if (value === "any"
+      || (value === "female" && lower.includes("female"))
+      || (value === "male" && lower.includes("male") && !lower.includes("female"))
+      || (value === "duet" && lower.includes("duet"))) {
+      return studioState.vocalCharacter;
+    }
+  }
   if (value === "female") return "female lead vocals";
   if (value === "male") return "male lead vocals";
   if (value === "duet") return "male and female duet vocals";
@@ -713,32 +1362,36 @@ function buildCompositionPrompt() {
   const instruments = selectedInstruments();
   const analysis = studioState.localAnalysis;
   const details = extractPlanDetails(studioState.compositionPlan);
+  const profile = studioState.studyProfile;
+  const genreLabel = profile?.genreLabel || (details.styles.length ? details.styles.slice(0, 2).join(" ") : "acoustic folk");
+  const genreAdjective = profile?.genreAdjective || (details.styles[0] || "folk");
+  const productionNote = profile?.productionNote || "Keep the performance intimate, acoustic, expressive, and production-ready.";
   const voiceMode = studio.vocalMode.value;
   const singer = vocalistPhrase();
   const theme = studio.theme.value.trim() || "a journey whose emotional meaning changes as the landscape opens";
   const sourceEvidence = analysis
-    ? `Use the marked source only as creative guidance: approximately ${analysis.tempo || "an organic"} BPM, ${analysis.brightness} tonal balance, ${analysis.dynamics} dynamics, and ${analysis.energy} energy.`
-    : "Use an organic, human folk performance with natural timing.";
-  const planEvidence = details.styles.length ? `Relevant source characteristics: ${details.styles.slice(0, 8).join(", ")}.` : "";
+    ? `Extend the studied ${analysis.duration.toFixed(1)}-second fragment into a full original track using its measured character: approximately ${analysis.tempo || "an organic"} BPM, ${analysis.brightness} spectral balance, ${analysis.dynamics} dynamics, and ${analysis.energy} energy.`
+    : "Use an expressive, cohesive performance with natural timing.";
+  const planEvidence = details.styles.length ? `Analyzed style, instrument, and production cues: ${details.styles.slice(0, 10).join(", ")}.` : "";
   const voiceInstruction = voiceMode === "instrumental"
     ? "Make it fully instrumental, with no sung or spoken voice."
     : voiceMode === "provided"
       ? `Use ${studio.language.value || "English"} ${singer} and these exact user-provided lyrics:\n${studio.lyrics.value.trim() || "[Instrumental until lyrics are supplied]"}`
-      : `Write original ${studio.language.value || "English"} folk lyrics about ${theme}, sung with ${singer}, with concise verses and a memorable chorus.`;
+      : `Write original ${studio.language.value || "English"} ${genreAdjective} lyrics about ${theme}, sung with ${singer}, with concise verses and a memorable chorus.`;
 
   const sectionArc = studioState.sections.length
-    ? `Follow this exact section sequence (${formatSongLength(totalArrangementSeconds())} total): ${studioState.sections.map((section) => `${section.name} (${section.duration}s, ${section.role}, carry ${CARRY_SHORT_LABELS[section.carryForward] || "character"}${section.instruments.length ? `, instruments: ${section.instruments.join(", ")}` : ""}${section.positiveStyles.length ? `, style: ${section.positiveStyles.join(", ")}` : ""})`).join(" -> ")}.`
+    ? `Follow this exact section sequence (${formatSongLength(totalArrangementSeconds())} total): ${studioState.sections.map((section) => `${section.name} (${section.duration}s, ${section.role}, carry ${CARRY_SHORT_LABELS[section.carryForward] || "character"}${section.instruments.length ? `, instruments & effects: ${section.instruments.join(", ")}` : ""}${section.positiveStyles.length ? `, style: ${section.positiveStyles.join(", ")}` : ""})`).join(" -> ")}.`
     : "";
 
   return [
-    `Create a wholly original folk composition about ${theme}.`,
+    `Create a wholly original ${genreLabel} composition extending the analyzed fragment, centered on this scene: ${theme}.`,
     sourceEvidence,
     planEvidence,
-    `Carry forward ${studio.preserve.value}, without copying a recognizable melody or recording.`,
-    `Feature ${instruments.length ? instruments.join(", ") : "a small acoustic folk ensemble"}.`,
+    `Carry forward ${studio.preserve.value}, building a clearly new motif rather than copying the source recording.`,
+    `Feature ${instruments.length ? instruments.join(", ") : `a cohesive ${genreLabel} arrangement`}.`,
     sectionArc,
     voiceInstruction,
-    "Use a clear introduction, thematic development, contrast, and a resolved ending. Keep the performance intimate, acoustic, expressive, and production-ready.",
+    `Use a clear introduction, thematic development, contrast, and a resolved ending. ${productionNote}`,
   ].filter(Boolean).join(" ");
 }
 
@@ -861,7 +1514,9 @@ function createSection(role, overrides = {}) {
   const defaultName = (role === "verse" || role === "chorus") && existingSameRole > 0
     ? `${preset.name} ${existingSameRole + 1}`
     : preset.name;
-  let blockInstruments = activeInstruments.length ? [...activeInstruments] : ["expressive solo fiddle"];
+  let blockInstruments = activeInstruments.length
+    ? [...activeInstruments]
+    : [studioState.availableInstruments[0]?.value || "expressive solo fiddle"];
   if (role === "intro" || role === "slower" || role === "breakdown") {
     blockInstruments = blockInstruments.slice(0, Math.max(1, Math.min(2, blockInstruments.length)));
   } else if (role === "solo") {
@@ -1002,15 +1657,20 @@ function importPlanToArrangement(plan) {
 
 function buildTimelineCompositionPlan() {
   const analysis = studioState.localAnalysis;
+  const profile = studioState.studyProfile;
   const isInstrumental = studio.vocalMode.value === "instrumental";
   const singer = vocalistPhrase();
   const lang = studio.language.value.trim() || "English";
   const tempoTag = analysis?.tempo ? `${analysis.tempo} BPM` : null;
+  const globalCues = (profile?.analyzedTags || [])
+    .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
+    .slice(0, 4);
 
   return {
     chunks: studioState.sections.map((section) => {
       const styles = new Set();
       if (tempoTag && section.role !== "slower") styles.add(tempoTag);
+      globalCues.forEach((cue) => styles.add(cue));
       section.instruments.forEach((instrument) => styles.add(instrument));
       if (section.carryForward) styles.add(section.carryForward);
       if (!isInstrumental && section.role !== "solo" && section.role !== "intro" && section.role !== "outro") {
@@ -1107,7 +1767,7 @@ function renderSectionInspector() {
   studio.duplicateSectionButton.disabled = studioState.sections.length >= MAX_SECTIONS || totalArrangementSeconds() + section.duration > MAX_SONG_SECONDS;
   studio.removeSectionButton.disabled = studioState.sections.length <= 1;
 
-  studio.sectionInstrumentChips.replaceChildren(...ALL_INSTRUMENTS.map(({ label, value }) => {
+  studio.sectionInstrumentChips.replaceChildren(...studioState.availableInstruments.map(({ label, value }) => {
     const chip = document.createElement("button");
     chip.type = "button";
     const active = section.instruments.includes(value);
@@ -2697,26 +3357,49 @@ async function loadSavedProject(projectId) {
     studio.language.value = project.lyricLanguage || "English";
     studio.lyrics.value = project.lyrics || "";
 
-    const activeSet = new Set(Array.isArray(project.instruments) ? project.instruments : []);
-    studio.form.querySelectorAll('input[name="instrument"]').forEach((input) => {
-      input.checked = activeSet.size ? activeSet.has(input.value) : input.value === "expressive solo fiddle";
+    studioState.localAnalysis = project.localAnalysis || null;
+    studioState.compositionPlan = project.compositionPlan || null;
+    if (studioState.localAnalysis) {
+      studioState.studyProfile = buildStudyProfile(studioState.localAnalysis, studioState.compositionPlan, project.sourceName || "");
+      studioState.lastAppliedStudyKey = studioState.studyProfile.studyKey;
+      renderAnalysis(studioState.localAnalysis, studioState.compositionPlan);
+      if (studio.studyCarryBadge) {
+        const bpmText = studioState.localAnalysis.tempo ? `${studioState.localAnalysis.tempo} BPM` : "free tempo";
+        studio.studyCarryBadge.textContent = `From study · ${studioState.studyProfile.genreLabel} · ${bpmText} · ${studioState.localAnalysis.brightness}`;
+        studio.studyCarryBadge.hidden = false;
+      }
+    } else {
+      studioState.studyProfile = null;
+      studioState.lastAppliedStudyKey = "";
+      studio.sheet.hidden = true;
+      if (studio.studyCarryBadge) studio.studyCarryBadge.hidden = true;
+    }
+
+    const savedInstruments = Array.isArray(project.instruments) ? project.instruments.filter(Boolean) : [];
+    const basePool = studioState.studyProfile?.instruments?.length
+      ? studioState.studyProfile.instruments.map((item) => ({ ...item }))
+      : DEFAULT_INSTRUMENTS.map((item) => ({ ...item }));
+    const knownValues = new Set(basePool.map((item) => item.value));
+    savedInstruments.forEach((value) => {
+      if (!knownValues.has(value)) {
+        basePool.push({ label: titleCaseChip(value), value });
+        knownValues.add(value);
+      }
     });
+    const checkedInstruments = savedInstruments.length
+      ? savedInstruments
+      : [basePool[0]?.value || "expressive solo fiddle"];
+    renderInstrumentGrid(basePool, checkedInstruments);
 
     if (Array.isArray(project.sections) && project.sections.length) {
       studioState.sections = project.sections.map((section) => createSection(section.role || inferRoleFromName(section.name), section));
       studioState.selectedSectionId = studioState.sections[0].id;
       syncDurationFromArrangement();
       renderArrangementSuite();
+    } else if (studioState.studyProfile) {
+      buildExtendedArrangementFromStudy(studioState.studyProfile, project.durationSec || 60);
     } else {
       buildDefaultArrangement(project.durationSec || 60);
-    }
-
-    studioState.localAnalysis = project.localAnalysis || null;
-    studioState.compositionPlan = project.compositionPlan || null;
-    if (studioState.localAnalysis) {
-      renderAnalysis(studioState.localAnalysis, studioState.compositionPlan);
-    } else {
-      studio.sheet.hidden = true;
     }
 
     studioState.sourceMediaId = project.sourceMediaId || null;
@@ -2766,12 +3449,19 @@ function resetNewProject() {
   studioState.latestBlob = null;
   studioState.latestProvider = "";
   studioState.latestSummary = "";
+  studioState.studyProfile = null;
+  studioState.vocalCharacter = "";
+  studioState.lastAppliedStudyKey = "";
   studio.projectTitleInput.value = "";
+  studio.projectTitleInput.dataset.autoTitle = "false";
   studio.savedProjectsSelect.value = "";
   studio.deleteProjectButton.disabled = true;
   studio.theme.value = "";
   studio.lyrics.value = "";
   studio.generatedTake.hidden = true;
+  if (studio.studyCarryBadge) studio.studyCarryBadge.hidden = true;
+  if (studio.voiceAnalysisNote) studio.voiceAnalysisNote.hidden = true;
+  renderInstrumentGrid(DEFAULT_INSTRUMENTS, [DEFAULT_INSTRUMENTS[0].value]);
   buildDefaultArrangement(60);
   updatePromptPreview();
   studioToast("Started a new unsaved project.");
@@ -2872,7 +3562,7 @@ async function generateElevenTrack() {
   const singerSummary = studio.vocalMode.value !== "instrumental" && studio.vocalistGender.value !== "any"
     ? ` · ${studio.vocalistGender.options[studio.vocalistGender.selectedIndex].text}`
     : "";
-  const summary = `${formatSongLength(totalArrangementSeconds() || Number(studio.duration.value))} · ${studioState.sections.length} sections · ${selectedInstruments().join(", ") || "folk ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`;
+  const summary = `${formatSongLength(totalArrangementSeconds() || Number(studio.duration.value))} · ${studioState.sections.length} sections · ${selectedInstruments().join(", ") || studioState.studyProfile?.genreLabel || "full ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`;
   studioState.latestBlob = audio;
   studioState.latestExtension = "mp3";
   studioState.latestMediaId = mediaId;
@@ -3701,12 +4391,35 @@ function syncSidebarProjectTitle() {
   sidebarProjectTitle.textContent = studio.projectTitleInput?.value.trim() || "Untitled composition";
 }
 
-studio.projectTitleInput?.addEventListener("input", syncSidebarProjectTitle);
+studio.projectTitleInput?.addEventListener("input", () => {
+  studio.projectTitleInput.dataset.autoTitle = "false";
+  syncSidebarProjectTitle();
+});
 sidebarProjectLink?.addEventListener("click", () => window.recorderSwitchMode?.("compose"));
 useInCompositionButton?.addEventListener("click", () => {
+  if (studioState.localAnalysis) {
+    const applied = applyStudyToCompose({ force: false, silent: false });
+    if (!applied && studioState.studyProfile) {
+      studioToast(`Composition ready from ${studioState.studyProfile.genreLabel} study.`);
+    }
+  }
   window.recorderSwitchMode?.("compose");
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
+studio.addCustomInstrumentButton?.addEventListener("click", () => {
+  if (!studio.customInstrumentInput) return;
+  const val = studio.customInstrumentInput.value.trim();
+  if (!val) return;
+  addCustomInstrument(val);
+  studio.customInstrumentInput.value = "";
+});
+studio.customInstrumentInput?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    studio.addCustomInstrumentButton?.click();
+  }
+});
+studio.suggestScene?.addEventListener("click", cycleSuggestedScene);
 pickUpStudyButton?.addEventListener("click", async () => {
   window.recorderSwitchMode?.("study");
   await loadLibraryTrack(pickUpStudyButton.dataset.sourceFile || "hargalaten.m4a");
@@ -4149,7 +4862,11 @@ studio.duration.addEventListener("input", () => {
 });
 studio.buildArrangementButton.addEventListener("click", () => {
   document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
-buildDefaultArrangement(Number(studio.duration.value) || 60);
+  if (studioState.studyProfile) {
+    buildExtendedArrangementFromStudy(studioState.studyProfile, Number(studio.duration.value) || 60);
+  } else {
+    buildDefaultArrangement(Number(studio.duration.value) || 60);
+  }
   updatePromptPreview();
 });
 studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);

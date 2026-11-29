@@ -67,8 +67,6 @@
           <svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           <span id="headerBagCount">( 0 )</span>
         </button>
-
-        <button class="picker-cta-button" id="headerPrimaryCta" type="button">Record tab</button>
       </div>
     </header>
 
@@ -648,7 +646,10 @@
             <form id="compositionForm" aria-labelledby="composition-title">
               <div class="compose-grid">
                 <div class="compose-card">
-                  <h3>The starting point</h3>
+                  <div class="compose-card-head">
+                    <h3>The starting point</h3>
+                    <span class="study-carry-badge" id="studyCarryBadge" hidden></span>
+                  </div>
                   <label class="field-label" for="preserveMode">
                     <span>What should carry forward?</span>
                     <select id="preserveMode">
@@ -660,8 +661,8 @@
                   </label>
 
                   <fieldset class="instrument-fieldset">
-                    <legend>Main instruments</legend>
-                    <div class="instrument-grid">
+                    <legend>Main instruments &amp; effects</legend>
+                    <div class="instrument-grid" id="instrumentGrid">
                       <label><input type="checkbox" name="instrument" value="expressive solo fiddle" checked /><span>Fiddle</span></label>
                       <label><input type="checkbox" name="instrument" value="resonant nyckelharpa" /><span>Nyckelharpa</span></label>
                       <label><input type="checkbox" name="instrument" value="warm folk accordion" /><span>Accordion</span></label>
@@ -670,6 +671,10 @@
                       <label><input type="checkbox" name="instrument" value="restrained frame drum" /><span>Frame drum</span></label>
                       <label><input type="checkbox" name="instrument" value="upright bass" /><span>Bass</span></label>
                       <label><input type="checkbox" name="instrument" value="wordless vocal drone" /><span>Vocal drone</span></label>
+                    </div>
+                    <div class="custom-instrument-row">
+                      <input id="customInstrumentInput" type="text" placeholder="Add instrument or effect (e.g. tape delay, analog synth)…" autocomplete="off" />
+                      <button class="field-action-button" id="addCustomInstrumentButton" type="button">+ Add</button>
                     </div>
                   </fieldset>
 
@@ -696,6 +701,7 @@
                     <div class="field-head">
                       <label for="trackTheme">Main theme or scene</label>
                       <div class="field-actions">
+                        <button class="field-action-button" id="suggestSceneButton" type="button" title="Generate a fresh scene idea from the analyzed clip">Suggest idea</button>
                         <span class="copy-control">
                           <button class="field-action-button" id="copyThemeButton" type="button" command="--copy" commandfor="trackTheme">Copy</button>
                           <span class="copy-tip" role="status"></span>
@@ -703,7 +709,7 @@
                         <button class="field-action-button" id="saveThemeButton" type="button">Save</button>
                       </div>
                     </div>
-                    <textarea id="trackTheme" rows="4" placeholder="A winter road home, seen at first light…"></textarea>
+                    <textarea id="trackTheme" rows="4" placeholder="Describe the scene, mood, or story this track should open into…"></textarea>
                   </div>
 
                   <div class="field-trio">
@@ -729,6 +735,7 @@
                       <input id="lyricLanguage" type="text" value="English" autocomplete="off" />
                     </label>
                   </div>
+                  <p class="voice-analysis-note" id="voiceAnalysisNote" hidden></p>
                 </div>
               </div>
 
