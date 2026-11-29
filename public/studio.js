@@ -188,6 +188,7 @@ const studioState = {
     autoSaveTakes: false,
     defaultComposeLength: 60,
     defaultRenderer: "elevenlabs",
+    hideRendererList: false,
   },
   serverProviders: {},
   activeDeckBlobUrl: null,
@@ -6603,6 +6604,10 @@ function initSettingsPanel() {
   const autoSaveTakesCheckbox = document.querySelector("#autoSaveTakesCheckbox");
   const defaultComposeLengthSelect = document.querySelector("#defaultComposeLengthSelect");
   const defaultRendererSelect = document.querySelector("#defaultRendererSelect");
+  const hideRendererListCheckbox = document.querySelector("#hideRendererListCheckbox");
+  const toggleRendererListBtn = document.querySelector("#toggleRendererListButton");
+  const rendererOptionsList = document.querySelector("#rendererOptionsList");
+  const rendererLegendText = document.querySelector("#rendererLegendText");
   const openRendererKeysBtn = document.querySelector("#openRendererKeysButton");
   const renderersSection = document.querySelector("#settingsRenderersSection");
   const providerInputs = [
@@ -6632,6 +6637,7 @@ function initSettingsPanel() {
     autoSaveTakes: false,
     defaultComposeLength: 60,
     defaultRenderer: "elevenlabs",
+    hideRendererList: false,
   };
 
   window.rynellStudioSettings = studioState.settings;
@@ -6688,6 +6694,19 @@ function initSettingsPanel() {
     if (autoSaveTakesCheckbox) autoSaveTakesCheckbox.checked = Boolean(studioState.settings.autoSaveTakes);
     if (defaultComposeLengthSelect) defaultComposeLengthSelect.value = String(studioState.settings.defaultComposeLength);
     if (defaultRendererSelect) defaultRendererSelect.value = studioState.settings.defaultRenderer || "elevenlabs";
+    if (hideRendererListCheckbox) hideRendererListCheckbox.checked = Boolean(studioState.settings.hideRendererList);
+    const hideList = Boolean(studioState.settings.hideRendererList);
+    if (rendererOptionsList) rendererOptionsList.hidden = hideList;
+    if (toggleRendererListBtn) {
+      toggleRendererListBtn.textContent = hideList ? "Show renderers" : "Hide renderers";
+      toggleRendererListBtn.setAttribute("aria-expanded", String(!hideList));
+    }
+    if (rendererLegendText) {
+      const activeMeta = RENDERER_META[selectedRenderer()] || RENDERER_META.elevenlabs;
+      rendererLegendText.textContent = hideList
+        ? `Active renderer: ${activeMeta.name}`
+        : "Ready to hear where it goes?";
+    }
     const storedKeys = loadProviderKeys();
     providerInputs.forEach(({ id, keyEl, urlEl }) => {
       if (keyEl) keyEl.value = storedKeys[`${id}_key`] || "";
@@ -6731,14 +6750,17 @@ function initSettingsPanel() {
       if (RENDERER_META[stored.defaultRenderer]) {
         studioState.settings.defaultRenderer = stored.defaultRenderer;
       }
+      if (typeof stored.hideRendererList === "boolean") {
+        studioState.settings.hideRendererList = stored.hideRendererList;
+      }
     }
   } catch {
     // Use defaults.
   }
+  applyRendererSelection(studioState.settings.defaultRenderer);
   syncUi();
   applyStagePanSpeed();
   applyDefaultComposeLength(false);
-  applyRendererSelection(studioState.settings.defaultRenderer);
   if (studioState.settings.eqPreset !== "flat" || studioState.settings.normalizeAudio) {
     applyStudioEq();
   }
@@ -7018,6 +7040,17 @@ function initSettingsPanel() {
     studioState.settings.defaultRenderer = RENDERER_META[next] ? next : "elevenlabs";
     saveSettings();
     applyRendererSelection(studioState.settings.defaultRenderer);
+    syncUi();
+  });
+  hideRendererListCheckbox?.addEventListener("change", () => {
+    studioState.settings.hideRendererList = hideRendererListCheckbox.checked;
+    saveSettings();
+    syncUi();
+  });
+  toggleRendererListBtn?.addEventListener("click", () => {
+    studioState.settings.hideRendererList = !studioState.settings.hideRendererList;
+    saveSettings();
+    syncUi();
   });
   providerInputs.forEach(({ id, keyEl, urlEl }) => {
     const persist = () => {

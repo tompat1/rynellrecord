@@ -2606,12 +2606,19 @@ select:disabled {
   gap: 8px;
   margin-bottom: 12px;
 }
+.renderer-legend-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .renderer-fieldset legend { font-size: 13px; font-weight: 600; margin: 0; padding: 0; }
 .renderer-options {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
   gap: 12px;
 }
+.renderer-options[hidden] { display: none; }
 .renderer-option { position: relative; min-width: 0; display: block; }
 .renderer-option input { position: absolute; opacity: 0; }
 .renderer-option > span:not(.renderer-index) {

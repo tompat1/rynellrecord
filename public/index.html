@@ -920,10 +920,13 @@
               <div class="render-panel">
                 <fieldset class="renderer-fieldset">
                   <div class="renderer-legend-row">
-                    <legend>Ready to hear where it goes?</legend>
-                    <button class="field-action-button" id="openRendererKeysButton" type="button">Renderer &amp; API keys →</button>
+                    <legend id="rendererLegendText">Ready to hear where it goes?</legend>
+                    <div class="renderer-legend-actions">
+                      <button class="field-action-button" id="toggleRendererListButton" type="button" aria-expanded="true" aria-controls="rendererOptionsList">Hide renderers</button>
+                      <button class="field-action-button" id="openRendererKeysButton" type="button">Renderer &amp; API keys →</button>
+                    </div>
                   </div>
-                  <div class="renderer-options">
+                  <div class="renderer-options" id="rendererOptionsList">
                     <label class="renderer-option" data-renderer-card="elevenlabs">
                       <input type="radio" name="renderer" value="elevenlabs" checked />
                       <span class="renderer-index">A</span>
@@ -1384,6 +1387,14 @@
                   <option value="treblo">E · Treblo</option>
                 </select>
               </div>
+
+              <label class="settings-toggle-row" for="hideRendererListCheckbox">
+                <div>
+                  <strong>Hide renderer cards in Compose</strong>
+                  <span>Keeps Compose compact using your active default renderer (toggle back anytime).</span>
+                </div>
+                <input id="hideRendererListCheckbox" type="checkbox" />
+              </label>
 
               <div class="provider-keys-grid">
                 <div class="provider-key-card">
