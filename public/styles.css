@@ -61,7 +61,7 @@
 :root[data-theme="studio"] .instrument-grid input:checked + span,
 :root[data-theme="studio"] .instrument-chip.is-active,
 :root[data-theme="studio"] .duration-preset.is-active,
-:root[data-theme="studio"] .renderer-option input:checked ~ span {
+:root[data-theme="studio"] .renderer-option input:checked ~ span:not(.renderer-index) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
@@ -2598,40 +2598,123 @@ select:disabled {
   gap: 16px;
 }
 .renderer-fieldset { margin: 0; padding: 0; border: 0; }
-.renderer-fieldset legend { font-size: 12px; font-weight: 600; margin-bottom: 10px; }
-.renderer-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.renderer-option { position: relative; min-width: 0; }
+.renderer-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.renderer-fieldset legend { font-size: 13px; font-weight: 600; margin: 0; padding: 0; }
+.renderer-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 12px;
+}
+.renderer-option { position: relative; min-width: 0; display: block; }
 .renderer-option input { position: absolute; opacity: 0; }
 .renderer-option > span:not(.renderer-index) {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 14px 16px 14px 44px;
+  justify-content: center;
+  gap: 3px;
+  min-height: 76px;
+  padding: 14px 16px 14px 70px;
   border: 1px solid #B5ABA0;
   border-radius: var(--radius-control);
   background: var(--surface);
   cursor: pointer;
+  transition: background var(--duration-fast), border-color var(--duration-fast);
 }
-.renderer-option strong { font-size: 15px; font-weight: 600; }
-.renderer-option small { font-size: 12px; color: var(--muted); }
+.renderer-option strong { font-size: 15px; font-weight: 700; line-height: 1.2; }
+.renderer-option small { font-size: 12px; color: var(--muted); line-height: 1.35; }
 .renderer-index {
   position: absolute;
-  top: 14px;
+  top: 50%;
   left: 14px;
-  font: 700 12px var(--font-mono);
-  color: var(--muted);
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(40, 27, 22, 0.08);
+  font: 800 20px var(--font-mono);
+  line-height: 1;
+  color: var(--ink);
   pointer-events: none;
+  z-index: 1;
 }
-.renderer-option input:checked ~ span {
+:root[data-theme="studio"] .renderer-index {
+  background: rgba(245, 235, 220, 0.08);
+  border-color: rgba(245, 235, 220, 0.22);
+  color: var(--on-studio);
+}
+.renderer-option input:checked ~ span:not(.renderer-index) {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--on-studio);
 }
-.renderer-option input:checked ~ span small,
-.renderer-option input:checked ~ .renderer-index { color: var(--on-studio-muted); }
+.renderer-option input:checked ~ span small { color: var(--on-studio-muted); }
+.renderer-option input:checked ~ .renderer-index {
+  background: rgba(245, 235, 220, 0.18);
+  border-color: rgba(245, 235, 220, 0.35);
+  color: var(--on-studio);
+}
+:root[data-theme="studio"] .renderer-option input:checked ~ .renderer-index {
+  background: rgba(26, 17, 13, 0.22);
+  border-color: rgba(26, 17, 13, 0.35);
+  color: var(--accent-ink);
+}
 .renderer-option input:focus-visible ~ span:not(.renderer-index) {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+.provider-keys-grid {
+  display: grid;
+  gap: 10px;
+}
+.provider-key-card {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: rgba(40, 27, 22, 0.03);
+}
+:root[data-theme="studio"] .provider-key-card {
+  background: rgba(245, 235, 220, 0.03);
+}
+.provider-key-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.provider-key-head strong { font-size: 13px; color: var(--ink); }
+.provider-key-status {
+  font: 600 11px var(--font-mono);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(40, 27, 22, 0.08);
+  color: var(--muted);
+}
+.provider-key-status.is-configured {
+  background: rgba(145, 189, 181, 0.2);
+  color: var(--success);
+}
+.provider-key-card input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
 }
 
 .generation-bar {

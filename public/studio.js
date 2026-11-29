@@ -187,7 +187,9 @@ const studioState = {
     recordingBitrate: 256000,
     autoSaveTakes: false,
     defaultComposeLength: 60,
+    defaultRenderer: "elevenlabs",
   },
+  serverProviders: {},
   activeDeckBlobUrl: null,
   preparedTransition: null,
   preparingTransitionKey: "",
@@ -2144,6 +2146,39 @@ function updatePromptPreview() {
   updateRendererInterface();
 }
 
+const RENDERER_META = {
+  elevenlabs: { name: "Eleven Music v2.5", cta: "Create with Eleven Music", busy: "Composing with Eleven Music…", status: "Eleven Music v2.5 is ready. This render can use account credits." },
+  local: { name: "Rynell Local", cta: "Render local WAV", busy: "Rendering local WAV…", status: "Rynell Local renders privately in this browser with no credits." },
+  mureka: { name: "Mureka", cta: "Create with Mureka", busy: "Composing with Mureka…", status: "Mureka is ready using your configured API key." },
+  suno: { name: "Suno", cta: "Create with Suno", busy: "Composing with Suno…", status: "Suno is ready using your configured API key." },
+  udio: { name: "Udio", cta: "Create with Udio", busy: "Composing with Udio…", status: "Udio is ready using your configured API key." },
+  lyria: { name: "Google Lyria / Flow Music", cta: "Create with Google Lyria", busy: "Composing with Google Lyria…", status: "Google Lyria / Flow Music is ready using your configured API key." },
+  treblo: { name: "Treblo", cta: "Create with Treblo", busy: "Composing with Treblo…", status: "Treblo is ready using your configured API key." },
+};
+
+const PROVIDER_KEYS_STORAGE = "rynell.providerKeys";
+function loadProviderKeys() {
+  try { return JSON.parse(window.localStorage.getItem(PROVIDER_KEYS_STORAGE) || "{}") || {}; }
+  catch { return {}; }
+}
+function saveProviderKeys(map) {
+  try { window.localStorage.setItem(PROVIDER_KEYS_STORAGE, JSON.stringify(map)); } catch {}
+}
+function getProviderKey(provider) {
+  const keys = loadProviderKeys();
+  return String(keys[`${provider}_key`] || "").trim();
+}
+function getProviderEndpoint(provider) {
+  const keys = loadProviderKeys();
+  return String(keys[`${provider}_url`] || "").trim();
+}
+function isProviderReady(provider) {
+  if (provider === "local") return true;
+  if (getProviderKey(provider)) return true;
+  if (provider === "elevenlabs") return Boolean(studioState.aiAvailable || studioState.serverProviders?.elevenlabs);
+  return Boolean(studioState.serverProviders?.[provider]);
+}
+
 function setGenerationState(state, message) {
   const isBusy = state === "busy";
   studio.generationLight.classList.toggle("is-ready", state === "ready");
@@ -2153,9 +2188,10 @@ function setGenerationState(state, message) {
   studio.generate.classList.toggle("is-loading", isBusy);
   if (isBusy) {
     const renderer = selectedRenderer();
+    const meta = RENDERER_META[renderer] || RENDERER_META.elevenlabs;
     setBusyProgressCard(studio.composeProgressCard, {
       active: true,
-      title: renderer === "local" ? "Rendering local WAV…" : "Composing with Eleven Music…",
+      title: meta.busy,
       detail: message,
     });
   } else {
@@ -2164,24 +2200,34 @@ function setGenerationState(state, message) {
 }
 
 function selectedRenderer() {
-  return studio.renderers.find((input) => input.checked)?.value || "local";
+  return studio.renderers.find((input) => input.checked)?.value || studioState.settings.defaultRenderer || "elevenlabs";
+}
+
+function applyRendererSelection(rendererId) {
+  const target = RENDERER_META[rendererId] ? rendererId : "elevenlabs";
+  studio.renderers.forEach((input) => {
+    input.checked = input.value === target;
+  });
+  updateRendererInterface();
 }
 
 function updateRendererInterface() {
   const renderer = selectedRenderer();
+  const meta = RENDERER_META[renderer] || RENDERER_META.elevenlabs;
   if (renderer === "local") {
-    studio.generate.innerHTML = 'Render local WAV <span aria-hidden="true">↗</span>';
+    studio.generate.innerHTML = `${meta.cta} <span aria-hidden="true">↗</span>`;
     const vocalNote = studio.vocalMode.value === "instrumental"
       ? ""
       : " Lyrics remain in the brief, but this renderer produces an instrumental sketch.";
-    setGenerationState("ready", `Rynell Local renders privately in this browser with no credits.${vocalNote}`);
+    setGenerationState("ready", `${meta.status}${vocalNote}`);
   } else {
-    studio.generate.innerHTML = 'Create with Eleven Music <span aria-hidden="true">↗</span>';
+    const ready = isProviderReady(renderer);
+    studio.generate.innerHTML = `${meta.cta} <span aria-hidden="true">↗</span>`;
     setGenerationState(
-      studioState.aiAvailable ? "ready" : "idle",
-      studioState.aiAvailable
-        ? "Eleven Music v2.5 is connected. This render can use account credits."
-        : "Add ELEVENLABS_API_KEY to .env and restart the server to use Eleven Music.",
+      ready ? "ready" : "idle",
+      ready
+        ? meta.status
+        : `Add your ${meta.name} API key in Settings → Audio Renderers & Provider Keys to render with ${meta.name}.`,
     );
   }
 }
@@ -3680,9 +3726,10 @@ async function generateLocalTrack() {
   setGenerationState("ready", "The local WAV is ready and persisted to your project.");
 }
 
-async function generateElevenTrack() {
-  if (!studioState.aiAvailable) {
-    throw new Error("Add ELEVENLABS_API_KEY to .dev.vars (or Wrangler secrets) and restart the server first.");
+async function generateCloudTrack(provider = "elevenlabs") {
+  const meta = RENDERER_META[provider] || RENDERER_META.elevenlabs;
+  if (!isProviderReady(provider)) {
+    throw new Error(`Add your ${meta.name} API key in Settings → Audio Renderers & Provider Keys first.`);
   }
   const hasSectionLyrics = studioState.sections.some((section) => section.lyrics.trim());
   if (studio.vocalMode.value === "provided" && !studio.lyrics.value.trim() && !hasSectionLyrics) {
@@ -3691,25 +3738,34 @@ async function generateElevenTrack() {
   }
 
   const prompt = buildCompositionPrompt();
-  const useDirectTimelinePlan = studioState.sections.length > 0 && (
+  const isEleven = provider === "elevenlabs";
+  const useDirectTimelinePlan = isEleven && studioState.sections.length > 0 && (
     studio.vocalMode.value === "instrumental"
     || studioState.arrangementFromPlan
     || hasSectionLyrics
   );
-  setGenerationState("busy", "Eleven Music is arranging your section blocks and rendering the track…");
-  studio.generate.textContent = "Creating with Eleven…";
+  setGenerationState("busy", `${meta.name} is arranging your composition and rendering audio…`);
+  studio.generate.textContent = meta.busy;
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  const customKey = getProviderKey(provider);
+  if (customKey) headers["X-Provider-Key"] = customKey;
+
   const response = await fetch("/api/generate", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
+    headers,
     body: JSON.stringify({
+      provider,
+      providerEndpoint: getProviderEndpoint(provider) || undefined,
+      title: studio.projectTitleInput?.value.trim() || undefined,
       prompt,
+      lyrics: studio.lyrics.value.trim(),
       durationMs: (totalArrangementSeconds() || Number(studio.duration.value)) * 1000,
       forceInstrumental: studio.vocalMode.value === "instrumental",
       compositionPlan: useDirectTimelinePlan ? buildTimelineCompositionPlan() : null,
-      sourceCompositionPlan: studioState.compositionPlan,
+      sourceCompositionPlan: isEleven ? studioState.compositionPlan : null,
     }),
   });
   if (!response.ok) {
@@ -3719,11 +3775,13 @@ async function generateElevenTrack() {
   const contentType = response.headers.get("content-type") || "";
   let audio;
   let mediaId = null;
+  let ext = "mp3";
   if (contentType.includes("application/json")) {
     const payload = await response.json();
     audio = base64ToBlob(payload.audioBase64, payload.mimeType);
+    if ((payload.mimeType || "").includes("wav")) ext = "wav";
     mediaId = payload.mediaId || null;
-    if (payload.compositionPlan && !useDirectTimelinePlan) {
+    if (isEleven && payload.compositionPlan && !useDirectTimelinePlan) {
       importPlanToArrangement(payload.compositionPlan);
     }
     const returnedLyrics = (payload.lyrics || extractLyricsFromPlan(payload.compositionPlan) || "").trim();
@@ -3739,19 +3797,19 @@ async function generateElevenTrack() {
     : "";
   const summary = `${formatSongLength(totalArrangementSeconds() || Number(studio.duration.value))} · ${studioState.sections.length} sections · ${selectedInstruments().join(", ") || studioState.studyProfile?.genreLabel || "full ensemble"} · ${studio.vocalMode.options[studio.vocalMode.selectedIndex].text}${singerSummary}`;
   studioState.latestBlob = audio;
-  studioState.latestExtension = "mp3";
+  studioState.latestExtension = ext;
   studioState.latestMediaId = mediaId;
-  studioState.latestProvider = "Eleven Music v2.5";
+  studioState.latestProvider = meta.name;
   studioState.latestSummary = summary;
   if (studioState.dbAvailable) {
     await saveCurrentProject(true);
   }
   publishGeneratedAudio(audio, {
-    extension: "mp3",
+    extension: ext,
     provider: studioState.latestProvider,
     summary,
   });
-  setGenerationState("ready", "The Eleven Music track is ready and saved to your project.");
+  setGenerationState("ready", `The ${meta.name} track is ready and saved to your project.`);
 }
 
 async function generateTrack(event) {
@@ -3763,7 +3821,7 @@ async function generateTrack(event) {
   const renderer = selectedRenderer();
   try {
     if (renderer === "local") await generateLocalTrack();
-    else await generateElevenTrack();
+    else await generateCloudTrack(renderer);
   } catch (error) {
     setGenerationState("ready", `Generation stopped: ${error.message}`);
     studioToast(`The new track could not be created: ${error.message}`);
@@ -3793,6 +3851,7 @@ async function checkStudioApi() {
     const response = await fetch("/api/status");
     const status = await response.json();
     studioState.aiAvailable = Boolean(status.elevenlabs);
+    studioState.serverProviders = status.providers || { elevenlabs: Boolean(status.elevenlabs) };
     studioState.dbAvailable = Boolean(status.database);
   } catch {
     studioState.aiAvailable = false;
@@ -6545,6 +6604,17 @@ function initSettingsPanel() {
   const recordingBitrateSelect = document.querySelector("#recordingBitrateSelect");
   const autoSaveTakesCheckbox = document.querySelector("#autoSaveTakesCheckbox");
   const defaultComposeLengthSelect = document.querySelector("#defaultComposeLengthSelect");
+  const defaultRendererSelect = document.querySelector("#defaultRendererSelect");
+  const openRendererKeysBtn = document.querySelector("#openRendererKeysButton");
+  const renderersSection = document.querySelector("#settingsRenderersSection");
+  const providerInputs = [
+    { id: "elevenlabs", keyEl: document.querySelector("#providerKeyElevenlabs"), urlEl: null },
+    { id: "mureka", keyEl: document.querySelector("#providerKeyMureka"), urlEl: document.querySelector("#providerUrlMureka") },
+    { id: "suno", keyEl: document.querySelector("#providerKeySuno"), urlEl: document.querySelector("#providerUrlSuno") },
+    { id: "udio", keyEl: document.querySelector("#providerKeyUdio"), urlEl: document.querySelector("#providerUrlUdio") },
+    { id: "lyria", keyEl: document.querySelector("#providerKeyLyria"), urlEl: document.querySelector("#providerUrlLyria") },
+    { id: "treblo", keyEl: document.querySelector("#providerKeyTreblo"), urlEl: document.querySelector("#providerUrlTreblo") },
+  ];
   const previewBtn = document.querySelector("#previewTransitionButton");
   const previewStatus = document.querySelector("#transitionPreviewStatus");
   const meterA = document.querySelector("#previewMeterA");
@@ -6565,6 +6635,7 @@ function initSettingsPanel() {
     recordingBitrate: 256000,
     autoSaveTakes: false,
     defaultComposeLength: 60,
+    defaultRenderer: "elevenlabs",
   };
 
   window.rynellStudioSettings = studioState.settings;
@@ -6620,6 +6691,19 @@ function initSettingsPanel() {
     if (recordingBitrateSelect) recordingBitrateSelect.value = String(studioState.settings.recordingBitrate);
     if (autoSaveTakesCheckbox) autoSaveTakesCheckbox.checked = Boolean(studioState.settings.autoSaveTakes);
     if (defaultComposeLengthSelect) defaultComposeLengthSelect.value = String(studioState.settings.defaultComposeLength);
+    if (defaultRendererSelect) defaultRendererSelect.value = studioState.settings.defaultRenderer || "elevenlabs";
+    const storedKeys = loadProviderKeys();
+    providerInputs.forEach(({ id, keyEl, urlEl }) => {
+      if (keyEl) keyEl.value = storedKeys[`${id}_key`] || "";
+      if (urlEl) urlEl.value = storedKeys[`${id}_url`] || "";
+      const badge = document.querySelector(`[data-key-status="${id}"]`);
+      if (badge) {
+        const hasLocal = Boolean((storedKeys[`${id}_key`] || "").trim());
+        const hasServer = Boolean(id === "elevenlabs" ? (studioState.aiAvailable || studioState.serverProviders?.elevenlabs) : studioState.serverProviders?.[id]);
+        badge.textContent = hasLocal ? "Key saved" : hasServer ? "Server key" : "Not set";
+        badge.classList.toggle("is-configured", hasLocal || hasServer);
+      }
+    });
   };
 
   try {
@@ -6648,6 +6732,9 @@ function initSettingsPanel() {
       if ([30, 60, 120, 180, 300].includes(Number(stored.defaultComposeLength))) {
         studioState.settings.defaultComposeLength = Number(stored.defaultComposeLength);
       }
+      if (RENDERER_META[stored.defaultRenderer]) {
+        studioState.settings.defaultRenderer = stored.defaultRenderer;
+      }
     }
   } catch {
     // Use defaults.
@@ -6655,6 +6742,7 @@ function initSettingsPanel() {
   syncUi();
   applyStagePanSpeed();
   applyDefaultComposeLength(false);
+  applyRendererSelection(studioState.settings.defaultRenderer);
   if (studioState.settings.eqPreset !== "flat" || studioState.settings.normalizeAudio) {
     applyStudioEq();
   }
@@ -6929,6 +7017,31 @@ function initSettingsPanel() {
     saveSettings();
     applyDefaultComposeLength(true);
   });
+  defaultRendererSelect?.addEventListener("change", () => {
+    const next = defaultRendererSelect.value;
+    studioState.settings.defaultRenderer = RENDERER_META[next] ? next : "elevenlabs";
+    saveSettings();
+    applyRendererSelection(studioState.settings.defaultRenderer);
+  });
+  providerInputs.forEach(({ id, keyEl, urlEl }) => {
+    const persist = () => {
+      const map = loadProviderKeys();
+      if (keyEl) map[`${id}_key`] = keyEl.value.trim();
+      if (urlEl) map[`${id}_url`] = urlEl.value.trim();
+      saveProviderKeys(map);
+      syncUi();
+      updateRendererInterface();
+    };
+    keyEl?.addEventListener("input", persist);
+    urlEl?.addEventListener("input", persist);
+  });
+  openRendererKeysBtn?.addEventListener("click", () => {
+    syncUi();
+    if (!dialog.open) dialog.showModal();
+    window.requestAnimationFrame(() => {
+      renderersSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
 
   previewBtn?.addEventListener("click", startPreview);
   resetBtn?.addEventListener("click", () => {
@@ -6943,6 +7056,7 @@ function initSettingsPanel() {
     applyStagePanSpeed();
     applyStudioEq();
     applyDefaultComposeLength(true);
+    applyRendererSelection(studioState.settings.defaultRenderer);
     syncPlaybackWakeLock();
     studioToast("Studio settings reset to defaults.");
   });

@@ -436,6 +436,14 @@ export default {
     if (pathname === "/api/status" && request.method === "GET") {
       return jsonResponse({
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
+        providers: {
+          elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
+          mureka: Boolean(env.MUREKA_API_KEY),
+          suno: Boolean(env.SUNO_API_KEY),
+          udio: Boolean(env.UDIO_API_KEY),
+          lyria: Boolean(env.GOOGLE_LYRIA_API_KEY || env.GEMINI_API_KEY),
+          treblo: Boolean(env.TREBLO_API_KEY),
+        },
         database: Boolean(env.DB),
         model: "music_v2_5",
         local_analysis: true,
@@ -857,11 +865,171 @@ export default {
     }
 
     if (pathname === "/api/generate" && request.method === "POST") {
-      if (!env.ELEVENLABS_API_KEY) {
-        return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured in Wrangler secrets or .dev.vars." }, 503);
-      }
       try {
         const input = await request.json();
+        const provider = String(input.provider || "elevenlabs").toLowerCase();
+        const headerKey = (request.headers.get("x-provider-key") || "").trim();
+        const safeEndpoint = (raw, fallback) => {
+          const candidate = String(raw || "").trim() || fallback;
+          const parsed = new URL(candidate);
+          if (parsed.protocol !== "https:") throw new Error("Provider endpoint must use https://.");
+          if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[::1\])/i.test(parsed.hostname)) {
+            throw new Error("Private network endpoints are not allowed.");
+          }
+          return parsed.href;
+        };
+
+        if (provider !== "elevenlabs") {
+          const providerMeta = {
+            mureka: {
+              name: "Mureka",
+              envKey: env.MUREKA_API_KEY,
+              defaultEndpoint: "https://api.mureka.ai/v1/song/generate",
+            },
+            suno: {
+              name: "Suno",
+              envKey: env.SUNO_API_KEY,
+              defaultEndpoint: "https://api.sunoapi.org/api/v1/generate",
+            },
+            udio: {
+              name: "Udio",
+              envKey: env.UDIO_API_KEY,
+              defaultEndpoint: "https://api.udioapi.pro/api/v2/generate",
+            },
+            lyria: {
+              name: "Google Lyria / Flow Music",
+              envKey: env.GOOGLE_LYRIA_API_KEY || env.GEMINI_API_KEY,
+              defaultEndpoint: "https://generativelanguage.googleapis.com/v1beta/models/lyria-002:predict",
+            },
+            treblo: {
+              name: "Treblo",
+              envKey: env.TREBLO_API_KEY,
+              defaultEndpoint: "https://api.treblo.ai/v1/music/generate",
+            },
+          }[provider];
+          if (!providerMeta) {
+            return jsonResponse({ error: `Unsupported audio renderer "${provider}".` }, 400);
+          }
+          const apiKey = headerKey || (providerMeta.envKey || "").trim();
+          if (!apiKey) {
+            return jsonResponse({ error: `Add your ${providerMeta.name} API key in Settings → Audio Renderers & Provider Keys.` }, 400);
+          }
+
+          const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
+          const lyrics = typeof input.lyrics === "string" ? input.lyrics.trim().slice(0, 3000) : "";
+          const durationSec = Math.max(15, Math.min(600, Math.round((Number(input.durationMs) || 60000) / 1000)));
+          const instrumental = Boolean(input.forceInstrumental);
+          const endpoint = safeEndpoint(input.providerEndpoint, providerMeta.defaultEndpoint);
+
+          const headers = { "Content-Type": "application/json", Accept: "application/json, audio/*" };
+          let bodyPayload;
+          let targetUrl = endpoint;
+
+          if (provider === "lyria") {
+            if (targetUrl.includes("generativelanguage.googleapis.com")) {
+              const u = new URL(targetUrl);
+              if (!u.searchParams.has("key")) u.searchParams.set("key", apiKey);
+              targetUrl = u.href;
+            } else {
+              headers.Authorization = `Bearer ${apiKey}`;
+            }
+            bodyPayload = {
+              instances: [{ prompt, negative_prompt: instrumental ? "vocals, singing" : "" }],
+              parameters: { sample_count: 1 },
+            };
+          } else if (provider === "mureka") {
+            headers.Authorization = `Bearer ${apiKey}`;
+            bodyPayload = {
+              prompt,
+              lyrics: instrumental ? "[Instrumental]" : (lyrics || "[Verse]\n" + prompt.slice(0, 300)),
+              model: "auto",
+            };
+          } else {
+            headers.Authorization = `Bearer ${apiKey}`;
+            bodyPayload = {
+              prompt,
+              lyrics: instrumental ? "" : lyrics,
+              make_instrumental: instrumental,
+              instrumental,
+              duration: durationSec,
+              title: String(input.title || "Recorder Composition").slice(0, 80),
+            };
+          }
+
+          const upstream = await fetch(targetUrl, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(bodyPayload),
+          });
+          const respType = (upstream.headers.get("content-type") || "").toLowerCase();
+          if (!upstream.ok) {
+            const errText = (await upstream.text().catch(() => "")).slice(0, 320);
+            throw new Error(`${providerMeta.name} returned ${upstream.status}${errText ? `: ${errText}` : ""}`);
+          }
+
+          let audioBytes = null;
+          let mimeType = "audio/mpeg";
+          if (respType.startsWith("audio/") || respType.includes("octet-stream")) {
+            audioBytes = new Uint8Array(await upstream.arrayBuffer());
+            mimeType = respType.startsWith("audio/") ? respType.split(";")[0] : "audio/mpeg";
+          } else {
+            const data = await upstream.json().catch(() => ({}));
+            const b64 = data?.predictions?.[0]?.bytesBase64Encoded
+              || data?.predictions?.[0]?.audioContent
+              || data?.audioBase64
+              || data?.audio_base64
+              || data?.data?.[0]?.audio_base64
+              || "";
+            const audioUrl = data?.audio_url
+              || data?.audioUrl
+              || data?.url
+              || data?.choices?.[0]?.url
+              || data?.data?.[0]?.audio_url
+              || data?.data?.[0]?.url
+              || data?.songs?.[0]?.audio_url
+              || "";
+            if (b64) {
+              const bin = atob(b64);
+              audioBytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i += 1) audioBytes[i] = bin.charCodeAt(i);
+              mimeType = data?.predictions?.[0]?.mimeType || (provider === "lyria" ? "audio/wav" : "audio/mpeg");
+            } else if (audioUrl) {
+              const dl = await fetch(audioUrl);
+              if (!dl.ok) throw new Error(`${providerMeta.name} audio download failed (${dl.status}).`);
+              audioBytes = new Uint8Array(await dl.arrayBuffer());
+              mimeType = (dl.headers.get("content-type") || "audio/mpeg").split(";")[0];
+            } else {
+              const taskId = data?.id || data?.task_id || data?.data?.taskId || "";
+              throw new Error(
+                taskId
+                  ? `${providerMeta.name} accepted async job (${taskId}). Configure a synchronous gateway endpoint in Settings or wait for provider webhook support.`
+                  : `${providerMeta.name} responded without playable audio. Check your API key and endpoint URL in Settings.`
+              );
+            }
+          }
+
+          if (!audioBytes || !audioBytes.byteLength) {
+            throw new Error(`${providerMeta.name} returned empty audio.`);
+          }
+
+          const ext = mimeType.includes("wav") ? "wav" : mimeType.includes("mp4") || mimeType.includes("m4a") ? "m4a" : "mp3";
+          let media = null;
+          if (env.DB && audioBytes.byteLength <= MAX_UPLOAD_BYTES) {
+            media = await storeMediaBytes(env.DB, audioBytes, `rynell-${provider}-${Date.now()}.${ext}`, mimeType);
+          }
+          return jsonResponse({
+            audioBase64: bytesToBase64(audioBytes),
+            mimeType,
+            provider: providerMeta.name,
+            mediaId: media?.id || null,
+            mediaUrl: media?.url || null,
+          });
+        }
+
+        const elevenKey = headerKey || (env.ELEVENLABS_API_KEY || "").trim();
+        if (!elevenKey) {
+          return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured. Add it in Settings → Audio Renderers or Wrangler secrets." }, 503);
+        }
         let compositionPlan = sanitizeCompositionPlan(input.compositionPlan);
 
         if (!compositionPlan) {
@@ -880,7 +1048,7 @@ export default {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "xi-api-key": env.ELEVENLABS_API_KEY,
+              "xi-api-key": elevenKey,
             },
             body: JSON.stringify(planRequest),
           });
@@ -892,7 +1060,7 @@ export default {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "xi-api-key": env.ELEVENLABS_API_KEY,
+            "xi-api-key": elevenKey,
           },
           body: JSON.stringify({
             composition_plan: compositionPlan,
