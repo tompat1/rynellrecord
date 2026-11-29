@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#281B16"/><path transform="translate(13 10) scale(.9)" fill="#FF742E" fill-rule="evenodd" d="M12 8H58C82 8 96 22 96 43C96 59 88 70 74 76L100 108H66L46 81H38V108H12Z M40 30V60L66 45Z"/></svg>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 512 512" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+    <rect x="0" y="0" width="512" height="512" style="fill:rgb(40,27,22);"/>
+    <g transform="matrix(3,0,0,3,88,97)">
+        <clipPath id="_clip1">
+            <rect x="12" y="8" width="88" height="90"/>
+        </clipPath>
+        <g clip-path="url(#_clip1)">
+            <path d="M12,8L58,8C82,8 96,22 96,43C96,59 88,70 74,76L100,108L66,108L46,81L38,81L38,108L12,108L12,8ZM40,30L40,60L66,45L40,30Z" style="fill:rgb(255,116,46);"/>
+        </g>
+    </g>
+</svg>
