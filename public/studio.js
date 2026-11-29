@@ -7357,20 +7357,58 @@ function initCaptureHistory() {
     }));
   };
 
+  const tabStudy = document.querySelector("#createModeButton");
+  const studyPane = document.querySelector("#studySection");
+  const studyLatestTakeBtn = document.querySelector("#studyLatestTakeButton");
+
   const switchCaptureTab = (tab) => {
-    const isHistory = tab === "history";
-    tabLive.classList.toggle("is-active", !isHistory);
-    tabLive.setAttribute("aria-selected", String(!isHistory));
+    const mode = tab === "history" || tab === "study" ? tab : "live";
+    const isLive = mode === "live";
+    const isHistory = mode === "history";
+    const isStudy = mode === "study";
+
+    tabLive.classList.toggle("is-active", isLive);
+    tabLive.setAttribute("aria-selected", String(isLive));
     tabHistory.classList.toggle("is-active", isHistory);
     tabHistory.setAttribute("aria-selected", String(isHistory));
-    livePane.hidden = isHistory;
+    if (tabStudy) {
+      tabStudy.classList.toggle("is-active", isStudy);
+      tabStudy.setAttribute("aria-selected", String(isStudy));
+    }
+
+    livePane.hidden = !isLive;
     historyPane.hidden = !isHistory;
+    if (studyPane) studyPane.hidden = !isStudy;
+
     if (isHistory) renderCaptureHistory();
     else stopHistoryPreview();
+
+    if (isStudy) {
+      window.requestAnimationFrame(resizeStudioCanvas);
+    }
   };
+
+  window.switchCaptureSubTab = switchCaptureTab;
 
   tabLive.addEventListener("click", () => switchCaptureTab("live"));
   tabHistory.addEventListener("click", () => switchCaptureTab("history"));
+  tabStudy?.addEventListener("click", () => {
+    if (document.querySelector("#captureView")?.hidden) {
+      window.recorderSwitchMode?.("study");
+    } else {
+      switchCaptureTab("study");
+    }
+  });
+  studyLatestTakeBtn?.addEventListener("click", async () => {
+    const latest = window.rynellLatestRecording;
+    if (!latest?.blob) {
+      studioToast("Record a take first before studying it.");
+      return;
+    }
+    switchCaptureTab("study");
+    await loadAudioBlob(latest.blob, latest.filename || `rynell-recording-${Date.now()}.webm`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
   newFromHistoryBtn?.addEventListener("click", () => {
     switchCaptureTab("live");
     studio.startCaptureButton?.focus();

@@ -141,30 +141,36 @@ function switchMode(rawMode) {
   const aliases = { record: "capture", source: "library", create: "study" };
   const mode = aliases[rawMode] || (["capture", "library", "study", "compose", "merch"].includes(rawMode) ? rawMode : "capture");
 
-  if (mode !== "capture" && mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
+  if (mode !== "capture" && mode !== "study" && mediaRecorder && ["recording", "paused"].includes(mediaRecorder.state)) {
     showToast("Stop the current recording before leaving Capture.");
     return;
   }
 
-  const isCapture = mode === "capture";
+  const isCaptureOrStudy = mode === "capture" || mode === "study";
   const isLibrary = mode === "library";
   const isStudy = mode === "study";
   const isCompose = mode === "compose";
   const isMerch = mode === "merch";
 
-  if (elements.captureView) elements.captureView.hidden = !isCapture;
+  if (elements.captureView) elements.captureView.hidden = !isCaptureOrStudy;
   elements.sourceLibrary.hidden = !isLibrary;
-  elements.musicStudio.hidden = !(isStudy || isCompose);
-  if (elements.studySection) elements.studySection.hidden = !isStudy;
+  elements.musicStudio.hidden = !isCompose;
   if (elements.composeSection) elements.composeSection.hidden = !isCompose;
   if (elements.merchView) elements.merchView.hidden = !isMerch;
-  elements.takePanel.hidden = !isCapture || !elements.preview.getAttribute("src");
+  elements.takePanel.hidden = !isCaptureOrStudy || !elements.preview.getAttribute("src");
 
-  const labels = { capture: "Capture", library: "Library", study: "Study", compose: "Compose", merch: "Merch" };
+  if (isStudy && typeof window.switchCaptureSubTab === "function") {
+    window.switchCaptureSubTab("study");
+  } else if (mode === "capture" && typeof window.switchCaptureSubTab === "function") {
+    window.switchCaptureSubTab("live");
+  }
+
+  const labels = { capture: "Capture & Study", library: "Library", study: "Capture & Study", compose: "Compose", merch: "Merch" };
   if (elements.crumbText) elements.crumbText.textContent = labels[mode];
 
+  const navMode = isCaptureOrStudy ? "capture" : mode;
   elements.modeButtons.forEach((button) => {
-    const active = button.dataset.mode === mode;
+    const active = button.dataset.mode === navMode;
     button.classList.toggle("is-active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");

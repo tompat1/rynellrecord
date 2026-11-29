@@ -3825,7 +3825,7 @@ button.is-loading::before {
   .side-projects,
   .side-bottom { display: none; }
   .sidebar-nav {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
     margin: 0;
     padding-bottom: 0;
@@ -4287,8 +4287,8 @@ button.is-loading::before {
   gap: 8px;
 }
 @media (max-width: 800px) {
-  .capture-tab-switcher { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
-  .capture-tab-pill { justify-content: center; }
+  .capture-tab-switcher { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .capture-tab-pill { justify-content: center; padding: 6px 8px; font-size: 12px; gap: 5px; }
   .capture-history-row { grid-template-columns: 1fr; gap: 10px; }
   .capture-history-row .track-number { display: none; }
   .capture-history-actions { width: 100%; }

@@ -82,28 +82,8 @@
           data-mode="capture"
         >
           <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#record"></use></svg>
-          <span>Capture</span>
+          <span>Capture &amp; Study</span>
           <small>01</small>
-        </button>
-        <button
-          class="mode-button"
-          id="sourceModeButton"
-          type="button"
-          data-mode="library"
-        >
-          <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#waveform"></use></svg>
-          <span>Library</span>
-          <small>02</small>
-        </button>
-        <button
-          class="mode-button"
-          id="createModeButton"
-          type="button"
-          data-mode="study"
-        >
-          <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#play"></use></svg>
-          <span>Study</span>
-          <small>03</small>
         </button>
         <button
           class="mode-button"
@@ -113,7 +93,17 @@
         >
           <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#plus"></use></svg>
           <span>Compose</span>
-          <small>04</small>
+          <small>02</small>
+        </button>
+        <button
+          class="mode-button"
+          id="sourceModeButton"
+          type="button"
+          data-mode="library"
+        >
+          <svg class="nav-icon" aria-hidden="true"><use href="/assets/ui-icons.svg#waveform"></use></svg>
+          <span>Library</span>
+          <small>03</small>
         </button>
         <button
           class="mode-button"
@@ -123,7 +113,7 @@
         >
           <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           <span>Merch</span>
-          <small>05</small>
+          <small>04</small>
         </button>
       </nav>
 
@@ -147,20 +137,23 @@
 
     <div class="app-shell">
       <main class="workspace-main" id="mainWorkspace" tabindex="-1">
-        <!-- 01 CAPTURE -->
+        <!-- 01 CAPTURE & STUDY -->
         <section class="view-panel" id="captureView" aria-labelledby="page-title">
           <div class="page-head">
             <div>
-              <span class="eyebrow">01 / Capture</span>
+              <span class="eyebrow">01 / Capture &amp; Study</span>
               <h1 id="page-title">Keep the <em>passing sound.</em></h1>
-              <p>Record a moment from any open browser tab or paste a music URL to discover direct audio files.</p>
+              <p>Record a browser tab, search music, or mark a 3–30 second fragment to study its rhythm and character.</p>
             </div>
-            <div class="capture-tab-switcher" role="tablist" aria-label="Capture views">
+            <div class="capture-tab-switcher" role="tablist" aria-label="Capture and Study views">
               <button class="capture-tab-pill is-active" id="captureTabLive" type="button" role="tab" aria-selected="true" data-capture-tab="live">
-                Recorder
+                Record &amp; Search
               </button>
               <button class="capture-tab-pill" id="captureTabHistory" type="button" role="tab" aria-selected="false" data-capture-tab="history">
-                History / Latest <span class="capture-tab-count" id="captureHistoryCount">0</span>
+                History <span class="capture-tab-count" id="captureHistoryCount">0</span>
+              </button>
+              <button class="capture-tab-pill" id="createModeButton" type="button" role="tab" aria-selected="false" data-capture-tab="study">
+                Study
               </button>
             </div>
           </div>
@@ -289,6 +282,7 @@
             <div class="take-player">
               <audio id="audioPreview" controls preload="metadata"></audio>
               <div class="take-player-actions">
+                <button class="primary-action" id="studyLatestTakeButton" type="button">Study this take →</button>
                 <a class="download-button" id="downloadButton" href="#" download>
                   Download recording
                   <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#download"></use></svg>
@@ -348,16 +342,125 @@
             </div>
             <ol class="capture-history-list" id="captureHistoryList"></ol>
             <p class="saved-library-empty" id="captureHistoryEmpty">
-              No captures yet. Record any browser tab in the Recorder tab and every take will be saved here automatically.
+              No captures yet. Record any browser tab in the Record &amp; Search tab and every take will be saved here automatically.
             </p>
           </section>
+
+          <!-- STUDY SUB-TAB (inside 01 Capture & Study) -->
+          <div id="studySection" role="tabpanel" aria-labelledby="createModeButton" hidden>
+            <div class="study-source-bar">
+              <label class="field-label" for="studioLibrarySelect">
+                <span>Choose from library</span>
+                <select id="studioLibrarySelect">
+                  <option value="">Select a track…</option>
+                  <optgroup label="Original Landsväg">
+                    <option value="the-fiddles-last-bow.m4a">The Fiddle’s Last Bow</option>
+                    <option value="the-fiddles-last-bow-2.m4a">The Fiddle’s Last Bow 2</option>
+                    <option value="hargalaten.m4a">Hargalåten</option>
+                    <option value="nattens-kall.m4a">Nattens Kall</option>
+                    <option value="nattens-sang-dalarna.m4a">Nattens Sång Dalarna</option>
+                    <option value="frost-on-the-wire.m4a">Frost on the Wire</option>
+                  </optgroup>
+                  <optgroup id="savedLibraryOptgroup" label="Saved library"></optgroup>
+                </select>
+              </label>
+
+              <span class="source-divider">or</span>
+
+              <label class="upload-field" for="studioUpload">
+                <input id="studioUpload" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
+                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#plus"></use></svg>
+                <span>
+                  <strong>Import your own audio</strong>
+                  <small>MP3, M4A, WAV, OGG or WebM</small>
+                </span>
+              </label>
+            </div>
+
+            <div class="study-layout">
+              <section class="mark-desk" aria-labelledby="mark-desk-title">
+                <h3 class="sr-only" id="mark-desk-title">Fragment waveform editor</h3>
+                <div class="mark-desk-head">
+                  <div class="source-status" id="studioSourceStatus" aria-live="polite">
+                    <span class="source-status-dot" aria-hidden="true"></span>
+                    <div><small>No source loaded</small><strong>Choose a library track, record a tab, or import audio.</strong></div>
+                  </div>
+                </div>
+
+                <div class="editor-screen" id="studioWaveEditor" data-ready="false">
+                  <canvas id="studioWaveform" aria-label="Source waveform and selected fragment"></canvas>
+                  <div class="editor-empty" id="studioWaveEmpty">The waveform will arrive here.</div>
+                  <span class="editor-time editor-time-start" id="studioStartTime">00:00.0</span>
+                  <span class="editor-time editor-time-end" id="studioEndTime">00:00.0</span>
+                </div>
+
+                <div class="selection-controls">
+                  <label for="selectionStart"><span>In</span><output id="selectionStartOutput">0.0 s</output></label>
+                  <input id="selectionStart" type="range" min="0" max="30" value="0" step="0.1" disabled />
+                  <label for="selectionEnd"><span>Out</span><output id="selectionEndOutput">0.0 s</output></label>
+                  <input id="selectionEnd" type="range" min="0" max="30" value="0" step="0.1" disabled />
+                </div>
+
+                <div class="editor-actions">
+                  <button class="secondary-action" id="previewSelectionButton" type="button" disabled>
+                    <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#play"></use></svg>
+                    Play fragment
+                  </button>
+                  <span id="selectionReadout">Select between 3 and 30 seconds.</span>
+                  <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
+                    Analyze fragment →
+                  </button>
+                </div>
+
+                <div class="busy-progress-card" id="studyProgressCard" role="status" aria-live="polite" hidden>
+                  <div class="import-progress-head">
+                    <span class="import-spinner" aria-hidden="true"></span>
+                    <div class="import-progress-meta">
+                      <strong class="busy-progress-title">Analyzing fragment…</strong>
+                      <span class="busy-progress-detail">Measuring pulse, energy, and listening cues…</span>
+                    </div>
+                    <span class="import-progress-pct busy-progress-elapsed">0:00</span>
+                  </div>
+                  <div class="busy-progress-bar" aria-hidden="true"><i></i></div>
+                </div>
+              </section>
+
+              <section class="analysis-sheet" id="analysisSheet" aria-labelledby="analysis-title">
+                <header>
+                  <span class="eyebrow">Sound profile</span>
+                  <h3 id="analysis-title">A closer listen.</h3>
+                  <span class="ai-connection" id="aiConnectionStatus">Checking listening service…</span>
+                </header>
+
+                <div class="measurement-grid" id="measurementGrid"></div>
+
+                <div class="analysis-copy-grid">
+                  <article>
+                    <span class="analysis-kind">Measured facts</span>
+                    <p id="measuredDescription">Mark a 3–30 second fragment and select Analyze fragment to inspect its signal measurements.</p>
+                  </article>
+                  <article>
+                    <span class="analysis-kind">Listening interpretation</span>
+                    <p id="interpretedDescription">Tempo, energy, brightness and dynamic movement appear here after analysis.</p>
+                    <div class="style-tags" id="analysisStyleTags"></div>
+                  </article>
+                  <article>
+                    <span class="analysis-kind">Creative direction</span>
+                    <p id="creativeRecipe">Your fragment evidence carries straight into Compose.</p>
+                  </article>
+                </div>
+
+                <button class="btn btn-primary" id="useInCompositionButton" type="button">Use in composition →</button>
+              </section>
+            </div>
+          </div>
         </section>
 
-        <!-- 02 LIBRARY -->
+        <!-- 03 LIBRARY -->
         <section class="view-panel" id="sourceLibrary" aria-labelledby="source-library-title" hidden>
           <div class="page-head">
             <div>
-              <span class="eyebrow" id="sourceLibraryKicker">02 / Library</span>
+              <span class="eyebrow" id="sourceLibraryKicker">03 / Library</span>
               <h2 id="source-library-title">Your sounds, <em>within reach.</em></h2>
               <p id="sourceLibrarySubtitle">Original files, discovered URL sources, and audio saved to your persistent library.</p>
             </div>
@@ -554,128 +657,11 @@
             </div>
           </section>
 
-          <!-- 03 STUDY SUB-VIEW -->
-          <div id="studySection">
-            <div class="page-head">
-              <div>
-                <span class="eyebrow">03 / Study</span>
-                <h2 id="studio-title">Find the part <em>that stays.</em></h2>
-                <p>Mark a 3–30 second fragment. Explore its rhythm, dynamics and character before composing.</p>
-              </div>
-            </div>
-
-            <div class="study-source-bar">
-              <label class="field-label" for="studioLibrarySelect">
-                <span>Choose from library</span>
-                <select id="studioLibrarySelect">
-                  <option value="">Select a track…</option>
-                  <optgroup label="Original Landsväg">
-                    <option value="the-fiddles-last-bow.m4a">The Fiddle’s Last Bow</option>
-                    <option value="the-fiddles-last-bow-2.m4a">The Fiddle’s Last Bow 2</option>
-                    <option value="hargalaten.m4a">Hargalåten</option>
-                    <option value="nattens-kall.m4a">Nattens Kall</option>
-                    <option value="nattens-sang-dalarna.m4a">Nattens Sång Dalarna</option>
-                    <option value="frost-on-the-wire.m4a">Frost on the Wire</option>
-                  </optgroup>
-                  <optgroup id="savedLibraryOptgroup" label="Saved library"></optgroup>
-                </select>
-              </label>
-
-              <span class="source-divider">or</span>
-
-              <label class="upload-field" for="studioUpload">
-                <input id="studioUpload" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" />
-                <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#plus"></use></svg>
-                <span>
-                  <strong>Import your own audio</strong>
-                  <small>MP3, M4A, WAV, OGG or WebM</small>
-                </span>
-              </label>
-            </div>
-
-            <div class="study-layout">
-              <section class="mark-desk" aria-labelledby="mark-desk-title">
-                <h3 class="sr-only" id="mark-desk-title">Fragment waveform editor</h3>
-                <div class="mark-desk-head">
-                  <div class="source-status" id="studioSourceStatus" aria-live="polite">
-                    <span class="source-status-dot" aria-hidden="true"></span>
-                    <div><small>No source loaded</small><strong>Choose a library track or import audio.</strong></div>
-                  </div>
-                </div>
-
-                <div class="editor-screen" id="studioWaveEditor" data-ready="false">
-                  <canvas id="studioWaveform" aria-label="Source waveform and selected fragment"></canvas>
-                  <div class="editor-empty" id="studioWaveEmpty">The waveform will arrive here.</div>
-                  <span class="editor-time editor-time-start" id="studioStartTime">00:00.0</span>
-                  <span class="editor-time editor-time-end" id="studioEndTime">00:00.0</span>
-                </div>
-
-                <div class="selection-controls">
-                  <label for="selectionStart"><span>In</span><output id="selectionStartOutput">0.0 s</output></label>
-                  <input id="selectionStart" type="range" min="0" max="30" value="0" step="0.1" disabled />
-                  <label for="selectionEnd"><span>Out</span><output id="selectionEndOutput">0.0 s</output></label>
-                  <input id="selectionEnd" type="range" min="0" max="30" value="0" step="0.1" disabled />
-                </div>
-
-                <div class="editor-actions">
-                  <button class="secondary-action" id="previewSelectionButton" type="button" disabled>
-                    <svg class="icon-svg" aria-hidden="true"><use href="/assets/ui-icons.svg#play"></use></svg>
-                    Play fragment
-                  </button>
-                  <span id="selectionReadout">Select between 3 and 30 seconds.</span>
-                  <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
-                    Analyze fragment →
-                  </button>
-                </div>
-
-                <div class="busy-progress-card" id="studyProgressCard" role="status" aria-live="polite" hidden>
-                  <div class="import-progress-head">
-                    <span class="import-spinner" aria-hidden="true"></span>
-                    <div class="import-progress-meta">
-                      <strong class="busy-progress-title">Analyzing fragment…</strong>
-                      <span class="busy-progress-detail">Measuring pulse, energy, and listening cues…</span>
-                    </div>
-                    <span class="import-progress-pct busy-progress-elapsed">0:00</span>
-                  </div>
-                  <div class="busy-progress-bar" aria-hidden="true"><i></i></div>
-                </div>
-              </section>
-
-              <section class="analysis-sheet" id="analysisSheet" aria-labelledby="analysis-title">
-                <header>
-                  <span class="eyebrow">Sound profile</span>
-                  <h3 id="analysis-title">A closer listen.</h3>
-                  <span class="ai-connection" id="aiConnectionStatus">Checking listening service…</span>
-                </header>
-
-                <div class="measurement-grid" id="measurementGrid"></div>
-
-                <div class="analysis-copy-grid">
-                  <article>
-                    <span class="analysis-kind">Measured facts</span>
-                    <p id="measuredDescription">Mark a 3–30 second fragment and select Analyze fragment to inspect its signal measurements.</p>
-                  </article>
-                  <article>
-                    <span class="analysis-kind">Listening interpretation</span>
-                    <p id="interpretedDescription">Tempo, energy, brightness and dynamic movement appear here after analysis.</p>
-                    <div class="style-tags" id="analysisStyleTags"></div>
-                  </article>
-                  <article>
-                    <span class="analysis-kind">Creative direction</span>
-                    <p id="creativeRecipe">Your fragment evidence carries straight into Compose.</p>
-                  </article>
-                </div>
-
-                <button class="btn btn-primary" id="useInCompositionButton" type="button">Use in composition →</button>
-              </section>
-            </div>
-          </div>
-
-          <!-- 04 COMPOSE SUB-VIEW -->
+          <!-- 02 COMPOSE -->
           <div id="composeSection" hidden>
             <div class="page-head">
               <div>
-                <span class="eyebrow">04 / Compose</span>
+                <span class="eyebrow">02 / Compose</span>
                 <h2 id="composition-title">A fragment. <em>A new direction.</em></h2>
                 <p>Carry the atmosphere forward. Arrange movable sections and render locally or with Eleven Music.</p>
               </div>
@@ -1003,11 +989,11 @@
           </div>
         </section>
 
-        <!-- 05 MERCH STORE -->
+        <!-- 04 MERCH STORE -->
         <section class="view-panel" id="merchView" aria-labelledby="merch-title" hidden>
           <div class="page-head">
             <div>
-              <span class="eyebrow">05 / Recorder Merch · Picker Family</span>
+              <span class="eyebrow">04 / Recorder Merch · Picker Family</span>
               <h2 id="merch-title">Wear the <em>passing sound.</em></h2>
               <p>Small-batch apparel, headwear, framed prints, and studio objects. Tap any product to zoom in and inspect details.</p>
             </div>

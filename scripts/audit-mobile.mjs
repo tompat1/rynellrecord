@@ -93,10 +93,16 @@ try {
     report.push({ name, ...metrics, screenshot: file });
   }
 
-  for (const mode of ["capture", "library", "study", "compose", "merch"]) {
+  for (const mode of ["capture", "library", "compose", "merch"]) {
     await page.click(`button[data-mode="${mode}"]`);
     await inspect(`mobile-${mode}`);
   }
+  await page.click('button[data-mode="capture"]');
+  await page.click("#captureTabHistory");
+  await inspect("mobile-history");
+  await page.click("#createModeButton");
+  await inspect("mobile-study");
+  await page.click('button[data-mode="merch"]');
 
   // Open Merch Lightbox
   await page.click(".merch-stage >> nth=0");
