@@ -4532,6 +4532,13 @@ function looksLikeWebUrl(raw) {
 let captureSearchResultsState = [];
 let captureSearchSourceFilter = "all";
 
+const SEARCH_SOURCE_ICONS = {
+  spotify: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.18"/><path d="M7.5 10.2c2.9-.8 6.4-.6 9.1.8M8.3 13.1c2.3-.6 5-.4 7.2.7M9.1 15.8c1.8-.4 3.8-.3 5.4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5a2.5 2.5 0 1 1-2-2.45V7.5l10-2v9.5a2.5 2.5 0 1 1-2-2.45V9.1l-6 1.2v7.2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  deezer: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h3M4 14h3M9 17h3M9 14h3M9 11h3M14 17h3M14 14h3M14 11h3M14 8h3M19 17h2M19 14h2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+};
+
 function renderCaptureSearchResults() {
   const panel = document.querySelector("#captureSearchResults");
   const list = document.querySelector("#captureSearchList");
@@ -4568,9 +4575,16 @@ function renderCaptureSearchResults() {
     meta.className = "search-result-meta";
     const strong = document.createElement("strong");
     strong.textContent = item.title;
+    const subRow = document.createElement("div");
+    subRow.className = "search-result-sub";
+    const badge = document.createElement("span");
+    badge.className = `search-source-badge is-${item.source || "archive"}`;
+    badge.innerHTML = `${SEARCH_SOURCE_ICONS[item.source] || SEARCH_SOURCE_ICONS.archive}<span>${item.sourceLabel || "Web"}</span>`;
     const sub = document.createElement("span");
-    sub.textContent = `${item.artist || "Unknown artist"} · ${item.sourceLabel}${item.previewUrl ? " · 30s preview" : ""}`;
-    meta.append(strong, sub);
+    sub.className = "search-result-artist";
+    sub.textContent = `${item.artist || "Unknown artist"}${item.previewUrl ? " · 30s preview" : ""}`;
+    subRow.append(badge, sub);
+    meta.append(strong, subRow);
 
     const actions = document.createElement("div");
     actions.className = "search-result-actions";
@@ -4655,28 +4669,36 @@ function renderCaptureSearchResults() {
 
     if (item.spotifyUrl) {
       const spLink = document.createElement("a");
-      spLink.className = "field-action-button";
+      spLink.className = "field-action-button search-ext-link is-spotify";
       spLink.href = item.spotifyUrl;
       spLink.target = "_blank";
       spLink.rel = "noopener noreferrer";
-      spLink.textContent = "Spotify ↗";
+      spLink.innerHTML = `${SEARCH_SOURCE_ICONS.spotify}<span>Spotify</span>`;
       actions.append(spLink);
     }
     if (item.appleUrl) {
       const apLink = document.createElement("a");
-      apLink.className = "field-action-button";
+      apLink.className = "field-action-button search-ext-link is-apple";
       apLink.href = item.appleUrl;
       apLink.target = "_blank";
       apLink.rel = "noopener noreferrer";
-      apLink.textContent = "Apple ↗";
+      apLink.innerHTML = `${SEARCH_SOURCE_ICONS.apple}<span>Apple</span>`;
       actions.append(apLink);
+    } else if (item.source === "deezer" && item.externalUrl) {
+      const dzLink = document.createElement("a");
+      dzLink.className = "field-action-button search-ext-link is-deezer";
+      dzLink.href = item.externalUrl;
+      dzLink.target = "_blank";
+      dzLink.rel = "noopener noreferrer";
+      dzLink.innerHTML = `${SEARCH_SOURCE_ICONS.deezer}<span>Deezer</span>`;
+      actions.append(dzLink);
     } else if (item.externalUrl && !item.spotifyUrl) {
       const webLink = document.createElement("a");
-      webLink.className = "field-action-button";
+      webLink.className = "field-action-button search-ext-link is-archive";
       webLink.href = item.externalUrl;
       webLink.target = "_blank";
       webLink.rel = "noopener noreferrer";
-      webLink.textContent = "Open ↗";
+      webLink.innerHTML = `${SEARCH_SOURCE_ICONS.archive}<span>Web</span>`;
       actions.append(webLink);
     }
 

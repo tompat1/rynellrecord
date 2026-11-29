@@ -800,7 +800,7 @@ select:disabled {
   background: var(--studio-raised);
   display: block;
 }
-.search-result-meta { min-width: 0; display: grid; gap: 2px; }
+.search-result-meta { min-width: 0; display: grid; gap: 4px; }
 .search-result-meta strong {
   font-size: 14px;
   color: var(--ink);
@@ -808,13 +808,40 @@ select:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.search-result-meta span {
+.search-result-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.search-result-artist {
   font: 11px var(--font-mono);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.search-source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 600 10px var(--font-mono);
+  white-space: nowrap;
+  flex: none;
+  border: 1px solid var(--line);
+}
+.search-source-badge svg,
+.search-ext-link svg { width: 13px; height: 13px; flex: none; }
+.search-source-badge.is-spotify { color: #1DB954; border-color: rgba(29, 185, 84, 0.35); background: rgba(29, 185, 84, 0.1); }
+.search-source-badge.is-apple { color: #FA586A; border-color: rgba(250, 88, 106, 0.35); background: rgba(250, 88, 106, 0.1); }
+.search-source-badge.is-deezer { color: #B47CFF; border-color: rgba(180, 124, 255, 0.35); background: rgba(180, 124, 255, 0.1); }
+.search-source-badge.is-archive { color: var(--recorder-teal); border-color: rgba(145, 189, 181, 0.35); background: rgba(145, 189, 181, 0.1); }
+.search-ext-link.is-spotify svg { color: #1DB954; }
+.search-ext-link.is-apple svg { color: #FA586A; }
+.search-ext-link.is-deezer svg { color: #B47CFF; }
+.search-ext-link.is-archive svg { color: var(--recorder-teal); }
 .search-result-actions {
   display: inline-flex;
   align-items: center;
