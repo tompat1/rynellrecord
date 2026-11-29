@@ -3217,10 +3217,25 @@ function renderSavedLibrary() {
     progress.innerHTML = '<i class="track-progress-fill"></i>';
     playControl.append(playBtn, progress);
 
+    const lengthStat = document.createElement("div");
+    lengthStat.className = "track-stat";
+    const lengthLabel = document.createElement("span");
+    lengthLabel.textContent = "Length";
+    const lengthVal = document.createElement("strong");
+    lengthVal.className = "track-duration";
+    const knownDuration = Number(track.durationSec);
+    if (Number.isFinite(knownDuration) && knownDuration > 0) {
+      lengthVal.textContent = formatSongLength(Math.round(knownDuration));
+    } else {
+      lengthVal.textContent = "—";
+      probeSavedTrackDuration(track, lengthVal);
+    }
+    lengthStat.append(lengthLabel, lengthVal);
+
     const sizeStat = document.createElement("div");
     sizeStat.className = "track-stat";
     const sizeLabel = document.createElement("span");
-    sizeLabel.textContent = "File size";
+    sizeLabel.textContent = "Size";
     const sizeVal = document.createElement("strong");
     sizeVal.textContent = humanFileSize(track.sizeBytes || 0);
     sizeStat.append(sizeLabel, sizeVal);
@@ -3257,11 +3272,67 @@ function renderSavedLibrary() {
       }
     });
 
-    item.append(num, thumbNode, titleWrap, playControl, sizeStat, download, analyzeBtn, deleteBtn);
+    item.append(num, thumbNode, titleWrap, playControl, lengthStat, sizeStat, download, analyzeBtn, deleteBtn);
     bindTrackRowPlayback(item);
     return item;
   }));
   syncHeaderTrackCount();
+}
+
+const probedDurationIds = new Set();
+
+function probeSavedTrackDuration(track, outputEl) {
+  if (!track?.id || !track?.url || probedDurationIds.has(track.id)) return;
+  probedDurationIds.add(track.id);
+  const probe = new Audio();
+  probe.preload = "metadata";
+  const cleanup = () => {
+    probe.removeAttribute("src");
+    probe.load();
+  };
+  probe.addEventListener("loadedmetadata", () => {
+    const secs = Math.round(probe.duration);
+    cleanup();
+    if (!Number.isFinite(secs) || secs <= 0) return;
+    track.durationSec = secs;
+    if (outputEl) outputEl.textContent = formatSongLength(secs);
+    if (studioState.dbAvailable) {
+      fetch(`/api/library/${encodeURIComponent(track.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ durationSec: secs }),
+      }).catch(() => {});
+    }
+  }, { once: true });
+  probe.addEventListener("error", cleanup, { once: true });
+  probe.src = track.url;
+}
+
+function readLocalAudioDuration(file) {
+  return new Promise((resolve) => {
+    if (!file) { resolve(null); return; }
+    const url = URL.createObjectURL(file);
+    const probe = new Audio();
+    probe.preload = "metadata";
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => done(null), 4000);
+    probe.addEventListener("loadedmetadata", () => {
+      window.clearTimeout(timer);
+      const secs = Math.round(probe.duration);
+      done(Number.isFinite(secs) && secs > 0 ? secs : null);
+    }, { once: true });
+    probe.addEventListener("error", () => {
+      window.clearTimeout(timer);
+      done(null);
+    }, { once: true });
+    probe.src = url;
+  });
 }
 
 async function loadSavedMediaSource(mediaId, name) {
@@ -3300,10 +3371,12 @@ async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title, onP
   if (existing) {
     return { ...existing, duplicate: true };
   }
+  const measuredDuration = await readLocalAudioDuration(file);
   const form = new FormData();
   form.append("file", file, file.name);
   form.append("title", (title || file.name.replace(/\.[^.]+$/, "")).trim());
   form.append("sourceKind", sourceKind);
+  if (measuredDuration) form.append("durationSec", String(measuredDuration));
   if (studioState.currentProjectId) form.append("projectId", studioState.currentProjectId);
 
   const payload = await new Promise((resolve, reject) => {

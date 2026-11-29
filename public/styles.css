@@ -1416,7 +1416,7 @@ select:disabled {
 }
 .track-row:last-child { border-bottom: 0; }
 .track-row.is-saved {
-  grid-template-columns: 28px 52px minmax(130px, 1.05fr) minmax(120px, 0.85fr) 62px auto auto auto auto;
+  grid-template-columns: 28px 52px minmax(130px, 1.05fr) minmax(120px, 0.85fr) 54px 62px auto auto auto auto;
 }
 .track-icon-actions {
   display: inline-flex;

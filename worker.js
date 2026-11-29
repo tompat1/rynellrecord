@@ -656,13 +656,19 @@ export default {
     if (pathname.startsWith("/api/library/") && request.method === "PATCH") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
       const trackId = pathname.slice("/api/library/".length);
-      const existing = await env.DB.prepare("SELECT id FROM library_tracks WHERE id = ?").bind(trackId).first();
+      const existing = await env.DB.prepare("SELECT id, title, duration_sec FROM library_tracks WHERE id = ?").bind(trackId).first();
       if (!existing) return jsonResponse({ error: "Library track not found." }, 404);
       const input = await request.json().catch(() => ({}));
-      const newTitle = String(input.title || "").trim().slice(0, 120);
-      if (!newTitle) return jsonResponse({ error: "A track title is required." }, 400);
-      await env.DB.prepare("UPDATE library_tracks SET title = ? WHERE id = ?").bind(newTitle, trackId).run();
-      return jsonResponse({ id: trackId, title: newTitle });
+      const hasTitle = typeof input.title === "string" && input.title.trim().length > 0;
+      const hasDuration = Number.isFinite(Number(input.durationSec)) && Number(input.durationSec) > 0;
+      if (!hasTitle && !hasDuration) {
+        return jsonResponse({ error: "A track title or duration is required." }, 400);
+      }
+      const nextTitle = hasTitle ? input.title.trim().slice(0, 120) : existing.title;
+      const nextDuration = hasDuration ? Math.round(Number(input.durationSec)) : existing.duration_sec;
+      await env.DB.prepare("UPDATE library_tracks SET title = ?, duration_sec = ? WHERE id = ?")
+        .bind(nextTitle, nextDuration, trackId).run();
+      return jsonResponse({ id: trackId, title: nextTitle, durationSec: nextDuration });
     }
 
     if (pathname.startsWith("/api/library/") && request.method === "DELETE") {
