@@ -1219,33 +1219,68 @@ export default {
             if (!aiResult) throw new Error(`${providerLabel} returned an empty response.`);
             if (aiResult instanceof Response) {
               const ct = (aiResult.headers.get("content-type") || "audio/mpeg").split(";")[0];
-              return { bytes: new Uint8Array(await aiResult.arrayBuffer()), mimeType: ct };
+              return { bytes: new Uint8Array(await aiResult.arrayBuffer()), mimeType: ct, lyrics: "" };
             }
             if (aiResult instanceof ArrayBuffer) {
-              return { bytes: new Uint8Array(aiResult), mimeType: "audio/mpeg" };
+              return { bytes: new Uint8Array(aiResult), mimeType: "audio/mpeg", lyrics: "" };
             }
             if (ArrayBuffer.isView(aiResult)) {
-              return { bytes: new Uint8Array(aiResult.buffer, aiResult.byteOffset, aiResult.byteLength), mimeType: "audio/mpeg" };
+              return { bytes: new Uint8Array(aiResult.buffer, aiResult.byteOffset, aiResult.byteLength), mimeType: "audio/mpeg", lyrics: "" };
             }
             if (typeof aiResult.getReader === "function") {
               const buf = await new Response(aiResult).arrayBuffer();
-              return { bytes: new Uint8Array(buf), mimeType: "audio/mpeg" };
+              return { bytes: new Uint8Array(buf), mimeType: "audio/mpeg", lyrics: "" };
             }
-            const b64 = aiResult.audio || aiResult.audio_base64 || aiResult.audioBase64 || aiResult.data?.audio || "";
-            if (typeof b64 === "string" && b64.length > 64) {
-              const clean = b64.replace(/^data:audio\/[^;]+;base64,/i, "");
+
+            const returnedLyrics = String(
+              aiResult.lyrics || aiResult.result?.lyrics || aiResult.output_text || ""
+            ).trim();
+
+            // Check all known URL fields first (e.g. minimax/music-2.6 returns { state: "Completed", result: { audio: "https://..." } })
+            const candidates = [
+              aiResult.result?.audio,
+              aiResult.result?.audio_url,
+              aiResult.result?.url,
+              aiResult.output?.url,
+              aiResult.audio_url,
+              aiResult.url,
+              aiResult.audio,
+              aiResult.data?.audio_url,
+              aiResult.data?.url,
+              aiResult.data?.audio,
+            ].filter((v) => typeof v === "string" && v.trim().length > 0);
+
+            const urlCandidate = candidates.find((v) => /^https?:\/\//i.test(v.trim()));
+            if (urlCandidate) {
+              const dl = await fetch(urlCandidate.trim());
+              if (!dl.ok) throw new Error(`${providerLabel} audio download failed (${dl.status}).`);
+              const ct = (dl.headers.get("content-type") || "audio/mpeg").split(";")[0];
+              return { bytes: new Uint8Array(await dl.arrayBuffer()), mimeType: ct.startsWith("audio/") ? ct : "audio/mpeg", lyrics: returnedLyrics };
+            }
+
+            // Otherwise check base64 audio payloads (e.g. google/lyria-3.5 returns { output: { data: "<b64>" } })
+            const b64Candidate = [
+              aiResult.output?.data,
+              aiResult.output_audio?.data,
+              aiResult.result?.audio_base64,
+              aiResult.result?.data,
+              aiResult.audio_base64,
+              aiResult.audioBase64,
+              ...candidates,
+            ].find((v) => typeof v === "string" && v.length > 64 && !/^https?:\/\//i.test(v.trim()));
+
+            if (b64Candidate) {
+              const clean = b64Candidate.trim().replace(/^data:audio\/[^;]+;base64,/i, "");
               const bin = atob(clean);
               const bytes = new Uint8Array(bin.length);
               for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-              return { bytes, mimeType: aiResult.mime_type || "audio/mpeg" };
+              const fmt = aiResult.output?.format || aiResult.mime_type || "";
+              const mimeType = fmt.includes("wav") ? "audio/wav" : fmt.startsWith("audio/") ? fmt : "audio/mpeg";
+              return { bytes, mimeType, lyrics: returnedLyrics };
             }
-            const urlOut = aiResult.audio_url || aiResult.url || aiResult.data?.audio_url || aiResult.data?.url || "";
-            if (urlOut) {
-              const dl = await fetch(urlOut);
-              if (!dl.ok) throw new Error(`${providerLabel} audio download failed (${dl.status}).`);
-              return { bytes: new Uint8Array(await dl.arrayBuffer()), mimeType: (dl.headers.get("content-type") || "audio/mpeg").split(";")[0] };
-            }
-            throw new Error(`${providerLabel} returned no playable audio data.`);
+
+            const previewKeys = typeof aiResult === "object" ? Object.keys(aiResult).join(", ") : typeof aiResult;
+            throw new Error(`${providerLabel} returned no playable audio (keys: ${previewKeys || "none"}).`);
           };
 
           const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
@@ -1255,13 +1290,14 @@ export default {
           // Native Cloudflare Workers AI music models (zero external API keys required!)
           if (provider === "minimax") {
             if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding (AI) is not configured." }, 503);
+            const minimaxPrompt = prompt.slice(0, 1800);
             const aiRes = await env.AI.run("minimax/music-2.6", {
-              prompt,
+              prompt: minimaxPrompt,
               is_instrumental: instrumental,
               lyrics_optimizer: !instrumental && !lyrics,
               ...(instrumental ? {} : lyrics ? { lyrics } : {}),
             });
-            const { bytes, mimeType } = await extractWorkersAiAudio(aiRes, "MiniMax Music 2.6");
+            const { bytes, mimeType, lyrics: outLyrics } = await extractWorkersAiAudio(aiRes, "MiniMax Music 2.6");
             const ext = mimeType.includes("wav") ? "wav" : "mp3";
             let media = null;
             if (env.DB && bytes.byteLength <= MAX_UPLOAD_BYTES) {
@@ -1270,6 +1306,7 @@ export default {
             return jsonResponse({
               audioBase64: bytesToBase64(bytes),
               mimeType,
+              lyrics: outLyrics,
               provider: "MiniMax Music 2.6 (Workers AI)",
               mediaId: media?.id || null,
               mediaUrl: media?.url || null,
@@ -1277,10 +1314,11 @@ export default {
           }
 
           if (provider === "lyria" && !headerKey && !input.providerEndpoint && env.AI) {
+            const lyriaPrompt = (instrumental ? `${prompt} (instrumental, no vocals)` : prompt).slice(0, 1800);
             const aiRes = await env.AI.run("google/lyria-3.5", {
-              prompt: instrumental ? `${prompt} (instrumental, no vocals)` : prompt,
+              prompt: lyriaPrompt,
             });
-            const { bytes, mimeType } = await extractWorkersAiAudio(aiRes, "Google Lyria 3.5");
+            const { bytes, mimeType, lyrics: outLyrics } = await extractWorkersAiAudio(aiRes, "Google Lyria 3.5");
             const ext = mimeType.includes("wav") ? "wav" : "mp3";
             let media = null;
             if (env.DB && bytes.byteLength <= MAX_UPLOAD_BYTES) {
@@ -1289,6 +1327,7 @@ export default {
             return jsonResponse({
               audioBase64: bytesToBase64(bytes),
               mimeType,
+              lyrics: outLyrics,
               provider: "Google Lyria 3.5 (Workers AI)",
               mediaId: media?.id || null,
               mediaUrl: media?.url || null,
