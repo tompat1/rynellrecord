@@ -3938,7 +3938,15 @@ async function generateCloudTrack(provider = "elevenlabs") {
   let ext = "mp3";
   if (contentType.includes("application/json")) {
     const payload = await response.json();
-    audio = base64ToBlob(payload.audioBase64, payload.mimeType);
+    if (payload.audioBase64) {
+      audio = base64ToBlob(payload.audioBase64, payload.mimeType);
+    } else if (payload.mediaUrl) {
+      const mediaRes = await fetch(payload.mediaUrl);
+      if (!mediaRes.ok) throw new Error(`Saved audio fetch returned ${mediaRes.status}`);
+      audio = await mediaRes.blob();
+    } else {
+      throw new Error("Server returned no playable audio.");
+    }
     if ((payload.mimeType || "").includes("wav")) ext = "wav";
     mediaId = payload.mediaId || null;
     if (isEleven && payload.compositionPlan && !useDirectTimelinePlan) {
@@ -3988,14 +3996,19 @@ async function generateTrack(event) {
     return;
   }
   const renderer = selectedRenderer();
+  let failedMessage = "";
   try {
     if (renderer === "local") await generateLocalTrack();
     else await generateCloudTrack(renderer);
   } catch (error) {
-    setGenerationState("ready", `Generation stopped: ${error.message}`);
-    studioToast(`The new track could not be created: ${error.message}`);
+    failedMessage = error.message || "Unknown render error";
+    console.warn("[Recorder generate]", renderer, failedMessage);
+    studioToast(`Render failed (${renderer}): ${failedMessage}`);
   } finally {
     updateRendererInterface();
+    if (failedMessage) {
+      setGenerationState("idle", `Generation stopped: ${failedMessage}`);
+    }
   }
 }
 

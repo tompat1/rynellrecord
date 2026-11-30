@@ -1291,12 +1291,18 @@ export default {
           if (provider === "minimax") {
             if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding (AI) is not configured." }, 503);
             const minimaxPrompt = prompt.slice(0, 1800);
-            const aiRes = await env.AI.run("minimax/music-2.6", {
-              prompt: minimaxPrompt,
-              is_instrumental: instrumental,
-              lyrics_optimizer: !instrumental && !lyrics,
-              ...(instrumental ? {} : lyrics ? { lyrics } : {}),
-            });
+            let aiRes;
+            try {
+              aiRes = await env.AI.run("minimax/music-2.6", {
+                prompt: minimaxPrompt,
+                is_instrumental: instrumental,
+                lyrics_optimizer: !instrumental && !lyrics,
+                ...(instrumental ? {} : lyrics ? { lyrics } : {}),
+              });
+            } catch (aiErr) {
+              const msg = aiErr?.message || String(aiErr);
+              throw new Error(`Cloudflare Workers AI (minimax/music-2.6): ${msg}`);
+            }
             const { bytes, mimeType, lyrics: outLyrics } = await extractWorkersAiAudio(aiRes, "MiniMax Music 2.6");
             const ext = mimeType.includes("wav") ? "wav" : "mp3";
             let media = null;
@@ -1304,7 +1310,7 @@ export default {
               media = await storeMediaBytes(env.DB, bytes, `rynell-minimax-${Date.now()}.${ext}`, mimeType);
             }
             return jsonResponse({
-              audioBase64: bytesToBase64(bytes),
+              audioBase64: media?.url ? null : bytesToBase64(bytes),
               mimeType,
               lyrics: outLyrics,
               provider: "MiniMax Music 2.6 (Workers AI)",
@@ -1315,9 +1321,15 @@ export default {
 
           if (provider === "lyria" && !headerKey && !input.providerEndpoint && env.AI) {
             const lyriaPrompt = (instrumental ? `${prompt} (instrumental, no vocals)` : prompt).slice(0, 1800);
-            const aiRes = await env.AI.run("google/lyria-3.5", {
-              prompt: lyriaPrompt,
-            });
+            let aiRes;
+            try {
+              aiRes = await env.AI.run("google/lyria-3.5", {
+                prompt: lyriaPrompt,
+              });
+            } catch (aiErr) {
+              const msg = aiErr?.message || String(aiErr);
+              throw new Error(`Cloudflare Workers AI (google/lyria-3.5): ${msg}`);
+            }
             const { bytes, mimeType, lyrics: outLyrics } = await extractWorkersAiAudio(aiRes, "Google Lyria 3.5");
             const ext = mimeType.includes("wav") ? "wav" : "mp3";
             let media = null;
@@ -1325,7 +1337,7 @@ export default {
               media = await storeMediaBytes(env.DB, bytes, `rynell-lyria-${Date.now()}.${ext}`, mimeType);
             }
             return jsonResponse({
-              audioBase64: bytesToBase64(bytes),
+              audioBase64: media?.url ? null : bytesToBase64(bytes),
               mimeType,
               lyrics: outLyrics,
               provider: "Google Lyria 3.5 (Workers AI)",
