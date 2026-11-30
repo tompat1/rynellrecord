@@ -144,6 +144,8 @@ const studioState = {
   aiAvailable: false,
   workersAiAvailable: false,
   dbAvailable: false,
+  authEnabled: false,
+  currentUser: null,
   currentProjectId: null,
   savedProjects: [],
   savedLibraryTracks: [],
@@ -2238,9 +2240,28 @@ function applyRendererSelection(rendererId) {
   updateRendererInterface();
 }
 
+function canCurrentUserRenderMusic() {
+  if (!studioState.authEnabled) return true;
+  return Boolean(studioState.currentUser && studioState.currentUser.role === "admin");
+}
+
 function updateRendererInterface() {
   const renderer = selectedRenderer();
   const meta = RENDERER_META[renderer] || RENDERER_META.elevenlabs;
+  if (studioState.authEnabled && !canCurrentUserRenderMusic()) {
+    const isSignedIn = Boolean(studioState.currentUser);
+    studio.generate.innerHTML = isSignedIn
+      ? 'Admin only · Render locked'
+      : 'Sign in as Admin to render <span aria-hidden="true">→</span>';
+    setGenerationState(
+      "idle",
+      isSignedIn
+        ? `Signed in as ${studioState.currentUser.name} (Member) — only the admin account can render music.`
+        : "Sign in with your admin account (top right) to render music.",
+    );
+    studio.generate.disabled = isSignedIn;
+    return;
+  }
   if (renderer === "local") {
     studio.generate.innerHTML = `${meta.cta} <span aria-hidden="true">↗</span>`;
     const vocalNote = studio.vocalMode.value === "instrumental"
@@ -3953,6 +3974,15 @@ async function generateCloudTrack(provider = "elevenlabs") {
 
 async function generateTrack(event) {
   event.preventDefault();
+  if (studioState.authEnabled && !canCurrentUserRenderMusic()) {
+    if (!studioState.currentUser) {
+      window.openRecorderAuthModal?.("login");
+      studioToast("Sign in with your admin account to render music.");
+    } else {
+      studioToast("Only the admin account can render music.");
+    }
+    return;
+  }
   if (!studioState.localAnalysis) {
     studioToast("Analyze a marked fragment before creating the new track.");
     return;
@@ -3993,6 +4023,9 @@ async function checkStudioApi() {
     studioState.workersAiAvailable = Boolean(status.workersAi);
     studioState.serverProviders = status.providers || { elevenlabs: Boolean(status.elevenlabs) };
     studioState.dbAvailable = Boolean(status.database);
+    studioState.authEnabled = Boolean(status.authEnabled);
+    studioState.currentUser = status.user || null;
+    if (typeof window.syncRecorderAuthUi === "function") window.syncRecorderAuthUi();
   } catch {
     studioState.aiAvailable = false;
     studioState.dbAvailable = false;
@@ -7766,6 +7799,179 @@ function initCaptureHistory() {
   loadLocalCaptures().then(renderCaptureHistory);
 }
 
+// --- Accounts & Admin Render Guard (Cloudflare D1) ---
+function initAccountAuth() {
+  const openBtn = document.querySelector("#headerAccountButton");
+  const statusDot = document.querySelector("#headerAccountDot");
+  const dialog = document.querySelector("#authDialog");
+  const closeBtn = document.querySelector("#closeAuthDialogButton");
+  const titleEl = document.querySelector("#authDialogTitle");
+  const signedOutView = document.querySelector("#authSignedOutView");
+  const signedInView = document.querySelector("#authSignedInView");
+  const tabLogin = document.querySelector("#authTabLogin");
+  const tabRegister = document.querySelector("#authTabRegister");
+  const form = document.querySelector("#authForm");
+  const nameField = document.querySelector("#authNameField");
+  const nameInput = document.querySelector("#authNameInput");
+  const emailInput = document.querySelector("#authEmailInput");
+  const passwordInput = document.querySelector("#authPasswordInput");
+  const hintEl = document.querySelector("#authHintText");
+  const errorEl = document.querySelector("#authErrorText");
+  const submitBtn = document.querySelector("#authSubmitButton");
+  const avatarEl = document.querySelector("#authProfileAvatar");
+  const profileNameEl = document.querySelector("#authProfileName");
+  const profileEmailEl = document.querySelector("#authProfileEmail");
+  const profileRoleEl = document.querySelector("#authProfileRole");
+  const logoutBtn = document.querySelector("#authLogoutButton");
+  if (!dialog || !openBtn || !form) return;
+
+  let authMode = "login";
+
+  const showAuthError = (msg) => {
+    if (!errorEl) return;
+    errorEl.textContent = msg || "";
+    errorEl.hidden = !msg;
+  };
+
+  const setAuthMode = (mode) => {
+    authMode = mode === "register" ? "register" : "login";
+    const isReg = authMode === "register";
+    tabLogin?.classList.toggle("is-active", !isReg);
+    tabLogin?.setAttribute("aria-selected", String(!isReg));
+    tabRegister?.classList.toggle("is-active", isReg);
+    tabRegister?.setAttribute("aria-selected", String(isReg));
+    if (nameField) nameField.hidden = !isReg;
+    if (passwordInput) passwordInput.autocomplete = isReg ? "new-password" : "current-password";
+    if (titleEl) titleEl.textContent = isReg ? "Create your account" : "Sign in to Recorder";
+    if (submitBtn) submitBtn.textContent = isReg ? "Create account" : "Sign in";
+    if (hintEl) {
+      hintEl.textContent = isReg
+        ? "The first account created becomes the Admin account with music rendering privileges."
+        : "Sign in with your admin account to render music with ElevenLabs or Cloudflare Workers AI.";
+    }
+    showAuthError("");
+  };
+
+  const syncAuthUi = () => {
+    const user = studioState.currentUser;
+    const signedIn = Boolean(user);
+    const isAdmin = user?.role === "admin";
+    openBtn.classList.toggle("is-signed-in", signedIn);
+    openBtn.classList.toggle("is-admin", isAdmin);
+    if (statusDot) statusDot.hidden = !signedIn;
+    openBtn.title = signedIn
+      ? `${user.name} (${isAdmin ? "Admin" : "Member"})`
+      : "Sign in / Create account";
+
+    if (signedOutView) signedOutView.hidden = signedIn;
+    if (signedInView) signedInView.hidden = !signedIn;
+    if (signedIn) {
+      if (titleEl) titleEl.textContent = "Your account";
+      const initials = (user.name || user.email || "U")
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0].toUpperCase())
+        .join("");
+      if (avatarEl) avatarEl.textContent = initials || "R";
+      if (profileNameEl) profileNameEl.textContent = user.name || "Creator";
+      if (profileEmailEl) profileEmailEl.textContent = user.email || "";
+      if (profileRoleEl) {
+        profileRoleEl.textContent = isAdmin
+          ? "Admin · Music rendering enabled"
+          : "Member · View, capture & study (admin required to render)";
+        profileRoleEl.classList.toggle("is-admin", isAdmin);
+      }
+    } else {
+      setAuthMode(authMode);
+    }
+    updateRendererInterface();
+  };
+
+  const openModal = (preferredMode) => {
+    if (preferredMode && !studioState.currentUser) setAuthMode(preferredMode);
+    syncAuthUi();
+    showAuthError("");
+    if (!dialog.open) dialog.showModal();
+  };
+
+  const closeModal = () => {
+    if (dialog.open) dialog.close();
+  };
+
+  window.syncRecorderAuthUi = syncAuthUi;
+  window.openRecorderAuthModal = openModal;
+
+  openBtn.addEventListener("click", () => openModal());
+  closeBtn?.addEventListener("click", closeModal);
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) closeModal();
+  });
+  tabLogin?.addEventListener("click", () => setAuthMode("login"));
+  tabRegister?.addEventListener("click", () => setAuthMode("register"));
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAuthError("");
+    const email = (emailInput?.value || "").trim();
+    const password = passwordInput?.value || "";
+    const name = (nameInput?.value || "").trim();
+    const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+    const origText = submitBtn?.textContent || "Submit";
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.classList.add("is-loading");
+      submitBtn.textContent = authMode === "register" ? "Creating account…" : "Signing in…";
+    }
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(authMode === "register" ? { email, password, name } : { email, password }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Request returned ${res.status}`);
+      studioState.currentUser = payload.user || null;
+      if (passwordInput) passwordInput.value = "";
+      syncAuthUi();
+      closeModal();
+      const roleMsg = studioState.currentUser?.role === "admin"
+        ? " (Admin — music rendering enabled)"
+        : " (Member)";
+      studioToast(authMode === "register"
+        ? `Account created! Signed in as ${studioState.currentUser?.name}${roleMsg}.`
+        : `Welcome back, ${studioState.currentUser?.name}${roleMsg}.`);
+    } catch (error) {
+      showAuthError(error.message || "Authentication failed.");
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.classList.remove("is-loading");
+        submitBtn.textContent = origText;
+      }
+    }
+  });
+
+  logoutBtn?.addEventListener("click", async () => {
+    logoutBtn.disabled = true;
+    logoutBtn.classList.add("is-loading");
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Clear local state regardless.
+    } finally {
+      logoutBtn.disabled = false;
+      logoutBtn.classList.remove("is-loading");
+      studioState.currentUser = null;
+      syncAuthUi();
+      closeModal();
+      studioToast("Signed out.");
+    }
+  });
+
+  syncAuthUi();
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
@@ -7775,6 +7981,7 @@ initNowPlayingStage();
 initSettingsPanel();
 initGlobalPlaybackShortcuts();
 initCaptureHistory();
+initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 handleSharedTrackDeepLink();
 buildDefaultArrangement(Number(studio.duration.value) || 60);

@@ -61,6 +61,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
 
+        <button class="picker-icon-button picker-account-button" id="headerAccountButton" type="button" aria-label="Account and sign in" title="Sign in / Account">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6" fill="currentColor"/><path d="M5.5 19.2c.6-3.3 3.2-5.2 6.5-5.2s5.9 1.9 6.5 5.2" fill="currentColor"/></svg>
+          <span class="account-status-dot" id="headerAccountDot" hidden></span>
+        </button>
+
         <button class="picker-count-button" id="headerBagButton" type="button" aria-label="Open merch store and bag" title="Recorder Merch & Bag">
           <svg viewBox="0 0 24 24" class="picker-bag-icon" aria-hidden="true">
             <path d="M6.5 8.5h11a1.5 1.5 0 0 1 1.49 1.66l-.8 8.34A2 2 0 0 1 16.2 20.5H7.8a2 2 0 0 1-1.99-2l-.8-8.34A1.5 1.5 0 0 1 6.5 8.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
@@ -1489,6 +1494,60 @@
             <button class="secondary-action" id="thumbReviewRejectBtn" type="button">No, keep previous</button>
             <button class="secondary-action" id="thumbReviewRetryBtn" type="button">↻ Try another</button>
             <button class="btn btn-primary" id="thumbReviewAcceptBtn" type="button">Yes, use new cover</button>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Account / Login / Register Modal (Cloudflare D1) -->
+      <dialog class="auth-dialog" id="authDialog" aria-labelledby="authDialogTitle">
+        <div class="auth-shell">
+          <div class="auth-head">
+            <div>
+              <span class="eyebrow">Recorder Account · Cloudflare D1</span>
+              <h2 id="authDialogTitle">Sign in to Recorder</h2>
+            </div>
+            <button class="field-action-button" id="closeAuthDialogButton" type="button" aria-label="Close account dialog">✕</button>
+          </div>
+
+          <!-- Signed-out view -->
+          <div id="authSignedOutView">
+            <div class="auth-tabs" role="tablist" aria-label="Account mode">
+              <button class="auth-tab is-active" id="authTabLogin" type="button" role="tab" aria-selected="true">Sign in</button>
+              <button class="auth-tab" id="authTabRegister" type="button" role="tab" aria-selected="false">Create account</button>
+            </div>
+
+            <form class="auth-form" id="authForm">
+              <label class="field-label" id="authNameField" for="authNameInput" hidden>
+                <span>Display name</span>
+                <input id="authNameInput" type="text" placeholder="Thomas Rynell" autocomplete="name" />
+              </label>
+              <label class="field-label" for="authEmailInput">
+                <span>Email</span>
+                <input id="authEmailInput" type="email" required placeholder="you@rynell.app" autocomplete="email" />
+              </label>
+              <label class="field-label" for="authPasswordInput">
+                <span>Password</span>
+                <input id="authPasswordInput" type="password" required minlength="8" placeholder="At least 8 characters…" autocomplete="current-password" />
+              </label>
+              <p class="auth-hint" id="authHintText">The first account created becomes the Admin account with music rendering privileges.</p>
+              <p class="auth-error" id="authErrorText" role="alert" hidden></p>
+              <button class="btn btn-primary auth-submit" id="authSubmitButton" type="submit">Sign in</button>
+            </form>
+          </div>
+
+          <!-- Signed-in profile view -->
+          <div id="authSignedInView" hidden>
+            <div class="auth-profile-card">
+              <div class="auth-avatar" id="authProfileAvatar">TR</div>
+              <div class="auth-profile-meta">
+                <strong id="authProfileName">Account</strong>
+                <span id="authProfileEmail">you@rynell.app</span>
+                <span class="auth-role-badge" id="authProfileRole">Admin · Music rendering enabled</span>
+              </div>
+            </div>
+            <div class="auth-profile-actions">
+              <button class="secondary-action" id="authLogoutButton" type="button">Sign out</button>
+            </div>
           </div>
         </div>
       </dialog>

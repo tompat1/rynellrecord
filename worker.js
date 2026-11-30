@@ -228,12 +228,13 @@ function discoverAudioUrlsInText(text, baseUrl) {
   return [...found.values()].slice(0, 60);
 }
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...extraHeaders,
     },
   });
 }
@@ -428,12 +429,169 @@ function serializeProjectRow(row) {
   };
 }
 
+// --- Auth & Session Helpers (Web Crypto PBKDF2-SHA256 + D1 sessions) ---
+const SESSION_COOKIE_NAME = "rynell_session";
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+let authSchemaReady = false;
+
+async function ensureAuthTables(db) {
+  if (!db || authSchemaReady) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member',
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)"),
+  ]);
+  authSchemaReady = true;
+}
+
+function bytesToHex(bytes) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || "");
+  const out = new Uint8Array(Math.floor(clean.length / 2));
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text || "")));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+async function hashPassword(password, saltHex = "") {
+  const salt = saltHex ? hexToBytes(saltHex) : crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"],
+  );
+  const derived = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+    keyMaterial,
+    256,
+  );
+  return {
+    saltHex: bytesToHex(salt),
+    hashHex: bytesToHex(new Uint8Array(derived)),
+  };
+}
+
+function parseCookies(request) {
+  const raw = request.headers.get("cookie") || "";
+  const map = {};
+  for (const part of raw.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (key) map[key] = decodeURIComponent(val);
+  }
+  return map;
+}
+
+function buildSessionCookie(token, requestUrl, maxAge = SESSION_TTL_SECONDS) {
+  const secure = requestUrl.protocol === "https:" ? "; Secure" : "";
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+function serializeUser(row) {
+  if (!row) return null;
+  const role = row.role === "admin" ? "admin" : "member";
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    role,
+    canRender: role === "admin",
+    createdAt: row.created_at,
+  };
+}
+
+function isConfiguredAdminEmail(email, env) {
+  const list = String(env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(String(email || "").trim().toLowerCase());
+}
+
+async function getSessionUser(request, env) {
+  if (!env.DB) return null;
+  const cookies = parseCookies(request);
+  const token = cookies[SESSION_COOKIE_NAME];
+  if (!token) return null;
+  try {
+    await ensureAuthTables(env.DB);
+    const tokenHash = await sha256Hex(token);
+    const row = await env.DB.prepare(
+      `SELECT u.id, u.email, u.name, u.role, u.created_at, s.expires_at
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ? LIMIT 1`
+    ).bind(tokenHash).first();
+    if (!row) return null;
+    if (Date.parse(row.expires_at) <= Date.now()) {
+      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+      return null;
+    }
+    // Auto-elevate if email is listed in ADMIN_EMAILS secret
+    if (row.role !== "admin" && isConfiguredAdminEmail(row.email, env)) {
+      await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(row.id).run();
+      row.role = "admin";
+    }
+    return serializeUser(row);
+  } catch {
+    return null;
+  }
+}
+
+async function createUserSession(db, userId) {
+  const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+  const tokenHash = await sha256Hex(token);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000).toISOString();
+  await db.prepare(
+    "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)"
+  ).bind(tokenHash, userId, expiresAt, now.toISOString()).run();
+  return token;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
 
     if (pathname === "/api/status" && request.method === "GET") {
+      const user = await getSessionUser(request, env);
       return jsonResponse({
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
         workersAi: Boolean(env.AI),
@@ -445,10 +603,117 @@ export default {
           treblo: Boolean(env.TREBLO_API_KEY),
         },
         database: Boolean(env.DB),
+        authEnabled: Boolean(env.DB),
+        user,
         model: "music_v2_5",
         local_analysis: true,
         max_duration_ms: 600000,
       });
+    }
+
+    // --- Accounts & Authentication (Cloudflare D1) ---
+    if (pathname === "/api/auth/me" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ authenticated: false, user: null, hasAnyUsers: false });
+      await ensureAuthTables(env.DB);
+      const user = await getSessionUser(request, env);
+      const countRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM users").first();
+      return jsonResponse({
+        authenticated: Boolean(user),
+        user,
+        hasAnyUsers: Number(countRow?.cnt || 0) > 0,
+      });
+    }
+
+    if (pathname === "/api/auth/register" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        const email = String(input.email || "").trim().toLowerCase();
+        const name = String(input.name || "").trim().slice(0, 80) || email.split("@")[0] || "Creator";
+        const password = String(input.password || "");
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return jsonResponse({ error: "Please enter a valid email address." }, 400);
+        }
+        if (password.length < 8) {
+          return jsonResponse({ error: "Password must be at least 8 characters long." }, 400);
+        }
+        const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ? LIMIT 1").bind(email).first();
+        if (existing) {
+          return jsonResponse({ error: "An account with this email already exists. Sign in instead." }, 409);
+        }
+        const countRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM users").first();
+        const isFirstUser = Number(countRow?.cnt || 0) === 0;
+        const role = (isFirstUser || isConfiguredAdminEmail(email, env)) ? "admin" : "member";
+
+        const id = `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+        const { saltHex, hashHex } = await hashPassword(password);
+        const createdAt = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT INTO users (id, email, name, password_hash, password_salt, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(id, email, name, hashHex, saltHex, role, createdAt).run();
+
+        const token = await createUserSession(env.DB, id);
+        return jsonResponse(
+          { user: serializeUser({ id, email, name, role, created_at: createdAt }), firstAdmin: isFirstUser },
+          201,
+          { "Set-Cookie": buildSessionCookie(token, url) },
+        );
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not create account." }, 500);
+      }
+    }
+
+    if (pathname === "/api/auth/login" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        const email = String(input.email || "").trim().toLowerCase();
+        const password = String(input.password || "");
+        if (!email || !password) {
+          return jsonResponse({ error: "Email and password are required." }, 400);
+        }
+        const userRow = await env.DB.prepare(
+          "SELECT id, email, name, password_hash, password_salt, role, created_at FROM users WHERE email = ? LIMIT 1"
+        ).bind(email).first();
+        if (!userRow) {
+          return jsonResponse({ error: "Invalid email or password." }, 401);
+        }
+        const { hashHex } = await hashPassword(password, userRow.password_salt);
+        if (!timingSafeEqualHex(hashHex, userRow.password_hash)) {
+          return jsonResponse({ error: "Invalid email or password." }, 401);
+        }
+        if (userRow.role !== "admin" && isConfiguredAdminEmail(userRow.email, env)) {
+          await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(userRow.id).run();
+          userRow.role = "admin";
+        }
+        const token = await createUserSession(env.DB, userRow.id);
+        return jsonResponse(
+          { user: serializeUser(userRow) },
+          200,
+          { "Set-Cookie": buildSessionCookie(token, url) },
+        );
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Sign in failed." }, 500);
+      }
+    }
+
+    if (pathname === "/api/auth/logout" && request.method === "POST") {
+      if (env.DB) {
+        const cookies = parseCookies(request);
+        const token = cookies[SESSION_COOKIE_NAME];
+        if (token) {
+          try {
+            await ensureAuthTables(env.DB);
+            const tokenHash = await sha256Hex(token);
+            await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+          } catch {
+            // Ignore cleanup errors.
+          }
+        }
+      }
+      return jsonResponse({ ok: true }, 200, { "Set-Cookie": buildSessionCookie("", url, 0) });
     }
 
     // --- Media Storage (D1 chunked BLOBs) ---
@@ -885,6 +1150,13 @@ export default {
     }
 
     if (pathname === "/api/plan" && request.method === "POST") {
+      const authUser = await getSessionUser(request, env);
+      if (!authUser) {
+        return jsonResponse({ error: "Sign in with your admin account to draft or render music." }, 401);
+      }
+      if (authUser.role !== "admin") {
+        return jsonResponse({ error: "Only the admin account can draft or render music." }, 403);
+      }
       if (!env.ELEVENLABS_API_KEY) {
         return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured in Wrangler secrets or .dev.vars." }, 503);
       }
@@ -921,6 +1193,13 @@ export default {
     }
 
     if (pathname === "/api/generate" && request.method === "POST") {
+      const authUser = await getSessionUser(request, env);
+      if (!authUser) {
+        return jsonResponse({ error: "Sign in with your admin account to render music." }, 401);
+      }
+      if (authUser.role !== "admin") {
+        return jsonResponse({ error: "Only the admin account can render music." }, 403);
+      }
       try {
         const input = await request.json();
         const provider = String(input.provider || "elevenlabs").toLowerCase();
