@@ -947,12 +947,17 @@
                     <label class="renderer-option" data-renderer-card="lyria">
                       <input type="radio" name="renderer" value="lyria" />
                       <span class="renderer-index">D</span>
-                      <span><strong>Google Lyria / Flow Music</strong><small>Official Gemini / AI Studio API key</small></span>
+                      <span><strong>Google Lyria 3.5</strong><small>Cloudflare Workers AI (zero-key) · or Gemini API key</small></span>
                     </label>
                     <label class="renderer-option" data-renderer-card="treblo">
                       <input type="radio" name="renderer" value="treblo" />
                       <span class="renderer-index">E</span>
                       <span><strong>Treblo</strong><small>Official API (Melodia v3) · vocals &amp; music</small></span>
+                    </label>
+                    <label class="renderer-option" data-renderer-card="minimax">
+                      <input type="radio" name="renderer" value="minimax" />
+                      <span class="renderer-index">F</span>
+                      <span><strong>MiniMax Music 2.6</strong><small>Cloudflare Workers AI (zero-key) · vocals, BPM &amp; key</small></span>
                     </label>
                   </div>
                 </fieldset>
@@ -1385,8 +1390,9 @@
                   <option value="elevenlabs" selected>A · Eleven Music v2.5 (Default)</option>
                   <option value="local">B · Rynell Local (Browser WAV)</option>
                   <option value="mureka">C · Mureka</option>
-                  <option value="lyria">D · Google Lyria / Flow Music</option>
+                  <option value="lyria">D · Google Lyria 3.5 (Workers AI)</option>
                   <option value="treblo">E · Treblo</option>
+                  <option value="minimax">F · MiniMax Music 2.6 (Workers AI)</option>
                 </select>
               </div>
 
@@ -1418,10 +1424,10 @@
 
                 <div class="provider-key-card">
                   <div class="provider-key-head">
-                    <strong>D · Google Lyria / Flow Music (aistudio.google.com)</strong>
-                    <span class="provider-key-status" data-key-status="lyria">Not set</span>
+                    <strong>D · Google Lyria 3.5 (Workers AI / AI Studio)</strong>
+                    <span class="provider-key-status" data-key-status="lyria">Workers AI</span>
                   </div>
-                  <input id="providerKeyLyria" type="password" placeholder="Google AI Studio / Gemini API key…" autocomplete="off" />
+                  <input id="providerKeyLyria" type="password" placeholder="Optional Google AI Studio key (uses Workers AI if blank)…" autocomplete="off" />
                   <input id="providerUrlLyria" type="url" placeholder="Optional custom Vertex / Flow Music endpoint URL…" autocomplete="off" />
                 </div>
 

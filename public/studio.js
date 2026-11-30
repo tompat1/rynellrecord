@@ -140,7 +140,9 @@ const studioState = {
   playingSource: null,
   localAnalysis: null,
   compositionPlan: null,
+  transcription: null,
   aiAvailable: false,
+  workersAiAvailable: false,
   dbAvailable: false,
   currentProjectId: null,
   savedProjects: [],
@@ -1217,8 +1219,15 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
   studio.vocalMode.value = profile.vocal.mode;
   studio.vocalistGender.value = profile.vocal.gender;
   studioState.vocalCharacter = profile.vocal.character;
+  const whisper = studioState.transcription;
+  if (whisper?.hasVocals && whisper.language && studio.language) {
+    studio.language.value = whisper.language;
+  }
   if (studio.voiceAnalysisNote) {
-    studio.voiceAnalysisNote.textContent = profile.vocal.note;
+    const whisperSuffix = whisper?.hasVocals
+      ? ` Whisper detected ${whisper.language || "sung"} lyrics in the clip.`
+      : "";
+    studio.voiceAnalysisNote.textContent = `${profile.vocal.note}${whisperSuffix}`;
     studio.voiceAnalysisNote.hidden = false;
   }
 
@@ -1287,14 +1296,24 @@ function renderAnalysis(analysis, plan = null) {
 
   if (planDetails.styles.length) {
     const structure = planDetails.sections.length ? ` The source reads as ${planDetails.sections.join(" → ")}.` : "";
-    studio.interpreted.textContent = `The cloud listening pass describes a ${planDetails.styles.slice(0, 6).join(", ")} direction.${structure}`;
+    const lyricNote = studioState.transcription?.hasVocals
+      ? ` Whisper detected ${studioState.transcription.language || "sung"} vocals: “${studioState.transcription.text.slice(0, 120)}${studioState.transcription.text.length > 120 ? "…" : ""}”`
+      : "";
+    studio.interpreted.textContent = `The cloud listening pass describes a ${planDetails.styles.slice(0, 6).join(", ")} direction.${structure}${lyricNote}`;
     studio.recipe.textContent = `Keep ${studio.preserve.options[studio.preserve.selectedIndex].text.toLowerCase()}, establish the selected instruments early, and build a clearly new motif rather than reproducing the source recording.`;
+  } else if (studioState.transcription?.hasVocals) {
+    studio.interpreted.textContent = `Whisper detected ${studioState.transcription.language || "sung"} vocals: “${studioState.transcription.text.slice(0, 140)}${studioState.transcription.text.length > 140 ? "…" : ""}”. Signal suggests a ${analysis.energy}, ${analysis.brightness}-toned performance.`;
+    studio.recipe.textContent = `Begin near ${analysis.tempo || "the source"} BPM, keep the ${analysis.brightness} tonal balance and ${analysis.dynamics} dynamic contour, and build a fresh motif in ${studioState.transcription.language || "English"}.`;
   } else {
     studio.interpreted.textContent = `The local signal suggests a ${analysis.energy}, ${analysis.brightness}-toned performance with ${analysis.dynamics} dynamic movement. Instrument identity, key, mode, and cultural character remain interpretive until an AI listening connection is available.`;
     studio.recipe.textContent = `Begin near ${analysis.tempo || "the source"} BPM, keep the ${analysis.brightness} tonal balance and ${analysis.dynamics} dynamic contour, then write a distinct melodic motif around the instruments chosen below.`;
   }
 
-  studio.tags.replaceChildren(...planDetails.styles.slice(0, 8).map((style) => {
+  const displayTags = [...planDetails.styles.slice(0, 8)];
+  if (studioState.transcription?.hasVocals && studioState.transcription.language) {
+    displayTags.push(`vocals · ${studioState.transcription.language.toLowerCase()}`);
+  }
+  studio.tags.replaceChildren(...displayTags.map((style) => {
     const tag = document.createElement("span");
     tag.textContent = style;
     return tag;
@@ -1338,7 +1357,7 @@ function audioSelectionToWav() {
 }
 
 async function enrichAnalysisWithAi() {
-  if (!studioState.aiAvailable) {
+  if (!studioState.aiAvailable && !studioState.workersAiAvailable) {
     studio.analyze.disabled = false;
     studio.analyze.classList.remove("is-loading");
     studio.analyze.innerHTML = 'Analyze fragment <span aria-hidden="true">→</span>';
@@ -1349,8 +1368,8 @@ async function enrichAnalysisWithAi() {
   studio.analyze.textContent = "Cloud listening…";
   setBusyProgressCard(studio.studyProgressCard, {
     active: true,
-    title: "Cloud listening with ElevenLabs…",
-    detail: "Detecting instruments, effects, tempo, vocal character, and section structure…",
+    title: "Cloud listening & lyric detection…",
+    detail: "Detecting instruments, effects, tempo, vocal language (Whisper), and section structure…",
   });
   try {
     const response = await fetch("/api/analyze", {
@@ -1363,9 +1382,12 @@ async function enrichAnalysisWithAi() {
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || `Analysis returned ${response.status}`);
-    return payload.composition_plan || null;
+    return {
+      compositionPlan: payload.composition_plan || null,
+      transcription: payload.transcription || null,
+    };
   } catch (error) {
-    studioToast(`Local analysis is complete, but ElevenLabs could not enrich it: ${error.message}`);
+    studioToast(`Local analysis is complete, but cloud listening could not enrich it: ${error.message}`);
     return null;
   } finally {
     studio.analyze.disabled = false;
@@ -1390,11 +1412,13 @@ async function analyzeSelection() {
     await new Promise((resolve) => window.setTimeout(resolve, 40));
     const analysis = analyzeSignal();
     studioState.localAnalysis = analysis;
+    studioState.transcription = null;
     renderAnalysis(analysis);
-    const plan = await enrichAnalysisWithAi();
-    if (plan) {
-      studioState.compositionPlan = plan;
-      renderAnalysis(analysis, plan);
+    const enriched = await enrichAnalysisWithAi();
+    if (enriched) {
+      studioState.compositionPlan = enriched.compositionPlan || null;
+      studioState.transcription = enriched.transcription || null;
+      renderAnalysis(analysis, studioState.compositionPlan);
     }
     applyStudyToCompose({ force: true, silent: true });
     studio.sheet.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2151,8 +2175,9 @@ const RENDERER_META = {
   elevenlabs: { name: "Eleven Music v2.5", cta: "Create with Eleven Music", busy: "Composing with Eleven Music…", status: "Eleven Music v2.5 is ready. This render can use account credits." },
   local: { name: "Rynell Local", cta: "Render local WAV", busy: "Rendering local WAV…", status: "Rynell Local renders privately in this browser with no credits." },
   mureka: { name: "Mureka", cta: "Create with Mureka", busy: "Composing with Mureka…", status: "Mureka is ready using your configured API key." },
-  lyria: { name: "Google Lyria / Flow Music", cta: "Create with Google Lyria", busy: "Composing with Google Lyria…", status: "Google Lyria / Flow Music is ready using your configured API key." },
+  lyria: { name: "Google Lyria 3.5", cta: "Create with Google Lyria", busy: "Composing with Google Lyria 3.5…", status: "Google Lyria 3.5 is ready via Cloudflare Workers AI (or your Gemini key)." },
   treblo: { name: "Treblo", cta: "Create with Treblo", busy: "Composing with Treblo…", status: "Treblo is ready using your configured API key." },
+  minimax: { name: "MiniMax Music 2.6", cta: "Create with MiniMax 2.6", busy: "Composing with MiniMax Music 2.6…", status: "MiniMax Music 2.6 is ready via Cloudflare Workers AI (no extra key needed)." },
 };
 
 const PROVIDER_KEYS_STORAGE = "rynell.providerKeys";
@@ -2174,6 +2199,8 @@ function getProviderEndpoint(provider) {
 function isProviderReady(provider) {
   if (provider === "local") return true;
   if (getProviderKey(provider)) return true;
+  if (provider === "minimax") return Boolean(studioState.workersAiAvailable || studioState.serverProviders?.minimax);
+  if (provider === "lyria") return Boolean(studioState.workersAiAvailable || studioState.serverProviders?.lyria);
   if (provider === "elevenlabs") return Boolean(studioState.aiAvailable || studioState.serverProviders?.elevenlabs);
   return Boolean(studioState.serverProviders?.[provider]);
 }
@@ -3962,6 +3989,7 @@ async function checkStudioApi() {
     const response = await fetch("/api/status");
     const status = await response.json();
     studioState.aiAvailable = Boolean(status.elevenlabs);
+    studioState.workersAiAvailable = Boolean(status.workersAi);
     studioState.serverProviders = status.providers || { elevenlabs: Boolean(status.elevenlabs) };
     studioState.dbAvailable = Boolean(status.database);
   } catch {

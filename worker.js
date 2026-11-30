@@ -436,10 +436,12 @@ export default {
     if (pathname === "/api/status" && request.method === "GET") {
       return jsonResponse({
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
+        workersAi: Boolean(env.AI),
         providers: {
           elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
+          minimax: Boolean(env.AI),
           mureka: Boolean(env.MUREKA_API_KEY),
-          lyria: Boolean(env.GOOGLE_LYRIA_API_KEY || env.GEMINI_API_KEY),
+          lyria: Boolean(env.AI || env.GOOGLE_LYRIA_API_KEY || env.GEMINI_API_KEY),
           treblo: Boolean(env.TREBLO_API_KEY),
         },
         database: Boolean(env.DB),
@@ -795,31 +797,87 @@ export default {
       }
     }
 
-    // --- ElevenLabs Analysis, Planning & Generation ---
+    // --- Cloud Analysis (ElevenLabs Music + Cloudflare Workers AI Whisper lyric/language detection) ---
     if (pathname === "/api/analyze" && request.method === "POST") {
-      if (!env.ELEVENLABS_API_KEY) {
-        return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured in Wrangler secrets or .dev.vars." }, 503);
+      if (!env.ELEVENLABS_API_KEY && !env.AI) {
+        return jsonResponse({ error: "Neither ELEVENLABS_API_KEY nor Cloudflare Workers AI is configured." }, 503);
       }
       try {
         const audio = await request.arrayBuffer();
         if (!audio.byteLength) return jsonResponse({ error: "No marked audio fragment was received." }, 400);
-        const form = new FormData();
-        form.append("file", new Blob([audio], { type: request.headers.get("content-type") || "audio/wav" }), "rynell-reference.wav");
-        form.append("extract_composition_plan", "music_v2_5");
-        form.append("with_timestamps", "true");
-        form.append("with_waveform_visual", "true");
-        const upstream = await fetch(`${ELEVENLABS_ORIGIN}/music/upload`, {
-          method: "POST",
-          headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
-          body: form,
-        });
-        if (!upstream.ok) throw new Error(await elevenLabsError(upstream));
-        const result = await upstream.json();
+
+        const langNameMap = {
+          en: "English", sv: "Swedish", no: "Norwegian", da: "Danish", fi: "Finnish",
+          de: "German", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese",
+          nl: "Dutch", pl: "Polish", ja: "Japanese", ko: "Korean", zh: "Chinese",
+          ar: "Arabic", hi: "Hindi", ru: "Russian", tr: "Turkish", uk: "Ukrainian",
+        };
+        const cleanWhisperLyrics = (rawText) => {
+          const text = String(rawText || "").replace(/\s+/g, " ").trim();
+          if (!text || text.length < 4) return "";
+          const stripped = text.replace(/\[[^\]]*\]|\([^)]*\)|♪|♫/g, "").trim();
+          if (!stripped || stripped.length < 4) return "";
+          // Filter common Whisper hallucinations on pure instrumental clips
+          if (/^(thank you\.?|thanks for watching\.?|thanks\.?|you\.?|bye\.?|music\.?|instrumental\.?|subtitles by.*|amara\.org.*)$/i.test(stripped)) {
+            return "";
+          }
+          const words = stripped.split(/\s+/).filter(Boolean);
+          if (words.length < 2 && stripped.length < 8) return "";
+          return stripped.slice(0, 600);
+        };
+
+        const runEleven = async () => {
+          if (!env.ELEVENLABS_API_KEY) return null;
+          const form = new FormData();
+          form.append("file", new Blob([audio], { type: request.headers.get("content-type") || "audio/wav" }), "rynell-reference.wav");
+          form.append("extract_composition_plan", "music_v2_5");
+          form.append("with_timestamps", "true");
+          form.append("with_waveform_visual", "true");
+          const upstream = await fetch(`${ELEVENLABS_ORIGIN}/music/upload`, {
+            method: "POST",
+            headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
+            body: form,
+          });
+          if (!upstream.ok) throw new Error(await elevenLabsError(upstream));
+          return upstream.json();
+        };
+
+        const runWhisper = async () => {
+          if (!env.AI) return null;
+          try {
+            const audioB64 = bytesToBase64(new Uint8Array(audio));
+            const res = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+              audio: audioB64,
+              task: "transcribe",
+            });
+            const text = cleanWhisperLyrics(res?.text || "");
+            const rawLang = String(res?.transcription_info?.language || res?.language || "").toLowerCase().trim();
+            const language = langNameMap[rawLang] || (rawLang ? rawLang.charAt(0).toUpperCase() + rawLang.slice(1) : "");
+            return {
+              text,
+              language: text ? (language || "English") : "",
+              hasVocals: Boolean(text),
+              model: "@cf/openai/whisper-large-v3-turbo",
+            };
+          } catch {
+            return null;
+          }
+        };
+
+        const [elevenResult, transcription] = await Promise.all([
+          runEleven().catch((err) => {
+            if (!env.AI) throw err;
+            return null;
+          }),
+          runWhisper(),
+        ]);
+
         return jsonResponse({
-          song_id: result.song_id,
-          composition_plan: result.composition_plan || null,
-          words_timestamps: result.words_timestamps || null,
-          waveform_visual: result.waveform_visual || null,
+          song_id: elevenResult?.song_id || null,
+          composition_plan: elevenResult?.composition_plan || null,
+          words_timestamps: elevenResult?.words_timestamps || null,
+          waveform_visual: elevenResult?.waveform_visual || null,
+          transcription,
         });
       } catch (error) {
         return jsonResponse({ error: error.message || "The cloud listening pass failed." }, 502);
@@ -878,6 +936,86 @@ export default {
         };
 
         if (provider !== "elevenlabs") {
+          const extractWorkersAiAudio = async (aiResult, providerLabel) => {
+            if (!aiResult) throw new Error(`${providerLabel} returned an empty response.`);
+            if (aiResult instanceof Response) {
+              const ct = (aiResult.headers.get("content-type") || "audio/mpeg").split(";")[0];
+              return { bytes: new Uint8Array(await aiResult.arrayBuffer()), mimeType: ct };
+            }
+            if (aiResult instanceof ArrayBuffer) {
+              return { bytes: new Uint8Array(aiResult), mimeType: "audio/mpeg" };
+            }
+            if (ArrayBuffer.isView(aiResult)) {
+              return { bytes: new Uint8Array(aiResult.buffer, aiResult.byteOffset, aiResult.byteLength), mimeType: "audio/mpeg" };
+            }
+            if (typeof aiResult.getReader === "function") {
+              const buf = await new Response(aiResult).arrayBuffer();
+              return { bytes: new Uint8Array(buf), mimeType: "audio/mpeg" };
+            }
+            const b64 = aiResult.audio || aiResult.audio_base64 || aiResult.audioBase64 || aiResult.data?.audio || "";
+            if (typeof b64 === "string" && b64.length > 64) {
+              const clean = b64.replace(/^data:audio\/[^;]+;base64,/i, "");
+              const bin = atob(clean);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+              return { bytes, mimeType: aiResult.mime_type || "audio/mpeg" };
+            }
+            const urlOut = aiResult.audio_url || aiResult.url || aiResult.data?.audio_url || aiResult.data?.url || "";
+            if (urlOut) {
+              const dl = await fetch(urlOut);
+              if (!dl.ok) throw new Error(`${providerLabel} audio download failed (${dl.status}).`);
+              return { bytes: new Uint8Array(await dl.arrayBuffer()), mimeType: (dl.headers.get("content-type") || "audio/mpeg").split(";")[0] };
+            }
+            throw new Error(`${providerLabel} returned no playable audio data.`);
+          };
+
+          const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
+          const lyrics = typeof input.lyrics === "string" ? input.lyrics.trim().slice(0, 3000) : "";
+          const instrumental = Boolean(input.forceInstrumental);
+
+          // Native Cloudflare Workers AI music models (zero external API keys required!)
+          if (provider === "minimax") {
+            if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding (AI) is not configured." }, 503);
+            const aiRes = await env.AI.run("minimax/music-2.6", {
+              prompt,
+              is_instrumental: instrumental,
+              lyrics_optimizer: !instrumental && !lyrics,
+              ...(instrumental ? {} : lyrics ? { lyrics } : {}),
+            });
+            const { bytes, mimeType } = await extractWorkersAiAudio(aiRes, "MiniMax Music 2.6");
+            const ext = mimeType.includes("wav") ? "wav" : "mp3";
+            let media = null;
+            if (env.DB && bytes.byteLength <= MAX_UPLOAD_BYTES) {
+              media = await storeMediaBytes(env.DB, bytes, `rynell-minimax-${Date.now()}.${ext}`, mimeType);
+            }
+            return jsonResponse({
+              audioBase64: bytesToBase64(bytes),
+              mimeType,
+              provider: "MiniMax Music 2.6 (Workers AI)",
+              mediaId: media?.id || null,
+              mediaUrl: media?.url || null,
+            });
+          }
+
+          if (provider === "lyria" && !headerKey && !input.providerEndpoint && env.AI) {
+            const aiRes = await env.AI.run("google/lyria-3.5", {
+              prompt: instrumental ? `${prompt} (instrumental, no vocals)` : prompt,
+            });
+            const { bytes, mimeType } = await extractWorkersAiAudio(aiRes, "Google Lyria 3.5");
+            const ext = mimeType.includes("wav") ? "wav" : "mp3";
+            let media = null;
+            if (env.DB && bytes.byteLength <= MAX_UPLOAD_BYTES) {
+              media = await storeMediaBytes(env.DB, bytes, `rynell-lyria-${Date.now()}.${ext}`, mimeType);
+            }
+            return jsonResponse({
+              audioBase64: bytesToBase64(bytes),
+              mimeType,
+              provider: "Google Lyria 3.5 (Workers AI)",
+              mediaId: media?.id || null,
+              mediaUrl: media?.url || null,
+            });
+          }
+
           const providerMeta = {
             mureka: {
               name: "Mureka",
@@ -903,9 +1041,6 @@ export default {
             return jsonResponse({ error: `Add your ${providerMeta.name} API key in Settings → Audio Renderers & Provider Keys.` }, 400);
           }
 
-          const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
-          const lyrics = typeof input.lyrics === "string" ? input.lyrics.trim().slice(0, 3000) : "";
-          const instrumental = Boolean(input.forceInstrumental);
           const endpoint = safeEndpoint(input.providerEndpoint, providerMeta.defaultEndpoint);
 
           const headers = { "Content-Type": "application/json", Accept: "application/json, audio/*" };
