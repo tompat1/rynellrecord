@@ -7820,6 +7820,8 @@ function initAccountAuth() {
   const closeBtn = document.querySelector("#closeAuthDialogButton");
   const titleEl = document.querySelector("#authDialogTitle");
   const signedOutView = document.querySelector("#authSignedOutView");
+  const forgotView = document.querySelector("#authForgotView");
+  const resetView = document.querySelector("#authResetView");
   const signedInView = document.querySelector("#authSignedInView");
   const tabLogin = document.querySelector("#authTabLogin");
   const tabRegister = document.querySelector("#authTabRegister");
@@ -7830,7 +7832,31 @@ function initAccountAuth() {
   const passwordInput = document.querySelector("#authPasswordInput");
   const hintEl = document.querySelector("#authHintText");
   const errorEl = document.querySelector("#authErrorText");
+  const successEl = document.querySelector("#authSuccessText");
   const submitBtn = document.querySelector("#authSubmitButton");
+  const linksRow = document.querySelector("#authLinksRow");
+  const forgotLink = document.querySelector("#authForgotLink");
+  const forgotForm = document.querySelector("#authForgotForm");
+  const forgotEmailInput = document.querySelector("#authForgotEmailInput");
+  const forgotError = document.querySelector("#authForgotError");
+  const forgotSuccess = document.querySelector("#authForgotSuccess");
+  const forgotSubmitBtn = document.querySelector("#authForgotSubmitButton");
+  const backToLoginLink = document.querySelector("#authBackToLoginLink");
+  const haveTokenLink = document.querySelector("#authHaveTokenLink");
+  const resetForm = document.querySelector("#authResetForm");
+  const resetTokenField = document.querySelector("#authResetTokenField");
+  const resetTokenInput = document.querySelector("#authResetTokenInput");
+  const resetPwInput = document.querySelector("#authResetPasswordInput");
+  const resetConfirmInput = document.querySelector("#authResetConfirmInput");
+  const resetError = document.querySelector("#authResetError");
+  const resetSubmitBtn = document.querySelector("#authResetSubmitButton");
+  const resetBackLink = document.querySelector("#authResetBackLink");
+  const changePwForm = document.querySelector("#authChangePwForm");
+  const currentPwInput = document.querySelector("#authCurrentPwInput");
+  const newPwInput = document.querySelector("#authNewPwInput");
+  const changePwError = document.querySelector("#authChangePwError");
+  const changePwSuccess = document.querySelector("#authChangePwSuccess");
+  const changePwSubmitBtn = document.querySelector("#authChangePwSubmitButton");
   const avatarEl = document.querySelector("#authProfileAvatar");
   const profileNameEl = document.querySelector("#authProfileName");
   const profileEmailEl = document.querySelector("#authProfileEmail");
@@ -7839,11 +7865,22 @@ function initAccountAuth() {
   if (!dialog || !openBtn || !form) return;
 
   let authMode = "login";
+  let pendingResetToken = "";
 
-  const showAuthError = (msg) => {
-    if (!errorEl) return;
-    errorEl.textContent = msg || "";
-    errorEl.hidden = !msg;
+  const setBanner = (el, msg) => {
+    if (!el) return;
+    el.textContent = msg || "";
+    el.hidden = !msg;
+  };
+  const showAuthError = (msg) => setBanner(errorEl, msg);
+
+  const showAuthPane = (pane) => {
+    if (signedOutView) signedOutView.hidden = pane !== "auth";
+    if (forgotView) forgotView.hidden = pane !== "forgot";
+    if (resetView) resetView.hidden = pane !== "reset";
+    if (signedInView) signedInView.hidden = pane !== "profile";
+    if (pane === "forgot" && titleEl) titleEl.textContent = "Forgot password";
+    if (pane === "reset" && titleEl) titleEl.textContent = "Choose a new password";
   };
 
   const setAuthMode = (mode) => {
@@ -7854,6 +7891,7 @@ function initAccountAuth() {
     tabRegister?.classList.toggle("is-active", isReg);
     tabRegister?.setAttribute("aria-selected", String(isReg));
     if (nameField) nameField.hidden = !isReg;
+    if (linksRow) linksRow.hidden = isReg;
     if (passwordInput) passwordInput.autocomplete = isReg ? "new-password" : "current-password";
     if (titleEl) titleEl.textContent = isReg ? "Create your account" : "Sign in to Recorder";
     if (submitBtn) submitBtn.textContent = isReg ? "Create account" : "Sign in";
@@ -7862,7 +7900,9 @@ function initAccountAuth() {
         ? "The first account created becomes the Admin account with music rendering privileges."
         : "Sign in with your admin account to render music with ElevenLabs or Cloudflare Workers AI.";
     }
+    showAuthPane("auth");
     showAuthError("");
+    setBanner(successEl, "");
   };
 
   const syncAuthUi = () => {
@@ -7876,9 +7916,8 @@ function initAccountAuth() {
       ? `${user.name} (${isAdmin ? "Admin" : "Member"})`
       : "Sign in / Create account";
 
-    if (signedOutView) signedOutView.hidden = signedIn;
-    if (signedInView) signedInView.hidden = !signedIn;
     if (signedIn) {
+      showAuthPane("profile");
       if (titleEl) titleEl.textContent = "Your account";
       const initials = (user.name || user.email || "U")
         .split(/\s+/)
@@ -7895,13 +7934,30 @@ function initAccountAuth() {
           : "Member · View, capture & study (admin required to render)";
         profileRoleEl.classList.toggle("is-admin", isAdmin);
       }
-    } else {
+    } else if (!pendingResetToken) {
       setAuthMode(authMode);
     }
     updateRendererInterface();
   };
 
+  const openResetPane = (token = "") => {
+    pendingResetToken = token;
+    if (resetTokenInput) resetTokenInput.value = token;
+    if (resetTokenField) resetTokenField.hidden = Boolean(token);
+    setBanner(resetError, "");
+    showAuthPane("reset");
+    if (!dialog.open) dialog.showModal();
+  };
+
   const openModal = (preferredMode) => {
+    if (preferredMode === "forgot") {
+      setBanner(forgotError, "");
+      setBanner(forgotSuccess, "");
+      if (forgotEmailInput && emailInput?.value) forgotEmailInput.value = emailInput.value;
+      showAuthPane("forgot");
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
     if (preferredMode && !studioState.currentUser) setAuthMode(preferredMode);
     syncAuthUi();
     showAuthError("");
@@ -7922,6 +7978,139 @@ function initAccountAuth() {
   });
   tabLogin?.addEventListener("click", () => setAuthMode("login"));
   tabRegister?.addEventListener("click", () => setAuthMode("register"));
+  forgotLink?.addEventListener("click", () => openModal("forgot"));
+  backToLoginLink?.addEventListener("click", () => setAuthMode("login"));
+  haveTokenLink?.addEventListener("click", () => openResetPane(""));
+  resetBackLink?.addEventListener("click", () => {
+    pendingResetToken = "";
+    setAuthMode("login");
+  });
+
+  forgotForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setBanner(forgotError, "");
+    setBanner(forgotSuccess, "");
+    const email = (forgotEmailInput?.value || "").trim();
+    const origText = forgotSubmitBtn?.textContent || "Send reset link";
+    if (forgotSubmitBtn) {
+      forgotSubmitBtn.disabled = true;
+      forgotSubmitBtn.classList.add("is-loading");
+      forgotSubmitBtn.textContent = "Sending…";
+    }
+    try {
+      const res = await fetch("/api/auth/forgot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Request returned ${res.status}`);
+      if (payload.devResetToken) {
+        openResetPane(payload.devResetToken);
+        studioToast("Local dev mode: enter your new password to complete reset.");
+      } else {
+        setBanner(forgotSuccess, payload.message || "If an account exists for that email, a reset link has been sent.");
+      }
+    } catch (error) {
+      setBanner(forgotError, error.message || "Could not send reset link.");
+    } finally {
+      if (forgotSubmitBtn) {
+        forgotSubmitBtn.disabled = false;
+        forgotSubmitBtn.classList.remove("is-loading");
+        forgotSubmitBtn.textContent = origText;
+      }
+    }
+  });
+
+  resetForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setBanner(resetError, "");
+    const token = (resetTokenInput?.value || pendingResetToken || "").trim();
+    const password = resetPwInput?.value || "";
+    const confirm = resetConfirmInput?.value || "";
+    if (!token) {
+      setBanner(resetError, "Please paste your reset code.");
+      return;
+    }
+    if (password !== confirm) {
+      setBanner(resetError, "Passwords do not match.");
+      return;
+    }
+    const origText = resetSubmitBtn?.textContent || "Update password & sign in";
+    if (resetSubmitBtn) {
+      resetSubmitBtn.disabled = true;
+      resetSubmitBtn.classList.add("is-loading");
+      resetSubmitBtn.textContent = "Updating password…";
+    }
+    try {
+      const res = await fetch("/api/auth/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Reset returned ${res.status}`);
+      pendingResetToken = "";
+      if (resetPwInput) resetPwInput.value = "";
+      if (resetConfirmInput) resetConfirmInput.value = "";
+      studioState.currentUser = payload.user || null;
+      syncAuthUi();
+      closeModal();
+      studioToast(`Password updated! Signed in as ${studioState.currentUser?.name}.`);
+    } catch (error) {
+      setBanner(resetError, error.message || "Could not reset password.");
+    } finally {
+      if (resetSubmitBtn) {
+        resetSubmitBtn.disabled = false;
+        resetSubmitBtn.classList.remove("is-loading");
+        resetSubmitBtn.textContent = origText;
+      }
+    }
+  });
+
+  changePwForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setBanner(changePwError, "");
+    setBanner(changePwSuccess, "");
+    const currentPassword = currentPwInput?.value || "";
+    const newPassword = newPwInput?.value || "";
+    const origText = changePwSubmitBtn?.textContent || "Save new password";
+    if (changePwSubmitBtn) {
+      changePwSubmitBtn.disabled = true;
+      changePwSubmitBtn.classList.add("is-loading");
+      changePwSubmitBtn.textContent = "Saving…";
+    }
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Request returned ${res.status}`);
+      if (currentPwInput) currentPwInput.value = "";
+      if (newPwInput) newPwInput.value = "";
+      setBanner(changePwSuccess, "Password updated successfully.");
+    } catch (error) {
+      setBanner(changePwError, error.message || "Could not change password.");
+    } finally {
+      if (changePwSubmitBtn) {
+        changePwSubmitBtn.disabled = false;
+        changePwSubmitBtn.classList.remove("is-loading");
+        changePwSubmitBtn.textContent = origText;
+      }
+    }
+  });
+
+  // Check if user arrived via a ?reset=<token> link
+  const urlParams = new URLSearchParams(window.location.search);
+  const incomingReset = urlParams.get("reset");
+  if (incomingReset) {
+    urlParams.delete("reset");
+    const cleanUrl = `${window.location.pathname}${urlParams.toString() ? `?${urlParams.toString()}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", cleanUrl);
+    openResetPane(incomingReset);
+  }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

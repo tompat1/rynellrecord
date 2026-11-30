@@ -455,6 +455,14 @@ async function ensureAuthTables(db) {
     )`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS password_resets (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_password_resets_user_id ON password_resets(user_id)"),
   ]);
   authSchemaReady = true;
 }
@@ -714,6 +722,162 @@ export default {
         }
       }
       return jsonResponse({ ok: true }, 200, { "Set-Cookie": buildSessionCookie("", url, 0) });
+    }
+
+    if (pathname === "/api/auth/forgot" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        const email = String(input.email || "").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return jsonResponse({ error: "Please enter a valid email address." }, 400);
+        }
+
+        const userRow = await env.DB.prepare("SELECT id, email, name FROM users WHERE email = ? LIMIT 1").bind(email).first();
+        const isLocalDev = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+
+        if (!userRow) {
+          return jsonResponse({
+            ok: true,
+            emailSent: Boolean(env.RESEND_API_KEY),
+            message: "If an account exists for that email, a password reset link has been sent.",
+          });
+        }
+
+        const rawToken = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+        const tokenHash = await sha256Hex(rawToken);
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + 30 * 60 * 1000).toISOString();
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM password_resets WHERE user_id = ?").bind(userRow.id),
+          env.DB.prepare(
+            "INSERT INTO password_resets (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)"
+          ).bind(tokenHash, userRow.id, expiresAt, now.toISOString()),
+        ]);
+
+        const resetLink = `${url.origin}/?reset=${encodeURIComponent(rawToken)}`;
+
+        if (env.RESEND_API_KEY) {
+          const from = String(env.RESEND_FROM || "Recorder <noreply@rynell.app>").trim();
+          const mailRes = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${env.RESEND_API_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from,
+              to: [userRow.email],
+              subject: "Reset your Recorder password",
+              html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#281B16;color:#F5EBDC;border-radius:12px;">
+                <h2 style="margin:0 0 12px;color:#FF742E;">Recorder — Password Reset</h2>
+                <p style="line-height:1.5;color:#F5EBDC;">Hi ${userRow.name || "there"},</p>
+                <p style="line-height:1.5;color:#C4B7A8;">Click the button below to choose a new password. This link expires in 30 minutes.</p>
+                <p style="margin:24px 0;"><a href="${resetLink}" style="display:inline-block;padding:12px 20px;background:#FF742E;color:#1A110D;text-decoration:none;font-weight:700;border-radius:8px;">Reset password →</a></p>
+                <p style="font-size:12px;color:#8E7E70;">If you didn’t request this, you can safely ignore this email.</p>
+              </div>`,
+            }),
+          });
+          if (!mailRes.ok) {
+            const errTxt = (await mailRes.text().catch(() => "")).slice(0, 200);
+            throw new Error(`Email service returned ${mailRes.status}: ${errTxt}`);
+          }
+          return jsonResponse({
+            ok: true,
+            emailSent: true,
+            message: "Password reset link sent! Check your inbox (and spam folder).",
+          });
+        }
+
+        if (isLocalDev) {
+          return jsonResponse({
+            ok: true,
+            emailSent: false,
+            devResetToken: rawToken,
+            devResetUrl: resetLink,
+            message: "Local dev mode: email is not configured, so you can continue resetting directly below.",
+          });
+        }
+
+        return jsonResponse({
+          ok: false,
+          emailSent: false,
+          error: "Email delivery is not configured yet. Add RESEND_API_KEY (and optional RESEND_FROM) to Wrangler secrets to send password reset emails.",
+        }, 503);
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not start password reset." }, 500);
+      }
+    }
+
+    if (pathname === "/api/auth/reset" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        const rawToken = String(input.token || "").trim();
+        const password = String(input.password || "");
+        if (!rawToken) return jsonResponse({ error: "Reset token is required." }, 400);
+        if (password.length < 8) return jsonResponse({ error: "New password must be at least 8 characters long." }, 400);
+
+        const tokenHash = await sha256Hex(rawToken);
+        const resetRow = await env.DB.prepare(
+          `SELECT r.token_hash, r.user_id, r.expires_at, u.id, u.email, u.name, u.role, u.created_at
+           FROM password_resets r JOIN users u ON u.id = r.user_id
+           WHERE r.token_hash = ? LIMIT 1`
+        ).bind(tokenHash).first();
+        if (!resetRow || Date.parse(resetRow.expires_at) <= Date.now()) {
+          if (resetRow) {
+            await env.DB.prepare("DELETE FROM password_resets WHERE token_hash = ?").bind(tokenHash).run();
+          }
+          return jsonResponse({ error: "This password reset link is invalid or has expired. Request a new one." }, 400);
+        }
+
+        const { saltHex, hashHex } = await hashPassword(password);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?")
+            .bind(hashHex, saltHex, resetRow.user_id),
+          env.DB.prepare("DELETE FROM password_resets WHERE user_id = ?").bind(resetRow.user_id),
+          env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(resetRow.user_id),
+        ]);
+
+        const sessionToken = await createUserSession(env.DB, resetRow.user_id);
+        return jsonResponse(
+          { user: serializeUser(resetRow), reset: true },
+          200,
+          { "Set-Cookie": buildSessionCookie(sessionToken, url) },
+        );
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not reset password." }, 500);
+      }
+    }
+
+    if (pathname === "/api/auth/change-password" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const authUser = await getSessionUser(request, env);
+      if (!authUser) return jsonResponse({ error: "Sign in first to change your password." }, 401);
+      try {
+        const input = await request.json().catch(() => ({}));
+        const currentPassword = String(input.currentPassword || "");
+        const newPassword = String(input.newPassword || "");
+        if (!currentPassword || newPassword.length < 8) {
+          return jsonResponse({ error: "Current password and a new password (8+ characters) are required." }, 400);
+        }
+        const userRow = await env.DB.prepare(
+          "SELECT id, password_hash, password_salt FROM users WHERE id = ? LIMIT 1"
+        ).bind(authUser.id).first();
+        if (!userRow) return jsonResponse({ error: "Account not found." }, 404);
+        const { hashHex: checkHash } = await hashPassword(currentPassword, userRow.password_salt);
+        if (!timingSafeEqualHex(checkHash, userRow.password_hash)) {
+          return jsonResponse({ error: "Current password is incorrect." }, 401);
+        }
+        const { saltHex, hashHex } = await hashPassword(newPassword);
+        await env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?")
+          .bind(hashHex, saltHex, authUser.id).run();
+        return jsonResponse({ ok: true });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not update password." }, 500);
+      }
     }
 
     // --- Media Storage (D1 chunked BLOBs) ---

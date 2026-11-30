@@ -4649,6 +4649,47 @@ button.is-loading::before {
   color: #FF8E7B;
   font-size: 12.5px;
 }
+.auth-success {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: rgba(145, 189, 181, 0.16);
+  border: 1px solid rgba(145, 189, 181, 0.4);
+  color: var(--success);
+  font-size: 12.5px;
+}
+.auth-links-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+.auth-text-link {
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.auth-text-link:hover { color: var(--accent); }
+.auth-change-pw {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+.auth-change-pw summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.auth-change-pw[open] summary { margin-bottom: 12px; }
 .auth-submit { width: 100%; justify-content: center; }
 .auth-profile-card {
   display: flex;
