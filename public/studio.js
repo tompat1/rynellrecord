@@ -2780,11 +2780,119 @@ function ensureTrackActionIcons(row) {
   else row.append(actions);
 }
 
+function openMobileTrackSheet(row) {
+  const dialog = document.querySelector("#mobileTrackActionsDialog");
+  const thumbEl = document.querySelector("#trackSheetThumb");
+  const titleEl = document.querySelector("#trackSheetTitle");
+  const subEl = document.querySelector("#trackSheetSub");
+  const actionsEl = document.querySelector("#trackSheetActions");
+  const closeBtn = document.querySelector("#closeTrackSheetButton");
+  if (!dialog || !actionsEl) return;
+
+  const title = row.querySelector(".track-title strong")?.textContent?.trim() || "Track";
+  const thumb = row.querySelector(".track-thumb")?.getAttribute("src") || "/thumbs/the-fiddles-last-bow.webp";
+  const dur = row.querySelector(".track-duration")?.textContent?.trim() || "";
+  const stats = [...row.querySelectorAll(".track-stat strong")].map((el) => el.textContent.trim()).filter(Boolean);
+  const badge = row.querySelector(".track-kind-badge")?.textContent?.trim() || "";
+
+  if (thumbEl) thumbEl.src = thumb;
+  if (titleEl) titleEl.textContent = title;
+  if (subEl) subEl.textContent = [...new Set([dur, ...stats, badge].filter(Boolean))].join(" · ");
+
+  const closeSheet = () => { if (dialog.open) dialog.close(); };
+  if (dialog.dataset.bound !== "true") {
+    dialog.dataset.bound = "true";
+    closeBtn?.addEventListener("click", closeSheet);
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) closeSheet();
+    });
+  }
+
+  const actionNodes = [];
+  const addAction = (label, onClick, className = "") => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `track-sheet-btn${className ? ` ${className}` : ""}`;
+    btn.textContent = label;
+    btn.addEventListener("click", () => {
+      closeSheet();
+      onClick();
+    });
+    actionNodes.push(btn);
+  };
+
+  const analyzeBtn = row.querySelector(".track-analyze");
+  if (analyzeBtn) addAction("Study / Analyze →", () => analyzeBtn.click(), "is-primary");
+
+  const shareBtn = row.querySelector(".track-share-button");
+  if (shareBtn) addAction("Share link", () => shareBtn.click());
+
+  const dlLink = row.querySelector(".track-download");
+  if (dlLink) addAction("Download audio", () => dlLink.click());
+
+  const renameTrigger = row.querySelector(".track-title-editable");
+  if (renameTrigger) {
+    addAction("Rename track", () => {
+      const current = row.querySelector(".track-title strong")?.textContent?.trim() || "";
+      const next = window.prompt("Rename track:", current);
+      if (next && next.trim() && next.trim() !== current) {
+        renameTrigger.click();
+        const input = row.querySelector(".track-title-input");
+        if (input) {
+          input.value = next.trim();
+          input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        }
+      }
+    });
+  }
+
+  const refreshThumbBtn = row.querySelector(".thumb-refresh");
+  if (refreshThumbBtn) addAction("Regenerate cover art ↻", () => refreshThumbBtn.click());
+
+  const deleteBtn = row.querySelector(".track-delete");
+  if (deleteBtn) addAction("Delete from library", () => deleteBtn.click(), "is-danger");
+
+  actionsEl.replaceChildren(...actionNodes);
+  if (!dialog.open) dialog.showModal();
+}
+
+function syncRowMobileMeta(row) {
+  const titleWrap = row.querySelector(".track-title");
+  if (!titleWrap) return;
+  let mobileMeta = titleWrap.querySelector(".track-mobile-meta");
+  if (!mobileMeta) {
+    mobileMeta = document.createElement("span");
+    mobileMeta.className = "track-mobile-meta";
+    titleWrap.append(mobileMeta);
+  }
+  const dur = row.querySelector(".track-duration")?.textContent?.trim() || "";
+  const sizeEl = [...row.querySelectorAll(".track-stat")].find((el) => !el.querySelector(".track-duration"))?.querySelector("strong");
+  const size = sizeEl?.textContent?.trim() || "";
+  const kind = row.querySelector(".track-kind-badge")?.textContent?.trim() || "";
+  mobileMeta.textContent = [dur && dur !== "—" ? dur : "", size, kind ? kind.toUpperCase() : ""].filter(Boolean).join(" · ");
+}
+
 function bindTrackRowPlayback(row) {
   if (!row || row.dataset.playbackBound === "true") return;
   row.dataset.playbackBound = "true";
   ensurePlayingBars(row);
   ensureTrackActionIcons(row);
+  syncRowMobileMeta(row);
+
+  const iconActions = row.querySelector(".track-icon-actions");
+  if (iconActions && !iconActions.querySelector(".track-mobile-more")) {
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "track-icon-button track-mobile-more";
+    moreBtn.setAttribute("aria-label", "More track actions");
+    moreBtn.title = "More actions";
+    moreBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>';
+    moreBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openMobileTrackSheet(row);
+    });
+    iconActions.append(moreBtn);
+  }
 
   const playButton = row.querySelector(".track-play-button");
   if (playButton) {
@@ -3353,7 +3461,11 @@ function probeSavedTrackDuration(track, outputEl) {
     cleanup();
     if (!Number.isFinite(secs) || secs <= 0) return;
     track.durationSec = secs;
-    if (outputEl) outputEl.textContent = formatSongLength(secs);
+    if (outputEl) {
+      outputEl.textContent = formatSongLength(secs);
+      const row = outputEl.closest(".track-row");
+      if (row) syncRowMobileMeta(row);
+    }
     if (studioState.dbAvailable) {
       fetch(`/api/library/${encodeURIComponent(track.id)}`, {
         method: "PATCH",
