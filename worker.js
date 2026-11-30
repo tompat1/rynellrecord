@@ -612,6 +612,7 @@ export default {
         },
         database: Boolean(env.DB),
         authEnabled: Boolean(env.DB),
+        emailConfigured: Boolean(env.RESEND_API_KEY),
         user,
         model: "music_v2_5",
         local_analysis: true,

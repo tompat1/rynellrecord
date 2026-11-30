@@ -74,13 +74,18 @@ sseServer.listen(hotReloadPort, "127.0.0.1", () => {
   console.log(`[hot-reload] Watching public/ on http://127.0.0.1:${hotReloadPort}/__hot-reload`);
 });
 
-const wranglerBin = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
+const localWranglerBin = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
 const extraArgs = process.argv.slice(2);
-const wrangler = spawn(wranglerBin, ["dev", "--live-reload", ...extraArgs], {
-  cwd: root,
-  stdio: "inherit",
-  env: process.env,
-});
+const useNpx = !fs.existsSync(localWranglerBin);
+const wrangler = spawn(
+  useNpx ? (process.platform === "win32" ? "npx.cmd" : "npx") : localWranglerBin,
+  useNpx ? ["wrangler", "dev", "--live-reload", ...extraArgs] : ["dev", "--live-reload", ...extraArgs],
+  {
+    cwd: root,
+    stdio: "inherit",
+    env: process.env,
+  },
+);
 
 function shutdown(code = 0) {
   clearTimeout(debounceTimer);
