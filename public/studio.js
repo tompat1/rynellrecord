@@ -4306,7 +4306,7 @@ function renderMerchBag() {
   const shipping = subtotal === 0 || subtotal >= 75 ? 0 : 8;
   const total = subtotal + shipping;
 
-  if (headerBagCount) headerBagCount.textContent = `( ${totalItems} )`;
+  if (headerBagCount) headerBagCount.textContent = String(totalItems);
   if (merchBagButtonCount) merchBagButtonCount.textContent = `(${totalItems})`;
   const subtotalEl = document.querySelector("#merchBagSubtotal");
   const shippingEl = document.querySelector("#merchBagShipping");

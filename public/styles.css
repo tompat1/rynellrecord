@@ -33,15 +33,15 @@
 }
 
 :root[data-theme="studio"] {
-  --canvas: #16100D;
-  --surface: #221813;
+  --canvas: #2D211B;
+  --surface: #241A15;
   --ink: #F5EBDC;
-  --muted: #BDB0A2;
-  --line: #3C2D25;
-  --studio: #110C09;
-  --studio-raised: #271C16;
-  --studio-deep: #0B0806;
-  --studio-border: #3E2F26;
+  --muted: #C4B7A8;
+  --line: #48372E;
+  --studio: #1B130F;
+  --studio-raised: #33251E;
+  --studio-deep: #150F0B;
+  --studio-border: #4A3930;
   --focus: #91BDB5;
 }
 
@@ -175,9 +175,9 @@ button { cursor: pointer; }
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  background: #1E1510;
+  background: #211712;
   color: var(--on-studio);
-  border-bottom: 1px solid #3C2D25;
+  border-bottom: 1px solid #48372E;
 }
 
 .picker-header-brand {
@@ -193,7 +193,7 @@ button { cursor: pointer; }
   flex: none;
 }
 .brand-lockup img {
-  width: 148px;
+  width: 168px;
   height: auto;
   display: block;
 }
@@ -287,20 +287,40 @@ button { cursor: pointer; }
 .picker-icon-button svg { width: 17px; height: 17px; }
 
 .picker-count-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 40px;
-  padding: 6px 12px;
-  border-radius: var(--radius-control);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
   border: 1px solid transparent;
   background: transparent;
   color: var(--on-studio);
-  font: 600 12px var(--font-mono);
 }
 .picker-count-button:hover {
   background: var(--studio-raised);
   border-color: #4A3930;
+}
+.picker-bag-icon {
+  width: 23px;
+  height: 23px;
+  display: block;
+}
+.picker-bag-badge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 11px var(--font-ui);
+  line-height: 19px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .picker-cta-button {
@@ -3889,13 +3909,13 @@ button.is-loading::before {
     gap: 8px;
   }
   .picker-header-brand { gap: 8px; min-width: 0; }
-  .brand-lockup img { width: 112px; height: auto; }
+  .brand-lockup img { width: 138px; height: auto; }
   .picker-status { display: none; }
   .picker-header-right { gap: 6px; }
   .theme-switcher { padding: 2px; }
   .theme-pill { min-height: 32px; padding: 4px 9px; font-size: 11px; gap: 4px; }
   .picker-icon-button { width: 36px; height: 36px; }
-  .picker-count-button { min-height: 36px; padding: 4px 8px; gap: 5px; font-size: 11px; }
+  .picker-count-button { width: 40px; height: 40px; }
   .picker-cta-button { min-height: 36px; padding: 6px 12px; font-size: 12px; white-space: nowrap; }
 
   /* Fixed bottom primary tab bar (thumb-reachable, iOS/Apple Music style) */
@@ -4293,14 +4313,13 @@ button.is-loading::before {
 @media (max-width: 560px) {
   .picker-header { padding: 0 10px; gap: 6px; }
   .picker-header-right { gap: 6px; }
-  .brand-lockup img { width: 96px; }
+  .brand-lockup img { width: 126px; }
   #headerSearchButton { display: none; }
   .theme-pill { width: 32px; height: 32px; padding: 0; justify-content: center; }
   .theme-pill-label { display: none; }
-  .picker-icon-button { width: 32px; height: 32px; }
-  .picker-count-button { padding: 4px 6px; gap: 4px; min-height: 32px; }
+  .picker-icon-button { width: 34px; height: 34px; }
+  .picker-count-button { width: 38px; height: 38px; padding: 0; }
   .picker-cta-button { min-height: 32px; padding: 5px 9px; font-size: 11px; }
-  .picker-count-button span { font-size: 11px; }
   .page-head h1, .page-head h2 { font-size: 27px; }
   .transition-switcher.is-deck .transition-pill { padding: 4px 8px; gap: 4px; font-size: 11px; }
   .transition-switcher.is-deck .transition-pill svg { width: 12px; height: 12px; }
