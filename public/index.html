@@ -924,6 +924,7 @@
                   <div class="renderer-legend-row">
                     <legend id="rendererLegendText">Ready to hear where it goes?</legend>
                     <div class="renderer-legend-actions">
+                      <button class="field-action-button" id="toggleApiKeyRenderersButton" type="button" aria-pressed="false">Show API-key renderers</button>
                       <button class="field-action-button" id="toggleRendererListButton" type="button" aria-expanded="true" aria-controls="rendererOptionsList">Hide renderers</button>
                       <button class="field-action-button" id="openRendererKeysButton" type="button">Renderer &amp; API keys →</button>
                     </div>
@@ -934,30 +935,30 @@
                       <span class="renderer-index">A</span>
                       <span><strong>Eleven Music v2.5</strong><small>Default · cloud arrangement · vocals &amp; lyrics</small></span>
                     </label>
-                    <label class="renderer-option" data-renderer-card="local">
-                      <input type="radio" name="renderer" value="local" />
+                    <label class="renderer-option" data-renderer-card="minimax">
+                      <input type="radio" name="renderer" value="minimax" />
                       <span class="renderer-index">B</span>
-                      <span><strong>Rynell Local</strong><small>Private browser synthesis · instrumental WAV · free</small></span>
-                    </label>
-                    <label class="renderer-option" data-renderer-card="mureka">
-                      <input type="radio" name="renderer" value="mureka" />
-                      <span class="renderer-index">C</span>
-                      <span><strong>Mureka</strong><small>Official API · full-song AI vocals &amp; stems</small></span>
+                      <span><strong>MiniMax Music 2.6</strong><small>Cloudflare Workers AI · vocals, BPM &amp; key</small></span>
                     </label>
                     <label class="renderer-option" data-renderer-card="lyria">
                       <input type="radio" name="renderer" value="lyria" />
+                      <span class="renderer-index">C</span>
+                      <span><strong>Google Lyria 3.5</strong><small>Cloudflare Workers AI · full-length MP3</small></span>
+                    </label>
+                    <label class="renderer-option" data-renderer-card="local">
+                      <input type="radio" name="renderer" value="local" />
                       <span class="renderer-index">D</span>
-                      <span><strong>Google Lyria 3.5</strong><small>Cloudflare Workers AI (zero-key) · or Gemini API key</small></span>
+                      <span><strong>Rynell Local</strong><small>Private browser synthesis · instrumental WAV · free</small></span>
                     </label>
-                    <label class="renderer-option" data-renderer-card="treblo">
-                      <input type="radio" name="renderer" value="treblo" />
+                    <label class="renderer-option" data-renderer-card="mureka" data-api-key-renderer="true" hidden>
+                      <input type="radio" name="renderer" value="mureka" />
                       <span class="renderer-index">E</span>
-                      <span><strong>Treblo</strong><small>Official API (Melodia v3) · vocals &amp; music</small></span>
+                      <span><strong>Mureka</strong><small>API key in Settings · full-song vocals &amp; stems</small></span>
                     </label>
-                    <label class="renderer-option" data-renderer-card="minimax">
-                      <input type="radio" name="renderer" value="minimax" />
+                    <label class="renderer-option" data-renderer-card="treblo" data-api-key-renderer="true" hidden>
+                      <input type="radio" name="renderer" value="treblo" />
                       <span class="renderer-index">F</span>
-                      <span><strong>MiniMax Music 2.6</strong><small>Cloudflare Workers AI (zero-key) · vocals, BPM &amp; key</small></span>
+                      <span><strong>Treblo</strong><small>API key in Settings · Melodia v3 vocals &amp; music</small></span>
                     </label>
                   </div>
                 </fieldset>
@@ -1388,13 +1389,21 @@
                 </div>
                 <select id="defaultRendererSelect">
                   <option value="elevenlabs" selected>A · Eleven Music v2.5 (Default)</option>
-                  <option value="local">B · Rynell Local (Browser WAV)</option>
-                  <option value="mureka">C · Mureka</option>
-                  <option value="lyria">D · Google Lyria 3.5 (Workers AI)</option>
-                  <option value="treblo">E · Treblo</option>
-                  <option value="minimax">F · MiniMax Music 2.6 (Workers AI)</option>
+                  <option value="minimax">B · MiniMax Music 2.6 (Workers AI)</option>
+                  <option value="lyria">C · Google Lyria 3.5 (Workers AI)</option>
+                  <option value="local">D · Rynell Local (Browser WAV)</option>
+                  <option value="mureka">E · Mureka (API key)</option>
+                  <option value="treblo">F · Treblo (API key)</option>
                 </select>
               </div>
+
+              <label class="settings-toggle-row" for="hideApiKeyRenderersCheckbox">
+                <div>
+                  <strong>Hide API-key renderers (Mureka, Treblo)</strong>
+                  <span>Show only built-in &amp; Cloudflare Workers AI renderers first in Compose.</span>
+                </div>
+                <input id="hideApiKeyRenderersCheckbox" type="checkbox" checked />
+              </label>
 
               <label class="settings-toggle-row" for="hideRendererListCheckbox">
                 <div>

@@ -191,6 +191,7 @@ const studioState = {
     defaultComposeLength: 60,
     defaultRenderer: "elevenlabs",
     hideRendererList: false,
+    hideApiKeyRenderers: true,
   },
   serverProviders: {},
   activeDeckBlobUrl: null,
@@ -6745,6 +6746,8 @@ function initSettingsPanel() {
   const defaultComposeLengthSelect = document.querySelector("#defaultComposeLengthSelect");
   const defaultRendererSelect = document.querySelector("#defaultRendererSelect");
   const hideRendererListCheckbox = document.querySelector("#hideRendererListCheckbox");
+  const hideApiKeyRenderersCheckbox = document.querySelector("#hideApiKeyRenderersCheckbox");
+  const toggleApiKeyRenderersBtn = document.querySelector("#toggleApiKeyRenderersButton");
   const toggleRendererListBtn = document.querySelector("#toggleRendererListButton");
   const rendererOptionsList = document.querySelector("#rendererOptionsList");
   const rendererLegendText = document.querySelector("#rendererLegendText");
@@ -6778,6 +6781,7 @@ function initSettingsPanel() {
     defaultComposeLength: 60,
     defaultRenderer: "elevenlabs",
     hideRendererList: false,
+    hideApiKeyRenderers: true,
   };
 
   window.rynellStudioSettings = studioState.settings;
@@ -6835,8 +6839,18 @@ function initSettingsPanel() {
     if (defaultComposeLengthSelect) defaultComposeLengthSelect.value = String(studioState.settings.defaultComposeLength);
     if (defaultRendererSelect) defaultRendererSelect.value = studioState.settings.defaultRenderer || "elevenlabs";
     if (hideRendererListCheckbox) hideRendererListCheckbox.checked = Boolean(studioState.settings.hideRendererList);
+    if (hideApiKeyRenderersCheckbox) hideApiKeyRenderersCheckbox.checked = Boolean(studioState.settings.hideApiKeyRenderers);
     const hideList = Boolean(studioState.settings.hideRendererList);
+    const hideApiOnly = Boolean(studioState.settings.hideApiKeyRenderers);
     if (rendererOptionsList) rendererOptionsList.hidden = hideList;
+    document.querySelectorAll("[data-api-key-renderer='true']").forEach((card) => {
+      card.hidden = hideApiOnly;
+    });
+    if (toggleApiKeyRenderersBtn) {
+      toggleApiKeyRenderersBtn.textContent = hideApiOnly ? "Show API-key renderers" : "Hide API-key renderers";
+      toggleApiKeyRenderersBtn.setAttribute("aria-pressed", String(!hideApiOnly));
+      toggleApiKeyRenderersBtn.hidden = hideList;
+    }
     if (toggleRendererListBtn) {
       toggleRendererListBtn.textContent = hideList ? "Show renderers" : "Hide renderers";
       toggleRendererListBtn.setAttribute("aria-expanded", String(!hideList));
@@ -6892,6 +6906,9 @@ function initSettingsPanel() {
       }
       if (typeof stored.hideRendererList === "boolean") {
         studioState.settings.hideRendererList = stored.hideRendererList;
+      }
+      if (typeof stored.hideApiKeyRenderers === "boolean") {
+        studioState.settings.hideApiKeyRenderers = stored.hideApiKeyRenderers;
       }
     }
   } catch {
@@ -7184,6 +7201,16 @@ function initSettingsPanel() {
   });
   hideRendererListCheckbox?.addEventListener("change", () => {
     studioState.settings.hideRendererList = hideRendererListCheckbox.checked;
+    saveSettings();
+    syncUi();
+  });
+  hideApiKeyRenderersCheckbox?.addEventListener("change", () => {
+    studioState.settings.hideApiKeyRenderers = hideApiKeyRenderersCheckbox.checked;
+    saveSettings();
+    syncUi();
+  });
+  toggleApiKeyRenderersBtn?.addEventListener("click", () => {
+    studioState.settings.hideApiKeyRenderers = !studioState.settings.hideApiKeyRenderers;
     saveSettings();
     syncUi();
   });

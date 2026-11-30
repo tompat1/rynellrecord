@@ -2640,6 +2640,7 @@ select:disabled {
 }
 .renderer-options[hidden] { display: none; }
 .renderer-option { position: relative; min-width: 0; display: block; }
+.renderer-option[hidden] { display: none; }
 .renderer-option input { position: absolute; opacity: 0; }
 .renderer-option > span:not(.renderer-index) {
   display: flex;
