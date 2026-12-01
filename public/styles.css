@@ -5667,6 +5667,12 @@ body.cms-editing [data-cms-key]:focus {
 .library-search-wrap input {
   padding-right: 34px;
 }
+.library-search-wrap input[type="search"]::-webkit-search-cancel-button,
+.library-search-wrap input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
 .library-search-clear {
   position: absolute;
   right: 6px;
