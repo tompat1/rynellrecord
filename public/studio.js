@@ -2620,11 +2620,29 @@ const EQ_PRESETS = {
   acoustic: { low: 0.5, mid: 2.5, high: 3 },
 };
 
+const IS_SAFARI_WEBKIT = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent || "");
+
+function ensureDeckAudioAudible(player) {
+  if (!player) return;
+  player.muted = false;
+  if (!Number.isFinite(studioState.deckBaseVolume) || studioState.deckBaseVolume < 0.05) {
+    studioState.deckBaseVolume = 1;
+  }
+  const chain = deckEqChains.get(player);
+  if (chain?.ctx && chain.ctx.state === "suspended") {
+    chain.ctx.resume().catch(() => {});
+  }
+}
+
 function applyStudioEq() {
   const { active } = getDeckPlayers();
   const preset = EQ_PRESETS[studioState.settings.eqPreset] || EQ_PRESETS.flat;
   const wantProcessing = studioState.settings.eqPreset !== "flat" || studioState.settings.normalizeAudio;
   const decks = [studio.libraryMasterPlayer, studio.libraryCrossfadePlayer].filter(Boolean);
+
+  // Safari/WebKit silently drops audio when createMediaElementSource is bound before a gesture
+  // or on cross-origin/AirPlay streams. Keep Safari on native <audio> output for 100% reliable sound.
+  if (IS_SAFARI_WEBKIT) return;
 
   for (const el of decks) {
     let chain = deckEqChains.get(el);
@@ -2740,6 +2758,7 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
     studioState.deckDissolving = false;
     if (studio.deckThumb) studio.deckThumb.classList.remove("is-dissolving");
     if (standbyPlayer && !standbyPlayer.paused) standbyPlayer.pause();
+    ensureDeckAudioAudible(currentPlayer);
     currentPlayer.volume = studioState.deckBaseVolume;
     if (currentPlayer.paused) {
       await currentPlayer.play().catch(() => {});
@@ -2771,6 +2790,7 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
       if (transitionId !== studioState.deckTransitionId) return;
     }
     incoming.currentTime = 0;
+    ensureDeckAudioAudible(incoming);
     incoming.volume = 0;
 
     await incoming.play().catch(() => {});
@@ -2822,6 +2842,7 @@ async function playLibraryRow(row, { restart = false, auto = false } = {}) {
   }
   currentPlayer.currentTime = 0;
   row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  ensureDeckAudioAudible(currentPlayer);
   currentPlayer.volume = (!airplayLocked && wasPlaying) ? 0.02 : studioState.deckBaseVolume;
 
   await currentPlayer.play().catch(() => {});
@@ -3536,6 +3557,8 @@ function initSharedLibraryDeck() {
     if (!active) return;
     if (active.src) {
       if (active.paused) {
+        ensureDeckAudioAudible(active);
+        active.volume = studioState.deckBaseVolume;
         try {
           await active.play();
         } catch {

@@ -1269,14 +1269,15 @@ select:disabled {
   flex: 1.8 1 360px;
   min-width: 0;
 }
-.deck-controls audio {
+.deck-controls audio,
+.deck-controls audio[hidden] {
   position: absolute;
   width: 1px;
   height: 1px;
   opacity: 0;
   pointer-events: none;
+  display: block;
 }
-.deck-controls audio[hidden] { display: none; }
 .deck-restart-button,
 .deck-forward-button,
 .deck-loop-button,
