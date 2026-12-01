@@ -5440,6 +5440,50 @@ body.cms-editing [data-cms-key]:focus {
   }
 }
 
+/* Inline AI Glimmer Button inside Project Name Input */
+.input-with-ai {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.input-with-ai input {
+  width: 100%;
+  padding-right: 44px;
+}
+.input-ai-glimmer {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background var(--duration-fast), border-color var(--duration-fast), transform var(--duration-fast), color var(--duration-fast);
+}
+.input-ai-glimmer:hover:not(:disabled) {
+  background: rgba(255, 116, 46, 0.16);
+  border-color: rgba(255, 116, 46, 0.4);
+  transform: translateY(-50%) scale(1.06);
+}
+.input-ai-glimmer:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.95);
+}
+.input-ai-glimmer.is-busy svg {
+  animation: spin 0.9s linear infinite;
+}
+.input-ai-glimmer:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

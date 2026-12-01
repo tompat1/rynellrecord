@@ -652,7 +652,16 @@
             <div class="project-bar-main">
               <label class="field-label" for="projectTitleInput">
                 <span>Project name</span>
-                <input id="projectTitleInput" type="text" placeholder="A road at first light…" autocomplete="off" />
+                <div class="input-with-ai">
+                  <input id="projectTitleInput" type="text" placeholder="A road at first light…" autocomplete="off" />
+                  <button class="input-ai-glimmer" id="generateProjectNameButton" type="button" title="Generate a project name with AI" aria-label="Generate a project name with AI">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2.4c.42 4.35 1.85 5.78 6.2 6.2-4.35.42-5.78 1.85-6.2 6.2-.42-4.35-1.85-5.78-6.2-6.2 4.35-.42 5.78-1.85 6.2-6.2Z"/>
+                      <path d="M18.6 14.5c.22 2.1.9 2.78 3 3-2.1.22-2.78.9-3 3-.22-2.1-.9-2.78-3-3 2.1-.22 2.78-.9 3-3Z" opacity="0.85"/>
+                      <path d="M5.6 15.6c.15 1.45.62 1.92 2.08 2.08-1.46.16-1.93.63-2.08 2.08-.15-1.45-.62-1.92-2.08-2.08 1.46-.16 1.93-.63 2.08-2.08Z" opacity="0.65"/>
+                    </svg>
+                  </button>
+                </div>
               </label>
               <label class="field-label" for="savedProjectsSelect">
                 <span>Saved projects</span>

@@ -1182,6 +1182,80 @@ export default {
       }
     }
 
+    if (pathname === "/api/compose/project-name" && request.method === "POST") {
+      try {
+        const input = await request.json().catch(() => ({}));
+        const theme = String(input.theme || "").trim().slice(0, 360);
+        const instruments = Array.isArray(input.instruments)
+          ? input.instruments.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 8)
+          : [];
+        const language = String(input.language || "English").trim().slice(0, 40);
+        const vocalMode = String(input.vocalMode || "instrumental").trim().slice(0, 30);
+        const sourceName = String(input.sourceName || "").trim().slice(0, 100);
+        const currentTitle = String(input.currentTitle || "").trim().slice(0, 100);
+
+        if (env.AI) {
+          try {
+            const contextParts = [
+              theme ? `Scene/mood: ${theme}` : "",
+              instruments.length ? `Instruments: ${instruments.join(", ")}` : "",
+              `Vocals: ${vocalMode}${vocalMode !== "instrumental" ? ` (${language})` : ""}`,
+              sourceName ? `Inspired by clip: ${sourceName}` : "",
+              currentTitle ? `Do NOT repeat or closely copy this previous title: "${currentTitle}"` : "",
+            ].filter(Boolean);
+            const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    "You name original music compositions for an independent studio app called Recorder. Return ONLY the song title (2 to 4 evocative words, no quotes, no explanation, no numbering, no punctuation at the end).",
+                },
+                {
+                  role: "user",
+                  content: contextParts.length
+                    ? `Suggest one fresh, memorable track title based on:\n${contextParts.join("\n")}`
+                    : "Suggest one fresh, evocative original song title (2 to 4 words).",
+                },
+              ],
+              max_tokens: 32,
+            });
+            const raw = String(response?.response || response?.text || "")
+              .split(/\r?\n/)[0]
+              .replace(/^[\s"'`“”•\-*\d.)]+/, "")
+              .replace(/[\s"'`“”.,!?;:]+$/, "")
+              .trim()
+              .slice(0, 64);
+            if (raw && raw.toLowerCase() !== currentTitle.toLowerCase()) {
+              return jsonResponse({ title: raw, provider: "cloudflare-workers-ai" });
+            }
+          } catch {
+            // Fall through to curated generator below.
+          }
+        }
+
+        const pool = [
+          "Lantern Over Ice",
+          "Midnight Signal",
+          "Cedar & Static",
+          "After the Last Train",
+          "Copper Horizon",
+          "Glass Harbor",
+          "Low Tide Echo",
+          "Velvet Wire",
+          "Northern Ember",
+          "Paper Satellites",
+          "First Light Drift",
+          "Pinewood Pulse",
+          "Dusk on the Pier",
+          "Silent Frequency",
+        ].filter((t) => t.toLowerCase() !== currentTitle.toLowerCase());
+        const picked = pool[crypto.getRandomValues(new Uint32Array(1))[0] % pool.length] || "Untitled Sketch";
+        return jsonResponse({ title: picked, provider: "local-fallback" });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not generate project name." }, 500);
+      }
+    }
+
     if (pathname === "/api/account/generate-identity" && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
       const user = await getSessionUser(request, env);

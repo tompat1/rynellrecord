@@ -9296,6 +9296,41 @@ function initComposeStarterPanel() {
   // Start with empty instruments panel & visible starter guide until a clip/project/genre is loaded
   renderInstrumentGrid([], []);
   setComposeStarterVisible(true);
+
+  // Inline AI glimmer button inside Project name input
+  const genNameBtn = document.querySelector("#generateProjectNameButton");
+  genNameBtn?.addEventListener("click", async () => {
+    if (!studio.projectTitleInput) return;
+    genNameBtn.disabled = true;
+    genNameBtn.classList.add("is-busy");
+    try {
+      const res = await fetch("/api/compose/project-name", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          theme: (studio.theme?.value || "").trim(),
+          instruments: selectedInstruments(),
+          language: studio.language?.value || "English",
+          vocalMode: studio.vocalMode?.value || "instrumental",
+          sourceName: studioState.sourceName || "",
+          currentTitle: (studio.projectTitleInput.value || "").trim(),
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload.title) throw new Error(payload.error || "Could not generate a project name.");
+      studio.projectTitleInput.value = payload.title;
+      studio.projectTitleInput.dataset.autoTitle = "true";
+      studio.projectTitleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      const sidebarTitle = document.querySelector("#sidebarProjectTitle");
+      if (sidebarTitle) sidebarTitle.textContent = payload.title;
+      studioToast(`Project named "${payload.title}"`);
+    } catch (error) {
+      studioToast(error.message || "Could not generate project name.");
+    } finally {
+      genNameBtn.disabled = false;
+      genNameBtn.classList.remove("is-busy");
+    }
+  });
 }
 
 if (studio.sourceTrackList) {
