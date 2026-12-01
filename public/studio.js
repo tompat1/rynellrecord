@@ -1507,6 +1507,11 @@ function buildCompositionPrompt() {
       ? `Use ${studio.language.value || "English"} ${singer} and these exact user-provided lyrics:\n${studio.lyrics.value.trim() || "[Instrumental until lyrics are supplied]"}`
       : `Write original ${studio.language.value || "English"} ${genreAdjective} lyrics about ${theme}, sung with ${singer}, with concise verses and a memorable chorus.`;
 
+  const bedList = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments) ? studioState.bedInstruments : [];
+  const bedInstruction = bedList.length
+    ? `Continuous full-track instrument layer playing underneath every section from start to finish: ${bedList.join(", ")}.`
+    : "";
+
   const sectionArc = studioState.sections.length
     ? `Follow this exact section sequence (${formatSongLength(totalArrangementSeconds())} total): ${studioState.sections.map((section) => `${section.name} (${section.duration}s, ${section.role}, carry ${CARRY_SHORT_LABELS[section.carryForward] || "character"}${section.instruments.length ? `, instruments & effects: ${section.instruments.join(", ")}` : ""}${section.positiveStyles.length ? `, style: ${section.positiveStyles.join(", ")}` : ""})`).join(" -> ")}.`
     : "";
@@ -1517,6 +1522,7 @@ function buildCompositionPrompt() {
     planEvidence,
     `Carry forward ${studio.preserve.value}, building a clearly new motif rather than copying the source recording.`,
     `Feature ${instruments.length ? instruments.join(", ") : `a cohesive ${genreLabel} arrangement`}.`,
+    bedInstruction,
     sectionArc,
     voiceInstruction,
     `Use a clear introduction, thematic development, contrast, and a resolved ending. ${productionNote}`,
@@ -2029,6 +2035,7 @@ function syncAddBlockChips() {
 
 function renderArrangementSuite() {
   syncAddBlockChips();
+  window.renderBedLayerUi?.();
   if (!studioState.sections.length) return;
   let cursor = 0;
   const rulerNodes = [];
@@ -4233,6 +4240,10 @@ function resetNewProject() {
   studioState.studyProfile = null;
   studioState.vocalCharacter = "";
   studioState.lastAppliedStudyKey = "";
+  studioState.bedLayerEnabled = false;
+  studioState.bedInstruments = [];
+  window.stopBlockPreview?.();
+  window.renderBedLayerUi?.();
   studio.projectTitleInput.value = "";
   studio.projectTitleInput.dataset.autoTitle = "false";
   studio.savedProjectsSelect.value = "";
@@ -4255,13 +4266,19 @@ async function generateLocalTrack() {
   setGenerationState("busy", "Rynell Local is writing the motif, voicing the ensemble, and bouncing a WAV in this browser…");
   studio.generate.textContent = "Rendering locally…";
   await new Promise((resolve) => window.setTimeout(resolve, 50));
+  const bedList = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments) ? studioState.bedInstruments : [];
+  const mergedInstruments = [...new Set([...selectedInstruments(), ...bedList])];
+  const mergedSections = studioState.sections.map((s) => ({
+    ...s,
+    instruments: [...new Set([...(s.instruments || []), ...bedList])],
+  }));
   const result = await window.RynellRenderer.render({
     duration,
-    tempo: analysis.tempo || 96,
-    dynamics: analysis.dynamics,
-    brightness: analysis.brightness,
-    instruments: selectedInstruments(),
-    sections: studioState.sections,
+    tempo: analysis?.tempo || 96,
+    dynamics: analysis?.dynamics || "balanced",
+    brightness: analysis?.brightness || "balanced",
+    instruments: mergedInstruments,
+    sections: mergedSections,
     theme: studio.theme.value.trim(),
     sourceName: studioState.sourceName,
   });
@@ -9745,7 +9762,261 @@ initNowPlayingStage();
 initSettingsPanel();
 initGlobalPlaybackShortcuts();
 initCaptureHistory();
+function initArrangementExtras() {
+  const previewBtn = document.querySelector("#previewSectionButton");
+  const bedLane = document.querySelector("#timelineBedLane");
+  const addBedBtn = document.querySelector("#addBedLayerButton");
+  const bedTrackBar = document.querySelector("#bedTrackBar");
+  const bedRangeEl = document.querySelector("#bedTrackRange");
+  const bedPillsEl = document.querySelector("#bedTrackPills");
+  const editBedBtn = document.querySelector("#editBedLayerButton");
+  const removeBedBtn = document.querySelector("#removeBedLayerButton");
+  const bedEditor = document.querySelector("#bedLayerEditor");
+  const closeBedBtn = document.querySelector("#closeBedEditorButton");
+  const bedChipsEl = document.querySelector("#bedInstrumentChips");
+  const customBedInput = document.querySelector("#customBedInstrumentInput");
+  const addCustomBedBtn = document.querySelector("#addCustomBedInstrumentButton");
+
+  studioState.bedLayerEnabled = Boolean(studioState.bedLayerEnabled);
+  if (!Array.isArray(studioState.bedInstruments)) studioState.bedInstruments = [];
+
+  // --- Full-Track Continuous Instrument Bed Layer ---
+  const renderBedEditorChips = () => {
+    if (!bedChipsEl) return;
+    const basePool = studioState.availableInstruments.length
+      ? studioState.availableInstruments
+      : DEFAULT_INSTRUMENTS;
+    const poolMap = new Map();
+    basePool.forEach((item) => poolMap.set(item.value, item.label || titleCaseChip(item.value)));
+    studioState.bedInstruments.forEach((val) => {
+      if (!poolMap.has(val)) poolMap.set(val, titleCaseChip(val));
+    });
+    bedChipsEl.replaceChildren(
+      ...[...poolMap.entries()].map(([value, label]) => {
+        const active = studioState.bedInstruments.includes(value);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `instrument-chip${active ? " is-active" : ""}`;
+        btn.setAttribute("aria-pressed", String(active));
+        btn.textContent = label;
+        btn.addEventListener("click", () => {
+          if (studioState.bedInstruments.includes(value)) {
+            studioState.bedInstruments = studioState.bedInstruments.filter((v) => v !== value);
+          } else {
+            studioState.bedInstruments = [...studioState.bedInstruments, value];
+          }
+          renderBedLayerUi();
+          updatePromptPreview();
+        });
+        return btn;
+      }),
+    );
+  };
+
+  const renderBedLayerUi = () => {
+    const enabled = Boolean(studioState.bedLayerEnabled);
+    const totalSec = totalArrangementSeconds();
+    if (addBedBtn) addBedBtn.hidden = enabled;
+    if (bedTrackBar) bedTrackBar.hidden = !enabled;
+    if (!enabled && bedEditor) bedEditor.hidden = true;
+    if (bedRangeEl) {
+      bedRangeEl.textContent = `Full-track layer · 0:00 – ${formatSongLength(totalSec)}`;
+    }
+    if (bedLane) {
+      const pxPerSec = studioState.timelinePxPerSec || PX_PER_SECOND;
+      const totalWidth = studioState.sections.reduce(
+        (sum, s) => sum + Math.max(74, Math.round(s.duration * pxPerSec)) + 8,
+        0,
+      );
+      bedLane.style.width = totalWidth > 0 ? `${Math.max(totalWidth - 8, 280)}px` : "100%";
+    }
+    if (bedPillsEl) {
+      if (studioState.bedInstruments.length) {
+        bedPillsEl.replaceChildren(
+          ...studioState.bedInstruments.map((val) => {
+            const pill = document.createElement("span");
+            pill.className = "bed-track-pill";
+            pill.textContent = titleCaseChip(val);
+            return pill;
+          }),
+        );
+      } else {
+        bedPillsEl.innerHTML = '<span class="bed-track-pill is-empty">Click Instruments to pick continuous sounds…</span>';
+      }
+    }
+    if (enabled && bedEditor && !bedEditor.hidden) {
+      renderBedEditorChips();
+    }
+  };
+  window.renderBedLayerUi = renderBedLayerUi;
+
+  addBedBtn?.addEventListener("click", () => {
+    studioState.bedLayerEnabled = true;
+    if (!studioState.bedInstruments.length) {
+      const picked = selectedInstruments();
+      if (picked.length) studioState.bedInstruments = [picked[picked.length - 1]];
+    }
+    if (bedEditor) bedEditor.hidden = false;
+    renderBedLayerUi();
+    renderBedEditorChips();
+    updatePromptPreview();
+    studioToast("Added full-track instrument layer — choose sounds to play underneath every block.");
+  });
+
+  const toggleBedEditor = () => {
+    if (!bedEditor) return;
+    bedEditor.hidden = !bedEditor.hidden;
+    if (!bedEditor.hidden) renderBedEditorChips();
+  };
+  editBedBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleBedEditor();
+  });
+  bedTrackBar?.addEventListener("click", toggleBedEditor);
+  closeBedBtn?.addEventListener("click", () => {
+    if (bedEditor) bedEditor.hidden = true;
+  });
+  removeBedBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    studioState.bedLayerEnabled = false;
+    studioState.bedInstruments = [];
+    if (bedEditor) bedEditor.hidden = true;
+    renderBedLayerUi();
+    updatePromptPreview();
+    studioToast("Removed full-track instrument layer.");
+  });
+
+  const addCustomBedInstrument = () => {
+    const raw = (customBedInput?.value || "").trim();
+    if (!raw) return;
+    if (!studioState.bedInstruments.includes(raw)) {
+      studioState.bedInstruments = [...studioState.bedInstruments, raw];
+    }
+    if (customBedInput) customBedInput.value = "";
+    renderBedLayerUi();
+    renderBedEditorChips();
+    updatePromptPreview();
+  };
+  addCustomBedBtn?.addEventListener("click", addCustomBedInstrument);
+  customBedInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addCustomBedInstrument();
+    }
+  });
+
+  // --- Play / Preview Marked Block ---
+  let blockPreviewAudio = null;
+  let blockPreviewBlobUrl = "";
+  let blockPreviewTimer = null;
+  let previewingSectionId = null;
+
+  const setPreviewBtnState = (playing, busy = false) => {
+    if (!previewBtn) return;
+    previewBtn.disabled = busy;
+    previewBtn.classList.toggle("is-loading", busy);
+    if (busy) {
+      previewBtn.innerHTML = "<span>Rendering…</span>";
+    } else if (playing) {
+      previewBtn.innerHTML = `${ICON_PAUSE_SVG}<span>Stop preview</span>`;
+    } else {
+      previewBtn.innerHTML = `${ICON_PLAY_SVG}<span>Preview block</span>`;
+    }
+    document.querySelectorAll(".timeline-block").forEach((el) => {
+      el.classList.toggle("is-previewing", Boolean(playing && previewingSectionId && el.dataset.sectionId === previewingSectionId));
+    });
+  };
+
+  const stopBlockPreview = () => {
+    window.clearTimeout(blockPreviewTimer);
+    blockPreviewTimer = null;
+    if (blockPreviewAudio) {
+      blockPreviewAudio.pause();
+      blockPreviewAudio.removeAttribute("src");
+      blockPreviewAudio = null;
+    }
+    if (blockPreviewBlobUrl) {
+      URL.revokeObjectURL(blockPreviewBlobUrl);
+      blockPreviewBlobUrl = "";
+    }
+    previewingSectionId = null;
+    setPreviewBtnState(false, false);
+  };
+  window.stopBlockPreview = stopBlockPreview;
+
+  previewBtn?.addEventListener("click", async () => {
+    if (previewingSectionId) {
+      stopBlockPreview();
+      return;
+    }
+    const section = studioState.sections.find((s) => s.id === studioState.selectedSectionId) || studioState.sections[0];
+    if (!section) return;
+
+    // Compute section start/end timestamps in the arrangement
+    let startSec = 0;
+    for (const s of studioState.sections) {
+      if (s.id === section.id) break;
+      startSec += s.duration;
+    }
+    const endSec = startSec + section.duration;
+
+    // 1. If a rendered track is already loaded and covers this block's range, play that exact slice
+    const renderedSrc = studio.generatedAudio?.src || "";
+    if (renderedSrc && Number.isFinite(studio.generatedAudio?.duration) && studio.generatedAudio.duration >= startSec + 1) {
+      previewingSectionId = section.id;
+      blockPreviewAudio = new Audio(renderedSrc);
+      blockPreviewAudio.currentTime = startSec;
+      setPreviewBtnState(true, false);
+      blockPreviewAudio.addEventListener("ended", stopBlockPreview, { once: true });
+      const sliceMs = Math.max(1000, Math.min(section.duration, studio.generatedAudio.duration - startSec) * 1000);
+      blockPreviewTimer = window.setTimeout(stopBlockPreview, sliceMs);
+      try {
+        await blockPreviewAudio.play();
+      } catch {
+        stopBlockPreview();
+      }
+      return;
+    }
+
+    // 2. Otherwise synthesize an instant local sketch preview of just this block (+ full-track bed layer)
+    if (!window.RynellRenderer?.render) {
+      studioToast("Local audio preview engine is unavailable.");
+      return;
+    }
+    setPreviewBtnState(false, true);
+    try {
+      const previewDur = Math.max(4, Math.min(section.duration, 16));
+      const bedList = studioState.bedLayerEnabled ? studioState.bedInstruments : [];
+      const blockInstruments = [...new Set([...(section.instruments || []), ...bedList])];
+      const effectiveInst = blockInstruments.length ? blockInstruments : selectedInstruments();
+      const analysis = studioState.localAnalysis;
+      const result = await window.RynellRenderer.render({
+        duration: previewDur,
+        tempo: analysis?.tempo || 100,
+        dynamics: analysis?.dynamics || "balanced",
+        brightness: analysis?.brightness || "balanced",
+        instruments: effectiveInst,
+        sections: [{ ...section, duration: previewDur, instruments: effectiveInst }],
+        theme: studio.theme?.value?.trim() || section.name,
+        sourceName: studioState.sourceName || section.name,
+      });
+      previewingSectionId = section.id;
+      blockPreviewBlobUrl = URL.createObjectURL(result.blob);
+      blockPreviewAudio = new Audio(blockPreviewBlobUrl);
+      blockPreviewAudio.addEventListener("ended", stopBlockPreview, { once: true });
+      setPreviewBtnState(true, false);
+      await blockPreviewAudio.play();
+    } catch (error) {
+      stopBlockPreview();
+      studioToast(error.message || "Could not preview block.");
+    }
+  });
+
+  renderBedLayerUi();
+}
+
 initComposeStarterPanel();
+initArrangementExtras();
 initLightCms();
 initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);

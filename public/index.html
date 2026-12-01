@@ -949,6 +949,36 @@
                     <div class="timeline-canvas" id="timelineCanvas">
                       <div class="timeline-ruler" id="timelineRuler" aria-hidden="true"></div>
                       <div class="timeline-track" id="timelineTrack" role="list" aria-label="Song section blocks"></div>
+                      <div class="timeline-bed-lane" id="timelineBedLane" aria-label="Full-track continuous instrument layer">
+                        <button class="bed-add-placeholder" id="addBedLayerButton" type="button">
+                          <span>+ Add full-track instrument layer</span>
+                          <small>Spans the whole track underneath all blocks</small>
+                        </button>
+                        <div class="bed-track-bar" id="bedTrackBar" hidden>
+                          <div class="bed-track-meta">
+                            <span class="micro-label" id="bedTrackRange">Full-track layer · 0:00 – 1:00</span>
+                            <div class="bed-track-pills" id="bedTrackPills"></div>
+                          </div>
+                          <div class="bed-track-actions">
+                            <button class="field-action-button" id="editBedLayerButton" type="button">Instruments</button>
+                            <button class="field-action-button is-danger" id="removeBedLayerButton" type="button" title="Remove full-track layer" aria-label="Remove full-track layer">✕</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="bed-layer-editor" id="bedLayerEditor" hidden>
+                    <div class="bed-layer-editor-head">
+                      <div>
+                        <span class="micro-label">Full-track continuous instruments</span>
+                        <p>Choose instruments or textures that play underneath every section from start to finish.</p>
+                      </div>
+                      <button class="field-action-button" id="closeBedEditorButton" type="button">Done</button>
+                    </div>
+                    <div class="inspector-instrument-chips" id="bedInstrumentChips"></div>
+                    <div class="custom-instrument-row">
+                      <input id="customBedInstrumentInput" type="text" placeholder="Add continuous instrument (e.g. cello drone, sub bass, vinyl crackle)…" autocomplete="off" />
+                      <button class="field-action-button" id="addCustomBedInstrumentButton" type="button">+ Add</button>
                     </div>
                   </div>
                   <div class="timeline-footer">
@@ -969,6 +999,10 @@
                       <h5 id="inspectorTitle">Intro</h5>
                     </div>
                     <div class="inspector-actions">
+                      <button class="field-action-button is-accent" id="previewSectionButton" type="button" title="Preview the currently marked block">
+                        <svg class="icon-play" viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M4.2 2.75c0-.72.78-1.17 1.4-.81l8.15 4.76a.93.93 0 0 1 0 1.6l-8.15 4.76c-.62.36-1.4-.09-1.4-.81V2.75Z"/></svg>
+                        <span>Preview block</span>
+                      </button>
                       <button class="field-action-button" id="moveSectionLeft" type="button">← Earlier</button>
                       <button class="field-action-button" id="moveSectionRight" type="button">Later →</button>
                       <button class="field-action-button" id="duplicateSectionButton" type="button">Duplicate</button>
