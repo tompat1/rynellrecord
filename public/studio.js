@@ -1094,6 +1094,8 @@ function renderInstrumentGrid(items, checkedValues = null) {
     return wrapper;
   }));
 
+  const emptyHint = document.querySelector("#instrumentEmptyHint");
+  if (emptyHint) emptyHint.hidden = studioState.availableInstruments.length > 0;
   renderSectionInspector();
 }
 
@@ -1219,6 +1221,7 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
   studioState.lastAppliedStudyKey = profile.studyKey;
 
   // 1. Starting point: What should carry forward
+  window.setComposeStarterVisible?.(false);
   studio.preserve.value = profile.preserveMode;
 
   // 2. Dynamic Main instruments & effects from Study
@@ -2130,6 +2133,8 @@ function renderArrangementSuite() {
 
   studio.timelineRuler.replaceChildren(...rulerNodes);
   studio.timelineTrack.replaceChildren(...blockNodes);
+  const emptyHint = document.querySelector("#instrumentEmptyHint");
+  if (emptyHint) emptyHint.hidden = studioState.availableInstruments.length > 0;
   renderSectionInspector();
 }
 
@@ -3898,6 +3903,7 @@ async function loadSavedProject(projectId) {
     if (!response.ok) throw new Error(project.error || `Load returned ${response.status}`);
 
     studioState.currentProjectId = project.id;
+    window.setComposeStarterVisible?.(false);
     studio.projectTitleInput.value = project.title || "";
     studio.preserve.value = project.preserveMode || studio.preserve.options[0].value;
     studio.theme.value = project.theme || "";
@@ -4010,10 +4016,11 @@ function resetNewProject() {
   studio.generatedTake.hidden = true;
   if (studio.studyCarryBadge) studio.studyCarryBadge.hidden = true;
   if (studio.voiceAnalysisNote) studio.voiceAnalysisNote.hidden = true;
-  renderInstrumentGrid(DEFAULT_INSTRUMENTS, [DEFAULT_INSTRUMENTS[0].value]);
+  renderInstrumentGrid([], []);
   buildDefaultArrangement(60);
   updatePromptPreview();
-  studioToast("Started a new unsaved project.");
+  window.setComposeStarterVisible?.(true);
+  studioToast("Started a new blank composition.");
 }
 
 async function generateLocalTrack() {
@@ -8963,6 +8970,334 @@ function initLightCms() {
     .catch(() => {});
 }
 
+function initComposeStarterPanel() {
+  const panel = document.querySelector("#composeStarterPanel");
+  const grid = document.querySelector("#composeGenreStarters");
+  const showBtn = document.querySelector("#showGenreIdeasButton");
+  const goCaptureBtn = document.querySelector("#starterGoCaptureButton");
+  const blankBtn = document.querySelector("#starterBlankButton");
+  if (!panel || !grid) return;
+
+  const GENRE_STARTERS = [
+    {
+      name: "Rock",
+      tagline: "Overdriven guitars, punchy live kit & anthemic lift",
+      meta: "122 BPM · Vocals",
+      title: "Midnight Overdrive",
+      duration: 180,
+      vocalMode: "generated",
+      gender: "male",
+      scene: "A wide-open highway at dusk turning into a driving arena-rock anthem with gritty tube guitars, crashing cymbals, and an unforgettable soaring chorus.",
+      instruments: [
+        { label: "Overdrive guitar", value: "crunchy overdriven electric guitar" },
+        { label: "Live rock drums", value: "punchy live rock drum kit" },
+        { label: "Electric bass", value: "driving picked electric bass" },
+        { label: "Hammond organ", value: "warm Hammond B3 organ swell" },
+        { label: "Lead guitar", value: "soaring electric lead guitar" },
+        { label: "Room reverb", value: "wide analog studio room reverb" },
+      ],
+      checked: ["crunchy overdriven electric guitar", "punchy live rock drum kit", "driving picked electric bass", "soaring electric lead guitar"],
+    },
+    {
+      name: "Folk",
+      tagline: "Nordic fiddle, nyckelharpa & warm cedar room tone",
+      meta: "98 BPM · Acoustic",
+      title: "Pine & Lantern",
+      duration: 180,
+      vocalMode: "generated",
+      gender: "female",
+      scene: "A timber cabin by a frozen lake at first light — intimate bowed strings and fingerpicked guitar opening into a luminous Nordic folk refrain.",
+      instruments: [
+        { label: "Fiddle", value: "expressive solo fiddle" },
+        { label: "Nyckelharpa", value: "resonant nyckelharpa" },
+        { label: "Acoustic guitar", value: "fingerpicked acoustic guitar" },
+        { label: "Frame drum", value: "restrained frame drum" },
+        { label: "Upright bass", value: "warm upright bass" },
+        { label: "Accordion", value: "warm folk accordion" },
+      ],
+      checked: ["expressive solo fiddle", "resonant nyckelharpa", "fingerpicked acoustic guitar", "restrained frame drum"],
+    },
+    {
+      name: "Punk",
+      tagline: "Raw 172 BPM power chords, snappy snare & shout-along hook",
+      meta: "172 BPM · High Energy",
+      title: "Concrete Static",
+      duration: 120,
+      vocalMode: "generated",
+      gender: "male",
+      scene: "Sweaty basement club energy — frantic fuzz power chords, racing hi-hats, and defiant gang-vocal choruses that hit from bar one.",
+      instruments: [
+        { label: "Fuzz guitar", value: "raw distorted punk power-chord guitar" },
+        { label: "Fast punk drums", value: "fast driving punk rock drums" },
+        { label: "Gritty bass", value: "aggressive picked punk bass" },
+        { label: "Gang vocals", value: "shouted punk gang backing vocals" },
+        { label: "Tape saturation", value: "gritty analog tape saturation" },
+      ],
+      checked: ["raw distorted punk power-chord guitar", "fast driving punk rock drums", "aggressive picked punk bass", "shouted punk gang backing vocals"],
+    },
+    {
+      name: "Heavy Metal",
+      tagline: "Drop-D chug riffs, double-kick thunder & twin leads",
+      meta: "145 BPM · Heavy",
+      title: "Iron Horizon",
+      duration: 240,
+      vocalMode: "generated",
+      gender: "male",
+      scene: "Storm clouds over volcanic cliffs — crushing drop-tuned palm-muted riffs, galloping double-kick drums, and harmonized twin lead guitars.",
+      instruments: [
+        { label: "High-gain guitar", value: "heavy drop-tuned high-gain metal rhythm guitar" },
+        { label: "Double-kick drums", value: "thunderous double-bass metal drums" },
+        { label: "Metal bass", value: "growling distorted metal bass" },
+        { label: "Twin lead guitar", value: "harmonized shredding lead guitars" },
+        { label: "Dark choir pad", value: "ominous orchestral choir pad" },
+      ],
+      checked: ["heavy drop-tuned high-gain metal rhythm guitar", "thunderous double-bass metal drums", "growling distorted metal bass", "harmonized shredding lead guitars"],
+    },
+    {
+      name: "Alternative",
+      tagline: "90s quiet-loud dynamics, chorus bass & moody hooks",
+      meta: "112 BPM · Textured",
+      title: "Paper Satellites",
+      duration: 180,
+      vocalMode: "generated",
+      gender: "female",
+      scene: "Rainy neon alleyways after midnight — shimmering chorus-drenched verses that erupt into fuzzy, bittersweet alternative rock choruses.",
+      instruments: [
+        { label: "Jazzmaster guitar", value: "chorus-drenched alternative electric guitar" },
+        { label: "Fuzz wall", value: "big muff shoegaze fuzz guitar" },
+        { label: "Tight indie drums", value: "dry punchy alternative rock drums" },
+        { label: "Melodic bass", value: "melodic chorus electric bass" },
+        { label: "Spring reverb", value: "vintage spring reverb texture" },
+      ],
+      checked: ["chorus-drenched alternative electric guitar", "big muff shoegaze fuzz guitar", "dry punchy alternative rock drums", "melodic chorus electric bass"],
+    },
+    {
+      name: "Soul & Funk",
+      tagline: "Tight pocket groove, horn stabs, clavinet & Rhodes",
+      meta: "106 BPM · Groove",
+      title: "Velvet Pocket",
+      duration: 180,
+      vocalMode: "generated",
+      gender: "female",
+      scene: "Golden-hour rooftop block party — rubbery slap bass, crisp wah guitar, warm Rhodes chords, and brass stabs riding an irresistible pocket.",
+      instruments: [
+        { label: "Funk bass", value: "syncopated groove electric bass" },
+        { label: "Wah guitar", value: "percussive wah-wah funk rhythm guitar" },
+        { label: "Brass section", value: "tight soul horn section stabs" },
+        { label: "Fender Rhodes", value: "warm vintage Fender Rhodes electric piano" },
+        { label: "Pocket drums", value: "crisp dry funk pocket drums" },
+        { label: "Clavinet", value: "funky Hohner clavinet riff" },
+      ],
+      checked: ["syncopated groove electric bass", "percussive wah-wah funk rhythm guitar", "tight soul horn section stabs", "warm vintage Fender Rhodes electric piano", "crisp dry funk pocket drums"],
+    },
+    {
+      name: "Electronica",
+      tagline: "Analog arpeggios, modular pads & nocturnal pulse",
+      meta: "118 BPM · Synth",
+      title: "Glass Signal",
+      duration: 240,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "A quiet train gliding across a glowing city bridge before dawn — warm analog arpeggios, deep sub pulse, and shimmering modular harmonies.",
+      instruments: [
+        { label: "Analog synth", value: "warm analog polysynth lead" },
+        { label: "Modular arpeggio", value: "hypnotic modular synth arpeggio" },
+        { label: "Sub bass", value: "deep analog synth sub bass" },
+        { label: "Electronic drums", value: "crisp textured electronic percussion" },
+        { label: "Shimmer reverb", value: "luminous shimmer reverb pad" },
+        { label: "Tape delay", value: "dubby analog tape delay" },
+      ],
+      checked: ["warm analog polysynth lead", "hypnotic modular synth arpeggio", "deep analog synth sub bass", "crisp textured electronic percussion"],
+    },
+    {
+      name: "Ambient",
+      tagline: "Drifting tape loops, bowed textures & vast stillness",
+      meta: "Free tempo · Drift",
+      title: "Slow Horizon",
+      duration: 300,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "Mist rising slowly off a mirror-still fjord — weightless analog tape pads, distant felt piano harmonics, and warm granular swells.",
+      instruments: [
+        { label: "Ambient pad", value: "evolving warm analog ambient pad" },
+        { label: "Felt piano", value: "soft intimate felt piano" },
+        { label: "Bowed cello", value: "long atmospheric bowed cello harmonics" },
+        { label: "Tape loops", value: "warm degraded analog tape loops" },
+        { label: "Cathedral reverb", value: "vast lush cathedral reverb" },
+      ],
+      checked: ["evolving warm analog ambient pad", "soft intimate felt piano", "warm degraded analog tape loops", "vast lush cathedral reverb"],
+    },
+    {
+      name: "EDM",
+      tagline: "Euphoric builds, sidechain supersaws & 128 BPM drop",
+      meta: "128 BPM · Club",
+      title: "Neon Zenith",
+      duration: 180,
+      vocalMode: "generated",
+      gender: "female",
+      scene: "Festival mainstage under laser skies — soaring vocal hooks, rising white-noise tension, and a massive sidechained supersaw drop.",
+      instruments: [
+        { label: "Supersaw synth", value: "wide sidechained supersaw lead synth" },
+        { label: "Four-on-floor kick", value: "punchy 128 BPM EDM kick and clap" },
+        { label: "Pluck synth", value: "bright melodic progressive house pluck" },
+        { label: "Sub bass", value: "heavy club sub bass" },
+        { label: "Riser FX", value: "sweeping white-noise risers and impacts" },
+      ],
+      checked: ["wide sidechained supersaw lead synth", "punchy 128 BPM EDM kick and clap", "bright melodic progressive house pluck", "heavy club sub bass"],
+    },
+    {
+      name: "Country",
+      tagline: "Acoustic strums, pedal steel swells & warm storytelling",
+      meta: "96 BPM · Acoustic",
+      title: "Dust & Porchlight",
+      duration: 180,
+      vocalMode: "generated",
+      gender: "male",
+      scene: "A gravel road winding home at sunset — warm strummed dreadnought guitar, crying pedal steel swells, and heartfelt storytelling vocals.",
+      instruments: [
+        { label: "Acoustic guitar", value: "warm strummed dreadnought acoustic guitar" },
+        { label: "Pedal steel", value: "weeping pedal steel guitar swells" },
+        { label: "Telecaster twang", value: "clean vintage Telecaster country guitar" },
+        { label: "Brushed drums", value: "steady country train-beat drums" },
+        { label: "Warm bass", value: "round vintage electric bass" },
+      ],
+      checked: ["warm strummed dreadnought acoustic guitar", "weeping pedal steel guitar swells", "steady country train-beat drums", "round vintage electric bass"],
+    },
+    {
+      name: "Jazz",
+      tagline: "Walking upright bass, brushed snare & smoky tenor sax",
+      meta: "108 BPM · Lounge",
+      title: "Blue Hour Quartet",
+      duration: 240,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "A dimly lit basement jazz club at 1 AM — velvety tenor saxophone, walking upright bass, brushed ride cymbal, and rich Steinway voicings.",
+      instruments: [
+        { label: "Tenor saxophone", value: "smoky expressive tenor saxophone" },
+        { label: "Grand piano", value: "warm jazz grand piano chords" },
+        { label: "Upright bass", value: "walking acoustic upright bass" },
+        { label: "Brushed jazz kit", value: "swung brushed snare and ride cymbal" },
+        { label: "Muted trumpet", value: "intimate Harmon-muted trumpet" },
+      ],
+      checked: ["smoky expressive tenor saxophone", "warm jazz grand piano chords", "walking acoustic upright bass", "swung brushed snare and ride cymbal"],
+    },
+    {
+      name: "Blues",
+      tagline: "Tube-amp slide guitar, Hammond swell & slow 12-bar pocket",
+      meta: "76 BPM · Gritty",
+      title: "Crossroad Amber",
+      duration: 180,
+      vocalMode: "generated",
+      gender: "male",
+      scene: "Rain drumming on a tin roof at midnight — stinging vintage tube-amp slide guitar, slow 12-bar groove, and smoky Hammond organ swells.",
+      instruments: [
+        { label: "Slide guitar", value: "gritty tube-amp blues slide guitar" },
+        { label: "Hammond organ", value: "smoky Hammond B3 organ" },
+        { label: "Slow blues drums", value: "laid-back 12-bar blues shuffle drums" },
+        { label: "Warm bass", value: "deep walking blues bass" },
+        { label: "Blues harmonica", value: "expressive wailing blues harmonica" },
+      ],
+      checked: ["gritty tube-amp blues slide guitar", "smoky Hammond B3 organ", "laid-back 12-bar blues shuffle drums", "deep walking blues bass"],
+    },
+    {
+      name: "Hip-Hop & Lo-Fi",
+      tagline: "Dusty vinyl boom-bap, warm Rhodes & deep sub bass",
+      meta: "88 BPM · Chill",
+      title: "Subway Rain Loop",
+      duration: 180,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "Late-night studio desk with city lights through rain-streaked glass — swung dusty boom-bap drums, jazzy Rhodes chords, and subtle vinyl crackle.",
+      instruments: [
+        { label: "Boom-bap drums", value: "dusty swung lo-fi boom-bap drums" },
+        { label: "Jazzy Rhodes", value: "warm detuned lo-fi Rhodes chords" },
+        { label: "808 sub bass", value: "deep smooth 808 sub bass" },
+        { label: "Vinyl crackle", value: "subtle warm vinyl crackle texture" },
+        { label: "Muted guitar", value: "soft jazzy muted electric guitar licks" },
+      ],
+      checked: ["dusty swung lo-fi boom-bap drums", "warm detuned lo-fi Rhodes chords", "deep smooth 808 sub bass", "subtle warm vinyl crackle texture"],
+    },
+    {
+      name: "Cinematic",
+      tagline: "Sweeping string ostinatos, brass swells & widescreen drums",
+      meta: "100 BPM · Score",
+      title: "Northern Dawn",
+      duration: 240,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "First sunlight cresting a snowy mountain ridge — delicate piano motif building into sweeping orchestral strings, warm French horns, and taiko percussion.",
+      instruments: [
+        { label: "String ensemble", value: "sweeping cinematic orchestral strings" },
+        { label: "French horns", value: "warm heroic French horn swells" },
+        { label: "Grand piano", value: "resonant cinematic grand piano" },
+        { label: "Taiko percussion", value: "deep cinematic taiko percussion" },
+        { label: "Ambient choir", value: "ethereal wordless cinematic choir" },
+      ],
+      checked: ["sweeping cinematic orchestral strings", "warm heroic French horn swells", "resonant cinematic grand piano", "deep cinematic taiko percussion"],
+    },
+  ];
+
+  const setComposeStarterVisible = (visible) => {
+    const show = Boolean(visible);
+    panel.hidden = !show;
+    if (showBtn) showBtn.hidden = show;
+  };
+  window.setComposeStarterVisible = setComposeStarterVisible;
+
+  const applyGenreStarter = (starter) => {
+    if (studio.projectTitleInput) {
+      studio.projectTitleInput.value = starter.title;
+      studio.projectTitleInput.dataset.autoTitle = "true";
+    }
+    if (studio.theme) studio.theme.value = starter.scene;
+    if (studio.vocalMode) studio.vocalMode.value = starter.vocalMode;
+    if (studio.vocalistGender) studio.vocalistGender.value = starter.gender;
+    if (typeof updateVocalControls === "function") updateVocalControls();
+    renderInstrumentGrid(starter.instruments, starter.checked);
+    if (studio.duration) {
+      studio.duration.value = String(starter.duration);
+      studio.durationOutput.textContent = formatDuration(starter.duration);
+      document.querySelectorAll(".duration-preset").forEach((btn) => {
+        const active = Number(btn.dataset.duration) === starter.duration;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+    }
+    buildDefaultArrangement(starter.duration);
+    updatePromptPreview();
+    setComposeStarterVisible(false);
+    studioToast(`Loaded ${starter.name} starter — tweak instruments, scene, or arrangement anytime.`);
+    studio.theme?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  grid.replaceChildren(
+    ...GENRE_STARTERS.map((starter) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "genre-starter-card";
+      btn.innerHTML = `<strong>${starter.name}</strong><span>${starter.tagline}</span><small>${starter.meta}</small>`;
+      btn.addEventListener("click", () => applyGenreStarter(starter));
+      return btn;
+    }),
+  );
+
+  goCaptureBtn?.addEventListener("click", () => {
+    document.querySelector("#recordModeButton")?.click();
+  });
+  blankBtn?.addEventListener("click", () => {
+    setComposeStarterVisible(false);
+    studio.theme?.focus();
+  });
+  showBtn?.addEventListener("click", () => {
+    setComposeStarterVisible(true);
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  // Start with empty instruments panel & visible starter guide until a clip/project/genre is loaded
+  renderInstrumentGrid([], []);
+  setComposeStarterVisible(true);
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
@@ -8972,6 +9307,7 @@ initNowPlayingStage();
 initSettingsPanel();
 initGlobalPlaybackShortcuts();
 initCaptureHistory();
+initComposeStarterPanel();
 initLightCms();
 initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);

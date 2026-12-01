@@ -677,7 +677,51 @@
                 <h2 id="composition-title">A fragment. <em>A new direction.</em></h2>
                 <p>Carry the atmosphere forward. Arrange movable sections and render locally or with Eleven Music.</p>
               </div>
+              <button class="field-action-button" id="showGenreIdeasButton" type="button" hidden>Explore genre ideas</button>
             </div>
+
+            <section class="compose-starter-panel" id="composeStarterPanel" aria-label="How to start a composition and genre ideas">
+              <div class="compose-starter-head">
+                <div>
+                  <span class="eyebrow">No composition loaded yet</span>
+                  <h3>Start from a clip, or pick a genre direction.</h3>
+                  <p>Your composition panels below are empty and ready. Follow the three steps or click any style below to populate instruments, scene, voice, and arrangement.</p>
+                </div>
+                <div class="compose-starter-ctas">
+                  <button class="field-action-button is-accent" id="starterGoCaptureButton" type="button">Capture &amp; Study a clip →</button>
+                  <button class="field-action-button" id="starterBlankButton" type="button">Start blank</button>
+                </div>
+              </div>
+
+              <ol class="compose-how-steps">
+                <li>
+                  <span class="step-num">01</span>
+                  <div>
+                    <strong>Capture or Study</strong>
+                    <span>Record a browser tab, search Apple Music, or open a Library track to inherit its feel.</span>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num">02</span>
+                  <div>
+                    <strong>Shape instruments &amp; scene</strong>
+                    <span>Pick a genre starter below or add your own instruments, mood, voice, and language.</span>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num">03</span>
+                  <div>
+                    <strong>Arrange &amp; Render</strong>
+                    <span>Edit sections on the timeline, draft lyrics with ElevenLabs, and render your finished track.</span>
+                  </div>
+                </li>
+              </ol>
+
+              <div class="compose-genre-block">
+                <span class="micro-label">Song &amp; genre ideas · click any style to populate Compose</span>
+                <div class="compose-genre-grid" id="composeGenreStarters"></div>
+              </div>
+            </section>
 
             <form id="compositionForm" aria-labelledby="composition-title">
               <div class="compose-grid">
@@ -698,16 +742,8 @@
 
                   <fieldset class="instrument-fieldset">
                     <legend>Main instruments &amp; effects</legend>
-                    <div class="instrument-grid" id="instrumentGrid">
-                      <label><input type="checkbox" name="instrument" value="expressive solo fiddle" checked /><span>Fiddle</span></label>
-                      <label><input type="checkbox" name="instrument" value="resonant nyckelharpa" /><span>Nyckelharpa</span></label>
-                      <label><input type="checkbox" name="instrument" value="warm folk accordion" /><span>Accordion</span></label>
-                      <label><input type="checkbox" name="instrument" value="fingerpicked acoustic guitar" /><span>Guitar</span></label>
-                      <label><input type="checkbox" name="instrument" value="wooden transverse flute" /><span>Flute</span></label>
-                      <label><input type="checkbox" name="instrument" value="restrained frame drum" /><span>Frame drum</span></label>
-                      <label><input type="checkbox" name="instrument" value="upright bass" /><span>Bass</span></label>
-                      <label><input type="checkbox" name="instrument" value="wordless vocal drone" /><span>Vocal drone</span></label>
-                    </div>
+                    <div class="instrument-grid" id="instrumentGrid"></div>
+                    <p class="instrument-empty-hint" id="instrumentEmptyHint">No instruments selected yet — pick a genre idea above, study a clip, or add instruments below.</p>
                     <div class="custom-instrument-row">
                       <input id="customInstrumentInput" type="text" placeholder="Add instrument or effect (e.g. tape delay, analog synth)…" autocomplete="off" />
                       <button class="field-action-button" id="addCustomInstrumentButton" type="button">+ Add</button>
