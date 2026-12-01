@@ -4366,11 +4366,10 @@ button.is-loading::before {
     justify-content: center;
   }
   .library-toolbar .transition-switcher {
-    flex: 1 1 auto;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    flex: 0 0 auto;
+    width: fit-content;
+    display: inline-flex;
   }
-  .library-toolbar .transition-pill { min-height: 30px; padding: 4px 8px; font-size: 11px; }
   .library-toolbar-meta { display: none; }
   .library-toolbar-actions {
     width: 100%;
@@ -4656,7 +4655,6 @@ button.is-loading::before {
   .picker-count-button { width: 38px; height: 38px; padding: 0; }
   .picker-cta-button { min-height: 32px; padding: 5px 9px; font-size: 11px; }
   .page-head h1, .page-head h2 { font-size: 27px; }
-  .transition-switcher.is-deck .transition-pill { padding: 4px 8px; gap: 4px; font-size: 11px; }
   .transition-switcher.is-deck .transition-pill svg { width: 12px; height: 12px; }
   .lightbox-cta-row { grid-template-columns: 1fr; }
 }
