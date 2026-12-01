@@ -3376,7 +3376,35 @@ function initSharedLibraryDeck() {
       toast: "Transition set to Crossfade — overlapping blend between tracks.",
     },
   };
+  const transitionSwitchers = [...document.querySelectorAll(".transition-switcher")];
   const transitionButtons = [...document.querySelectorAll("[data-transition-choice]")];
+
+  const ensureTransitionThumbs = () => {
+    for (const sw of transitionSwitchers) {
+      if (!sw.querySelector(".transition-thumb")) {
+        const thumb = document.createElement("span");
+        thumb.className = "transition-thumb";
+        thumb.setAttribute("aria-hidden", "true");
+        sw.prepend(thumb);
+      }
+    }
+  };
+  ensureTransitionThumbs();
+
+  const positionTransitionThumbs = () => {
+    for (const sw of transitionSwitchers) {
+      const thumb = sw.querySelector(".transition-thumb");
+      const activeBtn = sw.querySelector(".transition-pill.is-active");
+      if (!thumb || !activeBtn) continue;
+      const x = activeBtn.offsetLeft;
+      const w = activeBtn.offsetWidth;
+      if (w > 0) {
+        thumb.style.width = `${w}px`;
+        thumb.style.transform = `translateX(${x}px)`;
+      }
+    }
+  };
+
   const applyTransitionState = (mode) => {
     const valid = mode === "crossfade" ? "crossfade" : "dissolve";
     studioState.libraryTransition = valid;
@@ -3385,6 +3413,8 @@ function initSharedLibraryDeck() {
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", String(active));
     }
+    positionTransitionThumbs();
+    window.requestAnimationFrame(positionTransitionThumbs);
     try {
       window.localStorage.setItem("rynell.libraryTransition", valid);
     } catch {
@@ -3396,10 +3426,23 @@ function initSharedLibraryDeck() {
   } catch {
     applyTransitionState("dissolve");
   }
+  window.requestAnimationFrame(() => {
+    positionTransitionThumbs();
+    window.requestAnimationFrame(() => {
+      transitionSwitchers.forEach((sw) => sw.classList.add("is-animated"));
+    });
+  });
+  window.addEventListener("resize", positionTransitionThumbs);
+  window.addEventListener("recorder:viewchange", () => window.requestAnimationFrame(positionTransitionThumbs));
+  document.fonts?.ready?.then(positionTransitionThumbs);
+
   for (const button of transitionButtons) {
     button.addEventListener("click", () => {
-      const choice = button.dataset.transitionChoice;
-      if (choice === studioState.libraryTransition) return;
+      const clicked = button.dataset.transitionChoice;
+      // Act like a true toggle: clicking anywhere flips if clicking the already-active half
+      const choice = clicked === studioState.libraryTransition
+        ? (studioState.libraryTransition === "dissolve" ? "crossfade" : "dissolve")
+        : clicked;
       applyTransitionState(choice);
       const { active } = getDeckPlayers();
       if (choice === "crossfade" && isDeckAirPlayActive(active)) {

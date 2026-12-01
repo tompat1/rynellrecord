@@ -1341,76 +1341,116 @@ select:disabled {
   color: var(--accent-ink);
 }
 
-/* Segmented Dissolve / Crossfade toggle (compact on deck) */
+/* Precision Sliding Hardware Toggle (Dissolve / Crossfade) */
 .transition-switcher {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  height: 36px;
   padding: 3px;
   border-radius: 999px;
-  background: #EFE7DB;
-  border: 1px solid var(--line);
+  background: #E4DACB;
+  border: 1px solid rgba(40, 27, 22, 0.14);
+  box-shadow: inset 0 2px 4px rgba(40, 27, 22, 0.14), 0 1px 0 rgba(255, 255, 255, 0.55);
   gap: 2px;
   flex-shrink: 0;
-}
-.transition-switcher.is-deck {
-  padding: 2px;
-  gap: 1px;
+  isolation: isolate;
 }
 :root[data-theme="studio"] .transition-switcher,
 .transition-switcher.is-deck {
-  background: var(--studio-raised);
-  border-color: #6E594D;
+  background: #17100C;
+  border-color: rgba(255, 236, 220, 0.13);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.58), 0 1px 0 rgba(255, 240, 224, 0.06);
+}
+.transition-thumb {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  height: calc(100% - 6px);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #FF884B 0%, #FF7028 55%, #F25F16 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 1px rgba(120, 34, 0, 0.38),
+    0 2px 6px rgba(0, 0, 0, 0.38),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+.transition-switcher.is-animated .transition-thumb {
+  transition:
+    transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    width 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    filter 140ms ease;
+}
+.transition-switcher:hover .transition-thumb {
+  filter: brightness(1.05);
+}
+.transition-switcher:active .transition-thumb {
+  filter: brightness(0.96);
 }
 .transition-pill {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px 0 8px;
   gap: 5px;
-  min-height: 30px;
-  padding: 4px 11px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  font: 600 11.5px var(--font-ui);
+  letter-spacing: 0.01em;
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--duration-fast), color var(--duration-fast);
+  transition: color 180ms ease;
 }
-.transition-switcher.is-deck .transition-pill {
-  min-height: 28px;
-  padding: 3px 8px;
-  gap: 4px;
-  font-size: 11px;
+.transition-pill:focus {
+  outline: none;
 }
-.transition-switcher.is-deck .transition-pill svg {
-  width: 13px;
-  height: 13px;
+.transition-pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.transition-pill:not(.is-active) {
+  width: 28px;
+  padding: 0;
+  gap: 0;
+}
+.transition-pill:not(.is-active) span {
+  display: none;
 }
 :root[data-theme="studio"] .transition-pill:not(.is-active),
 .transition-switcher.is-deck .transition-pill:not(.is-active) {
-  color: var(--on-studio-muted);
+  color: #A89688;
 }
-.transition-pill svg { width: 14px; height: 14px; flex: none; }
-.transition-pill:hover:not(.is-active) { color: var(--ink); }
+.transition-pill svg { width: 13.5px; height: 13.5px; flex: none; }
+.transition-pill:hover:not(.is-active) {
+  color: var(--ink);
+}
 :root[data-theme="studio"] .transition-pill:hover:not(.is-active),
 .transition-switcher.is-deck .transition-pill:hover:not(.is-active) {
-  color: var(--on-studio);
+  color: #FAF5EC;
 }
 .transition-pill.is-active,
 :root[data-theme="studio"] .transition-pill.is-active,
 .transition-switcher.is-deck .transition-pill.is-active {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: transparent;
+  color: #1A110C;
   font-weight: 700;
-  box-shadow: 0 1px 4px rgba(40, 27, 22, 0.24);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: none;
 }
 .transition-pill.is-active:hover,
 :root[data-theme="studio"] .transition-pill.is-active:hover,
 .transition-switcher.is-deck .transition-pill.is-active:hover {
-  background: var(--accent-hover);
-  color: var(--accent-ink);
+  background: transparent;
+  color: #1A110C;
 }
 .deck-thumb-button {
   position: relative;
