@@ -3157,9 +3157,6 @@ function openMobileTrackSheet(row) {
     });
   }
 
-  const refreshThumbBtn = editable ? row.querySelector(".thumb-refresh") : null;
-  if (refreshThumbBtn) addAction("Regenerate cover art ↻", () => refreshThumbBtn.click());
-
   const deleteBtn = editable ? row.querySelector(".track-delete") : null;
   if (deleteBtn) addAction("Delete from library", () => deleteBtn.click(), "is-danger");
 

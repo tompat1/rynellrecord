@@ -5807,6 +5807,9 @@ body.cms-editing [data-cms-key]:focus {
   .track-row .track-title-editable {
     pointer-events: none;
   }
+  .thumb-refresh {
+    display: none !important;
+  }
 }
 
 .add-block-chip[hidden] {
