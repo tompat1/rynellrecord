@@ -4005,12 +4005,25 @@ button.is-loading::before {
   .app-footer { padding: 18px 24px 24px; }
   .study-layout { grid-template-columns: minmax(0, 1fr) 260px; }
   .inspector-grid { grid-template-columns: 1fr 1fr; }
-  .track-row,
-  .track-row.is-saved {
-    grid-template-columns: 24px 44px minmax(120px, 1fr) 54px 60px auto auto;
-    gap: 10px;
+  .track-row {
+    grid-template-columns: 24px 48px minmax(0, 1fr) auto auto auto;
+    gap: 10px 12px;
   }
-  .track-row .track-play-control { grid-column: 2 / -1; grid-row: 2; }
+  .track-row.is-saved {
+    grid-template-columns: 24px 48px minmax(0, 1fr) auto auto auto auto;
+  }
+  .track-row .track-stat {
+    display: none;
+  }
+  .track-row .track-play-control {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .track-row .track-analyze,
+  .track-row .track-download,
+  .track-row .track-delete {
+    white-space: nowrap;
+  }
   .toast { left: calc(50% + 95px); }
 }
 
