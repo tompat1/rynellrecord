@@ -93,10 +93,17 @@ const studio = {
   libraryMasterPlayer: document.querySelector("#libraryMasterPlayer"),
   libraryCrossfadePlayer: document.querySelector("#libraryCrossfadePlayer"),
   deckThumb: document.querySelector("#deckThumb"),
+  deckMeta: document.querySelector("#deckMeta"),
+  deckStageExpandButton: document.querySelector("#deckStageExpandButton"),
   deckCounter: document.querySelector("#deckCounter"),
   deckTitle: document.querySelector("#deckTitle"),
   deckPrevButton: document.querySelector("#deckPrevButton"),
   deckRestartButton: document.querySelector("#deckRestartButton"),
+  deckMobilePlayButton: document.querySelector("#deckMobilePlayButton"),
+  deckForwardButton: document.querySelector("#deckForwardButton"),
+  deckMobileSeek: document.querySelector("#deckMobileSeek"),
+  deckMobileTimeCurrent: document.querySelector("#deckMobileTimeCurrent"),
+  deckMobileTimeTotal: document.querySelector("#deckMobileTimeTotal"),
   deckNextButton: document.querySelector("#deckNextButton"),
   deckTransitionButton: document.querySelector("#deckTransitionButton"),
   libraryTransitionButton: document.querySelector("#libraryTransitionButton"),
@@ -2395,6 +2402,32 @@ function getDeckPlayers() {
   return { active: deckA, standby: deckB };
 }
 
+function formatDeckClock(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const whole = Math.floor(sec);
+  const mins = Math.floor(whole / 60);
+  const rem = whole % 60;
+  return `${mins}:${String(rem).padStart(2, "0")}`;
+}
+
+function syncMobileDeckControls() {
+  const { active: player } = getDeckPlayers();
+  const isPlaying = Boolean(player && !player.paused && !player.ended);
+  if (studio.deckMobilePlayButton) {
+    studio.deckMobilePlayButton.innerHTML = isPlaying ? ICON_PAUSE_SVG : ICON_PLAY_SVG;
+    studio.deckMobilePlayButton.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
+  }
+  const cur = player && Number.isFinite(player.currentTime) ? player.currentTime : 0;
+  const dur = player && Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0;
+  const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+  if (studio.deckMobileTimeCurrent) studio.deckMobileTimeCurrent.textContent = formatDeckClock(cur);
+  if (studio.deckMobileTimeTotal) studio.deckMobileTimeTotal.textContent = formatDeckClock(dur);
+  if (studio.deckMobileSeek && document.activeElement !== studio.deckMobileSeek) {
+    studio.deckMobileSeek.value = String(Math.round(pct * 10));
+    studio.deckMobileSeek.style.setProperty("--seek-pct", `${pct.toFixed(1)}%`);
+  }
+}
+
 function syncActiveLibraryVisuals() {
   const { active: player } = getDeckPlayers();
   const isPlaying = Boolean(player && !player.paused && !player.ended && studioState.activeLibraryRow);
@@ -2431,6 +2464,7 @@ function syncActiveLibraryVisuals() {
       navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
     }
   }
+  syncMobileDeckControls();
 }
 
 function crossfadeCurveExponent() {
@@ -3034,8 +3068,12 @@ function initSharedLibraryDeck() {
         syncPlaybackWakeLock();
       }
     });
+    player.addEventListener("loadedmetadata", () => {
+      if (player === getDeckPlayers().active) syncMobileDeckControls();
+    });
     player.addEventListener("timeupdate", () => {
       if (player !== getDeckPlayers().active) return;
+      syncMobileDeckControls();
       const row = studioState.activeLibraryRow;
       if (!row || !Number.isFinite(player.duration) || player.duration <= 0) return;
       const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
@@ -3228,8 +3266,49 @@ function initSharedLibraryDeck() {
   window.restartCurrentLibraryTrack = restartCurrentTrack;
 
   studio.deckPrevButton?.addEventListener("click", () => stepLibraryTrack(-1));
-  studio.deckRestartButton?.addEventListener("click", () => restartCurrentTrack());
+  studio.deckRestartButton?.addEventListener("click", () => {
+    const isMobileDeck = window.matchMedia("(max-width: 840px)").matches;
+    const { active } = getDeckPlayers();
+    if (isMobileDeck && active?.src && Number.isFinite(active.currentTime) && active.currentTime <= 3) {
+      stepLibraryTrack(-1);
+      return;
+    }
+    restartCurrentTrack();
+  });
+  studio.deckForwardButton?.addEventListener("click", () => stepLibraryTrack(1));
   studio.deckNextButton?.addEventListener("click", () => stepLibraryTrack(1));
+  studio.deckMobilePlayButton?.addEventListener("click", async () => {
+    const { active } = getDeckPlayers();
+    if (!active) return;
+    if (active.src) {
+      if (active.paused) {
+        try {
+          await active.play();
+        } catch {
+          // Ignore blocked autoplay
+        }
+      } else {
+        active.pause();
+      }
+      syncActiveLibraryVisuals();
+      return;
+    }
+    const firstRow = libraryTrackRows()[0];
+    if (firstRow) await playLibraryRow(firstRow);
+  });
+  studio.deckMobileSeek?.addEventListener("input", () => {
+    const { active } = getDeckPlayers();
+    const val = Number(studio.deckMobileSeek.value) || 0;
+    const pct = Math.min(100, Math.max(0, val / 10));
+    studio.deckMobileSeek.style.setProperty("--seek-pct", `${pct.toFixed(1)}%`);
+    if (active && Number.isFinite(active.duration) && active.duration > 0) {
+      const targetTime = (pct / 100) * active.duration;
+      active.currentTime = targetTime;
+      if (studio.deckMobileTimeCurrent) {
+        studio.deckMobileTimeCurrent.textContent = formatDeckClock(targetTime);
+      }
+    }
+  });
 
   // Mirror any other audio playback (Capture take or Compose generated track) into the persistent bottom dock.
   const bindSecondaryAudio = (audioEl, getLabel, getTitle) => {
@@ -6774,6 +6853,14 @@ function initNowPlayingStage() {
   };
 
   openBtn.addEventListener("click", openStage);
+  studio.deckStageExpandButton?.addEventListener("click", openStage);
+  studio.deckMeta?.addEventListener("click", openStage);
+  studio.deckMeta?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openStage();
+    }
+  });
   closeBtn?.addEventListener("click", closeStage);
   dialog.addEventListener("pointermove", revealHud);
   dialog.addEventListener("pointerdown", revealHud);

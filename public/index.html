@@ -1695,23 +1695,38 @@
       </footer>
 
       <aside class="library-deck" id="libraryDeck" aria-label="Persistent audio player">
-        <div class="deck-now-playing">
+        <div class="deck-now-playing" id="deckNowPlaying">
           <button class="deck-thumb-button" id="openStageButton" type="button" aria-label="Open Now Playing Stage visualizer" title="Open Now Playing Stage (hi-res visualizer)">
             <img class="deck-thumb" id="deckThumb" src="/thumbs/the-fiddles-last-bow.webp" alt="" width="44" height="44" />
             <span class="deck-thumb-expand" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </span>
           </button>
-          <div class="deck-meta">
+          <div class="deck-meta" id="deckMeta" role="button" tabindex="0" aria-label="Open fullscreen Now Playing Stage">
             <span class="micro-label" id="deckCounter">Shared output · ready</span>
             <strong id="deckTitle">Select any track to play through the list</strong>
           </div>
+          <button class="deck-stage-expand-btn" id="deckStageExpandButton" type="button" aria-label="Open fullscreen display" title="Open fullscreen display">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Stage</span>
+          </button>
         </div>
         <div class="deck-controls">
           <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">Prev</button>
-          <button class="deck-restart-button" id="deckRestartButton" type="button" aria-label="Play from beginning" title="Play from beginning">
+          <button class="deck-restart-button" id="deckRestartButton" type="button" aria-label="Play from beginning or previous track" title="Play from beginning">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="2.6" y="2.8" width="2.1" height="10.4" rx="0.9"/><path d="M12.9 3.45c0-.69-.75-1.12-1.35-.76L5.55 7.24a.88.88 0 0 0 0 1.52l6 4.55c.6.36 1.35-.07 1.35-.76V3.45Z"/></svg>
           </button>
+          <button class="deck-mobile-play-btn" id="deckMobilePlayButton" type="button" aria-label="Play or pause">
+            <svg class="icon-play" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M4.2 2.75c0-.72.78-1.17 1.4-.81l8.15 4.76a.93.93 0 0 1 0 1.6l-8.15 4.76c-.62.36-1.4-.09-1.4-.81V2.75Z"/></svg>
+          </button>
+          <button class="deck-forward-button" id="deckForwardButton" type="button" aria-label="Next track" title="Next track">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M3.1 3.45c0-.69.75-1.12 1.35-.76l6 4.55a.88.88 0 0 1 0 1.52l-6 4.55c-.6.36-1.35-.07-1.35-.76V3.45Z"/><rect x="11.3" y="2.8" width="2.1" height="10.4" rx="0.9"/></svg>
+          </button>
+          <div class="deck-mobile-scrub" id="deckMobileScrub">
+            <span class="deck-mobile-time" id="deckMobileTimeCurrent">0:00</span>
+            <input class="deck-mobile-seek" id="deckMobileSeek" type="range" min="0" max="1000" value="0" aria-label="Seek track position" />
+            <span class="deck-mobile-time" id="deckMobileTimeTotal">0:00</span>
+          </div>
           <audio id="libraryMasterPlayer" controls preload="metadata" x-webkit-airplay="allow"></audio>
           <audio id="libraryCrossfadePlayer" controls preload="metadata" x-webkit-airplay="allow" hidden></audio>
           <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">Next</button>
