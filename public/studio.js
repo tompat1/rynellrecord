@@ -96,6 +96,7 @@ const studio = {
   deckCounter: document.querySelector("#deckCounter"),
   deckTitle: document.querySelector("#deckTitle"),
   deckPrevButton: document.querySelector("#deckPrevButton"),
+  deckRestartButton: document.querySelector("#deckRestartButton"),
   deckNextButton: document.querySelector("#deckNextButton"),
   deckTransitionButton: document.querySelector("#deckTransitionButton"),
   libraryTransitionButton: document.querySelector("#libraryTransitionButton"),
@@ -2375,10 +2376,13 @@ function libraryTrackRows() {
   return [...document.querySelectorAll("#sourceLibrary .track-row[data-src]")];
 }
 
+const ICON_PLAY_SVG = '<svg class="icon-play" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M4.2 2.75c0-.72.78-1.17 1.4-.81l8.15 4.76a.93.93 0 0 1 0 1.6l-8.15 4.76c-.62.36-1.4-.09-1.4-.81V2.75Z"/></svg>';
+const ICON_PAUSE_SVG = '<svg class="icon-pause" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="3.4" y="2.5" width="3.2" height="11" rx="1.1"/><rect x="9.4" y="2.5" width="3.2" height="11" rx="1.1"/></svg>';
+
 function updateLibraryRowButton(row, isPlaying) {
   const glyph = row?.querySelector(".play-glyph");
   const label = row?.querySelector(".play-label");
-  if (glyph) glyph.textContent = isPlaying ? "❚❚" : "▶";
+  if (glyph) glyph.innerHTML = isPlaying ? ICON_PAUSE_SVG : ICON_PLAY_SVG;
   if (label) label.textContent = isPlaying ? "Pause" : "Play";
 }
 
@@ -3193,7 +3197,38 @@ function initSharedLibraryDeck() {
     if (document.visibilityState === "visible") syncPlaybackWakeLock();
   });
 
+  const restartCurrentTrack = async () => {
+    const { active } = getDeckPlayers();
+    if (!active) return;
+    cancelDeckFade();
+    studioState.deckDissolving = false;
+    if (active.src) {
+      try {
+        active.currentTime = 0;
+      } catch {
+        // Ignore seek errors if metadata is not yet loaded.
+      }
+      active.volume = studioState.deckBaseVolume;
+      const fill = studioState.activeLibraryRow?.querySelector(".track-progress-fill");
+      if (fill) fill.style.width = "0%";
+      try {
+        await active.play();
+      } catch {
+        // Ignore autoplay block if user gesture didn't qualify.
+      }
+      syncActiveLibraryVisuals();
+      window.syncNowPlayingStageMeta?.();
+      return;
+    }
+    const firstRow = libraryTrackRows()[0];
+    if (firstRow) {
+      await playLibraryRow(firstRow, { restart: true });
+    }
+  };
+  window.restartCurrentLibraryTrack = restartCurrentTrack;
+
   studio.deckPrevButton?.addEventListener("click", () => stepLibraryTrack(-1));
+  studio.deckRestartButton?.addEventListener("click", () => restartCurrentTrack());
   studio.deckNextButton?.addEventListener("click", () => stepLibraryTrack(1));
 
   // Mirror any other audio playback (Capture take or Compose generated track) into the persistent bottom dock.
@@ -3458,7 +3493,7 @@ function renderSavedLibrary() {
     playBtn.type = "button";
     playBtn.className = "track-play-button";
     playBtn.setAttribute("aria-label", `Play ${track.title}`);
-    playBtn.innerHTML = '<span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span>';
+    playBtn.innerHTML = `<span class="play-glyph" aria-hidden="true">${ICON_PLAY_SVG}</span><span class="play-label">Play</span>`;
     const progress = document.createElement("div");
     progress.className = "track-progress";
     progress.setAttribute("role", "progressbar");
@@ -5608,7 +5643,7 @@ function renderDiscoveredSourceTracks(discovery) {
     playBtn.type = "button";
     playBtn.className = "track-play-button";
     playBtn.setAttribute("aria-label", `Play ${track.title}`);
-    playBtn.innerHTML = '<span class="play-glyph" aria-hidden="true">▶</span><span class="play-label">Play</span>';
+    playBtn.innerHTML = `<span class="play-glyph" aria-hidden="true">${ICON_PLAY_SVG}</span><span class="play-label">Play</span>`;
     const progress = document.createElement("div");
     progress.className = "track-progress";
     progress.setAttribute("role", "progressbar");
@@ -5783,7 +5818,7 @@ function renderCaptureSearchResults() {
       const playBtn = document.createElement("button");
       playBtn.type = "button";
       playBtn.className = "field-action-button is-accent";
-      playBtn.textContent = "▶ Play";
+      playBtn.innerHTML = `${ICON_PLAY_SVG} Play`;
       playBtn.addEventListener("click", async () => {
         const { active } = getDeckPlayers();
         if (!active) return;
@@ -6164,6 +6199,7 @@ function initNowPlayingStage() {
   const progressTrack = document.querySelector("#stageProgressTrack");
   const progressFill = document.querySelector("#stageProgressFill");
   const prevBtn = document.querySelector("#stagePrevButton");
+  const restartBtn = document.querySelector("#stageRestartButton");
   const playBtn = document.querySelector("#stagePlayButton");
   const nextBtn = document.querySelector("#stageNextButton");
   const modeButtons = [...document.querySelectorAll("[data-stage-mode-choice]")];
@@ -6439,7 +6475,7 @@ function initNowPlayingStage() {
       const total = String(Math.max(1, rows.length)).padStart(2, "0");
       counterEl.textContent = `${isPlaying ? "NOW PLAYING" : "PAUSED"} · ${num} / ${total}`;
     }
-    if (playBtn) playBtn.textContent = isPlaying ? "❚❚ Pause" : "▶ Play";
+    if (playBtn) playBtn.innerHTML = isPlaying ? `${ICON_PAUSE_SVG} Pause` : `${ICON_PLAY_SVG} Play`;
     shell?.classList.toggle("is-paused", !isPlaying);
 
     if (!dialog.hidden && row?.dataset.src && !decodedTrackCache.has(row.dataset.src)) {
@@ -6747,6 +6783,7 @@ function initNowPlayingStage() {
   fullscreenBtn?.addEventListener("click", toggleStageFullscreen);
 
   prevBtn?.addEventListener("click", () => stepLibraryTrack(-1));
+  restartBtn?.addEventListener("click", () => window.restartCurrentLibraryTrack?.());
   nextBtn?.addEventListener("click", () => stepLibraryTrack(1));
   playBtn?.addEventListener("click", () => {
     const row = studioState.activeLibraryRow || libraryTrackRows()[0];
@@ -7085,7 +7122,7 @@ function initSettingsPanel() {
       previewCleanup();
       previewCleanup = null;
     }
-    if (previewBtn) previewBtn.textContent = "▶ Preview";
+    if (previewBtn) previewBtn.innerHTML = `${ICON_PLAY_SVG} Preview`;
     if (previewStatus) previewStatus.textContent = "Test your current Crossfade or Dissolve";
     if (meterA) meterA.style.width = "0%";
     if (meterB) meterB.style.width = "0%";
@@ -7467,7 +7504,7 @@ function initCaptureHistory() {
       activePreviewBlobUrl = "";
     }
     if (activePreviewBtn) {
-      activePreviewBtn.textContent = "▶ Play";
+      activePreviewBtn.innerHTML = `${ICON_PLAY_SVG} Play`;
       activePreviewBtn.classList.remove("is-playing");
       activePreviewBtn = null;
     }
@@ -7656,7 +7693,7 @@ function initCaptureHistory() {
       const playBtn = document.createElement("button");
       playBtn.type = "button";
       playBtn.className = "field-action-button";
-      playBtn.textContent = activePreviewKey === entry.key ? "❚❚ Pause" : "▶ Play";
+      playBtn.innerHTML = activePreviewKey === entry.key ? `${ICON_PAUSE_SVG} Pause` : `${ICON_PLAY_SVG} Play`;
       if (activePreviewKey === entry.key) {
         playBtn.classList.add("is-playing");
         activePreviewBtn = playBtn;
@@ -7679,7 +7716,7 @@ function initCaptureHistory() {
         previewAudio = new Audio(src);
         activePreviewKey = entry.key;
         activePreviewBtn = playBtn;
-        playBtn.textContent = "❚❚ Pause";
+        playBtn.innerHTML = `${ICON_PAUSE_SVG} Pause`;
         playBtn.classList.add("is-playing");
         previewAudio.addEventListener("ended", stopHistoryPreview, { once: true });
         try {

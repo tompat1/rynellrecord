@@ -1213,6 +1213,7 @@ select:disabled {
 .deck-controls audio { flex: 1 1 200px; min-width: 0; height: 38px; }
 .deck-controls audio[hidden] { display: none; }
 .deck-step-button,
+.deck-restart-button,
 .deck-loop-button,
 .deck-output-button {
   min-height: 38px;
@@ -1231,11 +1232,14 @@ select:disabled {
   transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
 }
 .deck-loop-button svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.deck-restart-button svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.deck-restart-button,
 .deck-loop-button {
   width: 38px;
   padding: 0;
 }
 .deck-step-button:hover,
+.deck-restart-button:hover,
 .deck-loop-button:hover,
 .deck-output-button:hover,
 .deck-loop-button[aria-pressed="true"] {
@@ -1690,6 +1694,20 @@ select:disabled {
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
+}
+.play-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.icon-play,
+.icon-pause {
+  display: block;
+  flex-shrink: 0;
+}
+.play-glyph .icon-play {
+  transform: translateX(0.75px);
 }
 .track-play-button:hover { background: #EAE2D7; }
 .track-row.is-playing .track-play-button {
@@ -3994,7 +4012,7 @@ button.is-loading::before {
   .deck-controls {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 6px;
     width: 100%;
@@ -4011,6 +4029,11 @@ button.is-loading::before {
     padding: 4px 8px;
     font-size: 11px;
     white-space: nowrap;
+  }
+  .deck-restart-button {
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
   }
   .deck-controls .transition-switcher.is-deck,
   .deck-controls .deck-loop-button,
@@ -4140,14 +4163,33 @@ button.is-loading::before {
     width: auto;
   }
   .track-play-button {
-    width: 38px;
-    min-width: 38px;
-    max-width: 38px;
-    height: 38px;
-    min-height: 38px;
+    width: 36px;
+    min-width: 36px;
+    max-width: 36px;
+    height: 36px;
+    min-height: 36px;
     padding: 0;
     justify-content: center;
     border-radius: 50%;
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FAF5EC;
+  }
+  .track-play-button:hover {
+    background: #33251E;
+    border-color: #33251E;
+  }
+  :root[data-theme="studio"] .track-row:not(.is-playing) .track-play-button {
+    background: #352720;
+    border-color: #544239;
+    color: var(--on-studio);
+  }
+  .track-play-button .play-glyph svg {
+    width: 13px;
+    height: 13px;
+  }
+  .track-play-button .play-glyph .icon-play {
+    transform: translateX(1px);
   }
   .track-play-button .play-label { display: none; }
   .track-progress {
