@@ -8814,28 +8814,75 @@ function initLightCms() {
   const dirtyKeys = new Set();
   let editMode = false;
 
-  // Auto-tag key headlines, eyebrows, lead paragraphs, slogans & section headers with stable CMS keys
+  const ALLOWED_INLINE_TAGS = new Set(["EM", "STRONG", "B", "I", "BR"]);
+  const hasOnlyInlineFormatting = (el) => [...el.children].every((c) => ALLOWED_INLINE_TAGS.has(c.tagName) && c.children.length === 0);
+
+  const sanitizeCmsHtml = (raw) => {
+    const template = document.createElement("template");
+    template.innerHTML = String(raw || "");
+    const cleanNode = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent || "");
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const tag = node.tagName.toUpperCase();
+        if (ALLOWED_INLINE_TAGS.has(tag)) {
+          const el = document.createElement(tag.toLowerCase());
+          node.childNodes.forEach((child) => el.append(cleanNode(child)));
+          return el;
+        }
+        const frag = document.createDocumentFragment();
+        node.childNodes.forEach((child) => frag.append(cleanNode(child)));
+        return frag;
+      }
+      return document.createTextNode("");
+    };
+    const out = document.createElement("div");
+    template.content.childNodes.forEach((child) => out.append(cleanNode(child)));
+    return out.innerHTML.trim();
+  };
+
+  // Auto-tag key headlines, eyebrows, lead paragraphs, slogans, instructions, cards & notes with stable CMS keys
   const discoverEditableNodes = () => {
     const selectors = [
       ".brand-tagline",
+      ".side-tagline",
       ".sidebar-quote",
       ".app-footer span",
       ".page-head .eyebrow",
       ".page-head h1",
       ".page-head h2",
+      ".page-head p",
       ".page-head .lead",
       ".card-panel > .eyebrow",
       ".card-panel > h3",
       ".card-panel > p",
+      ".section-card-head h2",
+      ".section-card-head h3",
+      ".steps-row li strong",
+      ".steps-row li p",
       ".section-head .eyebrow",
       ".section-head h2",
       ".section-head h3",
       ".saved-library-header .eyebrow",
       ".saved-library-header h2",
       ".saved-library-header h3",
+      ".library-note",
+      ".rights-note",
       ".compose-hero .eyebrow",
       ".compose-hero h2",
       ".compose-hero .lead",
+      ".compose-starter-head .eyebrow",
+      ".compose-starter-head h3",
+      ".compose-starter-head p",
+      ".compose-how-steps li strong",
+      ".compose-how-steps li > div > span",
+      ".compose-genre-block > .micro-label",
+      ".genre-starter-card strong",
+      ".genre-starter-card span",
+      ".genre-starter-card small",
+      ".compose-card > h3",
+      ".compose-card-head h3",
+      ".arrangement-header .micro-label",
+      ".arrangement-header h4",
       ".merch-hero .eyebrow",
       ".merch-hero h2",
       ".merch-hero .lead",
@@ -8845,26 +8892,32 @@ function initLightCms() {
     document.querySelectorAll(selectors.join(", ")).forEach((el) => {
       if (seen.has(el)) return;
       if (el.closest("dialog, .cms-toolbar, .now-playing-stage, .track-list, .saved-track-list")) return;
-      if (el.children.length > 0) return; // Keep only pure text nodes so we never corrupt nested icons/buttons
+      if (el.children.length > 0 && !hasOnlyInlineFormatting(el)) return;
       const text = (el.textContent || "").trim();
       if (!text) return;
       seen.add(el);
       idx += 1;
       const slug = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || `node-${idx}`;
-      const viewScope = el.closest("[data-view]")?.dataset.view || "global";
+      const viewScope = el.closest("[data-view]")?.dataset.view || el.closest(".view-panel")?.id || "global";
       const key = el.dataset.cmsKey || `${viewScope}.${el.tagName.toLowerCase()}.${idx}.${slug}`;
       el.dataset.cmsKey = key;
-      if (!defaultCopy.has(key)) defaultCopy.set(key, text);
+      const usesHtml = el.children.length > 0;
+      if (usesHtml) el.dataset.cmsRich = "true";
+      if (!defaultCopy.has(key)) {
+        defaultCopy.set(key, usesHtml ? sanitizeCmsHtml(el.innerHTML) : text);
+      }
     });
   };
 
   const applySavedCopy = () => {
     document.querySelectorAll("[data-cms-key]").forEach((el) => {
       const key = el.dataset.cmsKey;
-      if (savedCopy.has(key)) {
-        el.textContent = savedCopy.get(key);
-      } else if (defaultCopy.has(key)) {
-        el.textContent = defaultCopy.get(key);
+      const val = savedCopy.has(key) ? savedCopy.get(key) : defaultCopy.get(key);
+      if (val === undefined) return;
+      if (el.dataset.cmsRich === "true" || /<(em|strong|b|i|br)\b/i.test(val)) {
+        el.innerHTML = sanitizeCmsHtml(val);
+      } else {
+        el.textContent = val;
       }
     });
   };
@@ -8879,6 +8932,7 @@ function initLightCms() {
   const setEditMode = (next) => {
     const isAdmin = studioState.currentUser?.role === "admin";
     editMode = Boolean(next && isAdmin);
+    if (editMode) discoverEditableNodes();
     document.body.classList.toggle("cms-editing", editMode);
     if (toolbar) toolbar.hidden = !editMode;
     if (headerToggle) {
@@ -8922,7 +8976,10 @@ function initLightCms() {
     const entries = {};
     dirtyKeys.forEach((key) => {
       const el = document.querySelector(`[data-cms-key="${CSS.escape(key)}"]`);
-      if (el) entries[key] = (el.textContent || "").trim();
+      if (!el) return;
+      entries[key] = el.dataset.cmsRich === "true" || el.children.length > 0
+        ? sanitizeCmsHtml(el.innerHTML)
+        : (el.textContent || "").trim();
     });
     const origText = saveBtn.textContent;
     saveBtn.disabled = true;
@@ -9296,7 +9353,13 @@ function initComposeStarterPanel() {
       btn.type = "button";
       btn.className = "genre-starter-card";
       btn.innerHTML = `<strong>${starter.name}</strong><span>${starter.tagline}</span><small>${starter.meta}</small>`;
-      btn.addEventListener("click", () => applyGenreStarter(starter));
+      btn.addEventListener("click", (event) => {
+        if (document.body.classList.contains("cms-editing")) {
+          event.preventDefault();
+          return;
+        }
+        applyGenreStarter(starter);
+      });
       return btn;
     }),
   );
