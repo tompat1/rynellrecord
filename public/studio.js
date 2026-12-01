@@ -1990,6 +1990,10 @@ function reorderSection(fromId, toId) {
 }
 
 function appendSectionBlock(role = "verse") {
+  if ((role === "intro" || role === "outro") && studioState.sections.some((item) => item.role === role)) {
+    studioToast(`This arrangement already has an ${role} block.`);
+    return;
+  }
   if (studioState.sections.length >= MAX_SECTIONS) {
     studioToast("Maximum of 30 section blocks reached.");
     return;
@@ -2001,14 +2005,30 @@ function appendSectionBlock(role = "verse") {
   }
   const preset = SECTION_ROLE_PRESETS[role] || SECTION_ROLE_PRESETS.verse;
   const section = createSection(role, { duration: Math.min(preset.duration, remaining) });
-  studioState.sections.push(section);
+  if (role === "intro") {
+    studioState.sections.unshift(section);
+  } else {
+    studioState.sections.push(section);
+  }
   studioState.selectedSectionId = section.id;
   syncDurationFromArrangement();
   renderArrangementSuite();
   updatePromptPreview();
 }
 
+function syncAddBlockChips() {
+  const hasIntro = studioState.sections.some((item) => item.role === "intro");
+  const hasOutro = studioState.sections.some((item) => item.role === "outro");
+  document.querySelectorAll('.add-block-chip[data-add-role="intro"]').forEach((btn) => {
+    btn.hidden = hasIntro;
+  });
+  document.querySelectorAll('.add-block-chip[data-add-role="outro"]').forEach((btn) => {
+    btn.hidden = hasOutro;
+  });
+}
+
 function renderArrangementSuite() {
+  syncAddBlockChips();
   if (!studioState.sections.length) return;
   let cursor = 0;
   const rulerNodes = [];

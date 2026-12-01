@@ -5484,6 +5484,10 @@ body.cms-editing [data-cms-key]:focus {
   cursor: wait;
 }
 
+.add-block-chip[hidden] {
+  display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
