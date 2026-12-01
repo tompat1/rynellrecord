@@ -42,6 +42,7 @@ const studio = {
   lyricsField: document.querySelector("#lyricsField"),
   lyricsModeBadge: document.querySelector("#lyricsModeBadge"),
   lyricsNote: document.querySelector("#lyricsNote"),
+  redraftLyricsLanguageButton: document.querySelector("#redraftLyricsLanguageButton"),
   lyrics: document.querySelector("#trackLyrics"),
   copyLyrics: document.querySelector("#copyLyricsButton"),
   saveLyrics: document.querySelector("#saveLyricsButton"),
@@ -205,6 +206,7 @@ const studioState = {
   availableInstruments: [],
   studyProfile: null,
   vocalCharacter: "",
+  lyricsDraftedLanguage: "",
   lastAppliedStudyKey: "",
 };
 
@@ -1180,6 +1182,22 @@ function buildExtendedArrangementFromStudy(profile, targetSeconds = Number(studi
   renderArrangementSuite();
 }
 
+function setSelectLanguageValue(lang) {
+  if (!studio.language || !lang) return;
+  const clean = String(lang).trim();
+  if (!clean) return;
+  const existing = [...studio.language.options].find((opt) => opt.value.toLowerCase() === clean.toLowerCase());
+  if (existing) {
+    studio.language.value = existing.value;
+    return;
+  }
+  const opt = document.createElement("option");
+  opt.value = clean;
+  opt.textContent = clean;
+  studio.language.append(opt);
+  studio.language.value = clean;
+}
+
 function applyStudyToCompose({ force = false, silent = false } = {}) {
   const analysis = studioState.localAnalysis;
   if (!analysis) return false;
@@ -1223,11 +1241,13 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
   studio.vocalistGender.value = profile.vocal.gender;
   studioState.vocalCharacter = profile.vocal.character;
   const whisper = studioState.transcription;
-  if (whisper?.hasVocals && whisper.language && studio.language) {
-    studio.language.value = whisper.language;
+  const whisperWords = String(whisper?.text || "").trim().split(/\s+/).filter(Boolean).length;
+  const trustWhisperVocals = Boolean(whisper?.hasVocals && (profile.vocal.detectedInClip || whisperWords >= 5));
+  if (trustWhisperVocals && whisper.language) {
+    setSelectLanguageValue(whisper.language);
   }
   if (studio.voiceAnalysisNote) {
-    const whisperSuffix = whisper?.hasVocals
+    const whisperSuffix = trustWhisperVocals
       ? ` Whisper detected ${whisper.language || "sung"} lyrics in the clip.`
       : "";
     studio.voiceAnalysisNote.textContent = `${profile.vocal.note}${whisperSuffix}`;
@@ -2135,6 +2155,7 @@ async function draftPlanWithEleven() {
       if (payload.lyrics && studio.vocalMode.value !== "instrumental") {
         studio.lyrics.value = payload.lyrics;
         studio.lyricsField.hidden = false;
+        studioState.lyricsDraftedLanguage = studio.language.value || "English";
       }
       updatePromptPreview();
       studioToast("ElevenLabs drafted the timeline blocks. Drag, resize, or edit any section before rendering.");
@@ -2158,16 +2179,31 @@ function updatePromptPreview() {
 
   const voiceMode = studio.vocalMode.value;
   const isInstrumental = voiceMode === "instrumental";
+  const lang = studio.language.value || "English";
   studio.vocalistGender.disabled = isInstrumental;
+  studio.language.disabled = isInstrumental;
   studio.lyricsField.hidden = isInstrumental;
   if (voiceMode === "provided") {
-    studio.lyricsModeBadge.textContent = "Your lyrics";
-    studio.lyrics.placeholder = "Write verses and chorus here…";
-    studio.lyricsNote.textContent = "These exact lyrics are included in the composition brief for Eleven Music.";
+    studio.lyricsModeBadge.textContent = `Your lyrics · ${lang}`;
+    studio.lyrics.placeholder = `Write ${lang} verses and chorus here…`;
+    studio.lyricsNote.textContent = `These exact ${lang} lyrics are included in the composition brief.`;
+    if (studio.redraftLyricsLanguageButton) studio.redraftLyricsLanguageButton.hidden = true;
   } else if (voiceMode === "generated") {
-    studio.lyricsModeBadge.textContent = "Generated from theme";
-    studio.lyrics.placeholder = "Generated lyrics will appear here after Eleven Music creates the track.";
-    studio.lyricsNote.textContent = "Eleven Music writes lyrics from your theme and populates this box when the track is created. Copy, save, or switch to “Use my lyrics” to edit and reuse them.";
+    const hasLyrics = Boolean(studio.lyrics.value.trim());
+    const langChanged = hasLyrics && studioState.lyricsDraftedLanguage && studioState.lyricsDraftedLanguage !== lang;
+    studio.lyricsModeBadge.textContent = langChanged
+      ? `Drafted in ${studioState.lyricsDraftedLanguage} → switch to ${lang}`
+      : `Generated from theme · ${lang}`;
+    studio.lyrics.placeholder = `Click “Draft in ${lang} →” (or “Draft with ElevenLabs” below) to preview ${lang} lyrics, or render directly.`;
+    studio.lyricsNote.textContent = langChanged
+      ? `Language changed to ${lang}. Existing lyrics stay until you click “Redraft in ${lang} →” (or “Draft with ElevenLabs” below).`
+      : hasLyrics
+        ? `Lyrics drafted in ${lang}. Edit them directly or click “Redraft in ${lang} →” to regenerate.`
+        : `Changing Language updates the composition brief. Click “Draft in ${lang} →” (or “Draft with ElevenLabs” below) to write ${lang} lyrics now, or render directly.`;
+    if (studio.redraftLyricsLanguageButton) {
+      studio.redraftLyricsLanguageButton.textContent = hasLyrics ? `Redraft in ${lang} →` : `Draft in ${lang} →`;
+      studio.redraftLyricsLanguageButton.hidden = false;
+    }
   }
 
   studio.prompt.textContent = buildCompositionPrompt();
@@ -3735,7 +3771,7 @@ async function loadSavedProject(projectId) {
     studio.theme.value = project.theme || "";
     studio.vocalMode.value = project.vocalMode || "instrumental";
     studio.vocalistGender.value = project.vocalistGender || "any";
-    studio.language.value = project.lyricLanguage || "English";
+    setSelectLanguageValue(project.lyricLanguage || "English");
     studio.lyrics.value = project.lyrics || "";
 
     studioState.localAnalysis = project.localAnalysis || null;
@@ -5298,6 +5334,13 @@ studio.buildArrangementButton.addEventListener("click", () => {
   updatePromptPreview();
 });
 studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);
+studio.redraftLyricsLanguageButton?.addEventListener("click", draftPlanWithEleven);
+studio.language?.addEventListener("change", () => {
+  if (studio.vocalMode.value === "generated" && studio.lyrics.value.trim()) {
+    const lang = studio.language.value || "English";
+    studioToast(`Language set to ${lang} — click “Redraft in ${lang} →” or “Draft with ElevenLabs” to rewrite the lyrics.`);
+  }
+});
 studio.addBlockButtons.forEach((button) => {
   button.addEventListener("click", () => appendSectionBlock(button.dataset.addRole));
 });

@@ -2632,6 +2632,7 @@ select:disabled {
   flex-wrap: wrap;
   gap: 8px;
 }
+.renderer-legend-actions [hidden] { display: none; }
 .renderer-fieldset legend { font-size: 13px; font-weight: 600; margin: 0; padding: 0; }
 .renderer-options {
   display: grid;
