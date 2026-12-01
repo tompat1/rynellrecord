@@ -5484,6 +5484,21 @@ body.cms-editing [data-cms-key]:focus {
   cursor: wait;
 }
 
+.track-row[data-src] {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.track-row[data-src] input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+@media (max-width: 840px) {
+  .track-row .track-title-editable {
+    pointer-events: none;
+  }
+}
+
 .add-block-chip[hidden] {
   display: none !important;
 }

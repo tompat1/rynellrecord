@@ -3062,6 +3062,26 @@ function bindTrackRowPlayback(row) {
   if (playButton) {
     playButton.addEventListener("click", () => playLibraryRow(row));
   }
+
+  // Mobile: single tap anywhere on the track row plays/toggles it
+  row.addEventListener("click", (event) => {
+    if (!window.matchMedia("(max-width: 840px)").matches) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest("a, input, textarea, .track-play-button, .track-icon-button, .track-download, .track-analyze, .track-delete, .thumb-refresh, .track-progress")) {
+      return;
+    }
+    playLibraryRow(row);
+  });
+
+  // Desktop: double-click anywhere on the track row plays it
+  row.addEventListener("dblclick", (event) => {
+    if (window.matchMedia("(max-width: 840px)").matches) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest("button, a, input, textarea, .track-progress")) return;
+    playLibraryRow(row);
+  });
   const progress = row.querySelector(".track-progress");
   if (progress) {
     progress.addEventListener("click", (event) => {
