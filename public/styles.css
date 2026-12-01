@@ -239,33 +239,86 @@ button { cursor: pointer; }
 }
 
 .theme-switcher {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  height: 36px;
   padding: 3px;
   border-radius: 999px;
-  background: #281B16;
-  border: 1px solid #4A3930;
+  background: #17100C;
+  border: 1px solid rgba(255, 236, 220, 0.13);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.58), 0 1px 0 rgba(255, 240, 224, 0.06);
+  gap: 2px;
+  isolation: isolate;
+}
+.theme-thumb {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  height: calc(100% - 6px);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #FF884B 0%, #FF7028 55%, #F25F16 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 1px rgba(120, 34, 0, 0.38),
+    0 2px 6px rgba(0, 0, 0, 0.38),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+.theme-switcher.is-animated .theme-thumb {
+  transition:
+    transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    width 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    filter 140ms ease;
+}
+.theme-switcher:hover .theme-thumb {
+  filter: brightness(1.05);
+}
+.theme-switcher:active .theme-thumb {
+  filter: brightness(0.96);
 }
 .theme-pill {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 5px 12px;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px 0 8px;
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--on-studio-muted);
-  font-size: 12px;
-  font-weight: 600;
-  transition: background var(--duration-fast), color var(--duration-fast);
+  color: #A89688;
+  font: 600 11.5px var(--font-ui);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 180ms ease;
 }
-.theme-pill svg { width: 14px; height: 14px; flex: none; }
-.theme-pill:hover:not(.is-active) { color: var(--on-studio); }
+.theme-pill:focus { outline: none; }
+.theme-pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.theme-pill:not(.is-active) {
+  width: 28px;
+  padding: 0;
+  gap: 0;
+}
+.theme-pill:not(.is-active) .theme-pill-label {
+  display: none;
+}
+.theme-pill svg { width: 13.5px; height: 13.5px; flex: none; }
+.theme-pill:hover:not(.is-active) { color: #FAF5EC; }
 .theme-pill.is-active {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: transparent;
+  color: #1A110C;
   font-weight: 700;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .picker-icon-button {
@@ -1261,17 +1314,43 @@ select:disabled {
   height: 38px;
   min-height: 38px;
   padding: 0;
-  border: 1px solid var(--accent);
+  border: 1px solid rgba(255, 160, 108, 0.35);
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: linear-gradient(180deg, #FF884B 0%, #FF7028 55%, #F25F16 100%);
+  color: #1A110C;
   flex-shrink: 0;
-  box-shadow: 0 2px 10px rgba(255, 116, 46, 0.28);
-  transition: background var(--duration-fast), transform var(--duration-fast);
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1.5px 1px rgba(120, 34, 0, 0.38),
+    0 2px 8px rgba(255, 116, 46, 0.3),
+    0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 110ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 140ms ease, background 140ms ease, filter 120ms ease;
 }
 .deck-mobile-play-btn:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  filter: brightness(1.05);
+}
+.deck-mobile-play-btn.is-playing {
+  background: linear-gradient(180deg, #E85E18 0%, #FF722A 100%);
+  border-color: rgba(120, 34, 0, 0.45);
+  transform: translateY(0.5px) scale(0.97);
+  box-shadow:
+    inset 0 2px 5px rgba(72, 20, 0, 0.48),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.2),
+    0 0 0 2px rgba(255, 116, 46, 0.22);
+}
+.deck-mobile-play-btn:active,
+.deck-mobile-play-btn.is-playing:active {
+  transform: translateY(1.5px) scale(0.93);
+  filter: brightness(0.95);
+  box-shadow:
+    inset 0 3px 6px rgba(64, 18, 0, 0.56),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.track-play-button:active {
+  transform: translateY(1px) scale(0.96);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.32);
 }
 .deck-mobile-play-btn .icon-play {
   transform: translateX(1px);

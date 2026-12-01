@@ -2440,6 +2440,8 @@ function syncMobileDeckControls() {
   const isPlaying = Boolean(player && !player.paused && !player.ended);
   if (studio.deckMobilePlayButton) {
     studio.deckMobilePlayButton.innerHTML = isPlaying ? ICON_PAUSE_SVG : ICON_PLAY_SVG;
+    studio.deckMobilePlayButton.classList.toggle("is-playing", isPlaying);
+    studio.deckMobilePlayButton.setAttribute("aria-pressed", String(isPlaying));
     studio.deckMobilePlayButton.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
   }
   const cur = player && Number.isFinite(player.currentTime) ? player.currentTime : 0;
@@ -4502,6 +4504,27 @@ function resolveThemeChoice(choice) {
   return systemDarkQuery?.matches ? "studio" : "daylight";
 }
 
+const themeSwitcherEl = document.querySelector("#themeSwitcher");
+if (themeSwitcherEl && !themeSwitcherEl.querySelector(".theme-thumb")) {
+  const thumb = document.createElement("span");
+  thumb.className = "theme-thumb";
+  thumb.setAttribute("aria-hidden", "true");
+  themeSwitcherEl.prepend(thumb);
+}
+
+function positionThemeThumb() {
+  if (!themeSwitcherEl) return;
+  const thumb = themeSwitcherEl.querySelector(".theme-thumb");
+  const activeBtn = themeSwitcherEl.querySelector(".theme-pill.is-active");
+  if (!thumb || !activeBtn) return;
+  const x = activeBtn.offsetLeft;
+  const w = activeBtn.offsetWidth;
+  if (w > 0) {
+    thumb.style.width = `${w}px`;
+    thumb.style.transform = `translateX(${x}px)`;
+  }
+}
+
 function applyTheme(choice, { savePref = true } = {}) {
   const pref = choice === "studio" || choice === "daylight" || choice === "auto" ? choice : "daylight";
   studioState.themePreference = pref;
@@ -4512,6 +4535,8 @@ function applyTheme(choice, { savePref = true } = {}) {
     pill.classList.toggle("is-active", active);
     pill.setAttribute("aria-pressed", String(active));
   });
+  positionThemeThumb();
+  window.requestAnimationFrame(positionThemeThumb);
   if (savePref) {
     try {
       window.localStorage.setItem("rynell.theme", pref);
@@ -4528,13 +4553,27 @@ systemDarkQuery?.addEventListener("change", () => {
 });
 
 themePills.forEach((pill) => {
-  pill.addEventListener("click", () => applyTheme(pill.dataset.themeChoice));
+  pill.addEventListener("click", () => {
+    const current = document.documentElement.dataset.theme === "studio" ? "studio" : "daylight";
+    const clicked = pill.dataset.themeChoice;
+    // Act like a true toggle: clicking anywhere flips between Studio & Daylight
+    const next = clicked === current ? (current === "studio" ? "daylight" : "studio") : clicked;
+    applyTheme(next);
+  });
 });
 try {
   applyTheme(window.localStorage.getItem("rynell.theme") || "auto", { savePref: false });
 } catch {
   applyTheme("daylight", { savePref: false });
 }
+window.requestAnimationFrame(() => {
+  positionThemeThumb();
+  window.requestAnimationFrame(() => {
+    themeSwitcherEl?.classList.add("is-animated");
+  });
+});
+window.addEventListener("resize", positionThemeThumb);
+document.fonts?.ready?.then(positionThemeThumb);
 
 // --- Recorder Merch Store (14 unique products, 55 colorway WebP photos), Zoom/Pan Lightbox & Checkout Bag ---
 const MERCH_CATALOG = [
