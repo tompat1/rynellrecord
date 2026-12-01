@@ -2903,6 +2903,21 @@ function ensureTrackActionIcons(row) {
   else row.append(actions);
 }
 
+function canEditTrackRow(row) {
+  const user = studioState.currentUser;
+  if (!user || !row) return false;
+  if (user.role === "admin") return true;
+  if (!row.classList.contains("is-saved")) return false;
+  const ownerId = row.dataset.ownerId || "";
+  return Boolean(ownerId && ownerId === user.id);
+}
+
+function syncLibraryEditPermissions() {
+  document.querySelectorAll("#sourceLibrary .track-row").forEach((row) => {
+    row.classList.toggle("is-edit-locked", !canEditTrackRow(row));
+  });
+}
+
 function openMobileTrackSheet(row) {
   const dialog = document.querySelector("#mobileTrackActionsDialog");
   const thumbEl = document.querySelector("#trackSheetThumb");
@@ -2953,7 +2968,8 @@ function openMobileTrackSheet(row) {
   const dlLink = row.querySelector(".track-download");
   if (dlLink) addAction("Download audio", () => dlLink.click());
 
-  const renameTrigger = row.querySelector(".track-title-editable");
+  const editable = canEditTrackRow(row);
+  const renameTrigger = editable ? row.querySelector(".track-title-editable") : null;
   if (renameTrigger) {
     addAction("Rename track", () => {
       const current = row.querySelector(".track-title strong")?.textContent?.trim() || "";
@@ -2969,10 +2985,10 @@ function openMobileTrackSheet(row) {
     });
   }
 
-  const refreshThumbBtn = row.querySelector(".thumb-refresh");
+  const refreshThumbBtn = editable ? row.querySelector(".thumb-refresh") : null;
   if (refreshThumbBtn) addAction("Regenerate cover art ↻", () => refreshThumbBtn.click());
 
-  const deleteBtn = row.querySelector(".track-delete");
+  const deleteBtn = editable ? row.querySelector(".track-delete") : null;
   if (deleteBtn) addAction("Delete from library", () => deleteBtn.click(), "is-danger");
 
   actionsEl.replaceChildren(...actionNodes);
@@ -3396,6 +3412,8 @@ function renderSavedLibrary() {
     const item = document.createElement("li");
     item.className = "track-row is-saved";
     item.dataset.src = track.url;
+    item.dataset.ownerId = track.userId || "";
+    item.classList.toggle("is-edit-locked", !canEditTrackRow(item));
     const num = document.createElement("span");
     num.className = "track-number";
     num.textContent = String(index + 1).padStart(2, "0");
@@ -4240,29 +4258,48 @@ function syncHeaderTrackCount() {
   // Bag count is handled by renderMerchBag().
 }
 
-// --- Picker-style Theme Switcher (Studio / Daylight) ---
-function applyTheme(choice) {
-  const theme = choice === "studio" ? "studio" : "daylight";
+// --- Picker-style Theme Switcher (Studio / Daylight / Automatic) ---
+const systemDarkQuery = typeof window.matchMedia === "function"
+  ? window.matchMedia("(prefers-color-scheme: dark)")
+  : null;
+
+function resolveThemeChoice(choice) {
+  if (choice === "studio" || choice === "daylight") return choice;
+  return systemDarkQuery?.matches ? "studio" : "daylight";
+}
+
+function applyTheme(choice, { savePref = true } = {}) {
+  const pref = choice === "studio" || choice === "daylight" || choice === "auto" ? choice : "daylight";
+  studioState.themePreference = pref;
+  const theme = resolveThemeChoice(pref);
   document.documentElement.dataset.theme = theme;
   themePills.forEach((pill) => {
     const active = pill.dataset.themeChoice === theme;
     pill.classList.toggle("is-active", active);
     pill.setAttribute("aria-pressed", String(active));
   });
-  try {
-    window.localStorage.setItem("rynell.theme", theme);
-  } catch {
-    // Ignore storage restrictions.
+  if (savePref) {
+    try {
+      window.localStorage.setItem("rynell.theme", pref);
+    } catch {
+      // Ignore storage restrictions.
+    }
   }
 }
+
+systemDarkQuery?.addEventListener("change", () => {
+  if (studioState.themePreference === "auto") {
+    applyTheme("auto", { savePref: false });
+  }
+});
 
 themePills.forEach((pill) => {
   pill.addEventListener("click", () => applyTheme(pill.dataset.themeChoice));
 });
 try {
-  applyTheme(window.localStorage.getItem("rynell.theme") || "daylight");
+  applyTheme(window.localStorage.getItem("rynell.theme") || "auto", { savePref: false });
 } catch {
-  applyTheme("daylight");
+  applyTheme("daylight", { savePref: false });
 }
 
 // --- Recorder Merch Store (14 unique products, 55 colorway WebP photos), Zoom/Pan Lightbox & Checkout Bag ---
@@ -8027,14 +8064,235 @@ function initAccountAuth() {
   const changePwSuccess = document.querySelector("#authChangePwSuccess");
   const changePwSubmitBtn = document.querySelector("#authChangePwSubmitButton");
   const avatarEl = document.querySelector("#authProfileAvatar");
+  const avatarImgEl = document.querySelector("#authProfileAvatarImg");
+  const avatarRefreshBtn = document.querySelector("#authAvatarRefreshButton");
+  const headerAvatarImg = document.querySelector("#headerAccountAvatar");
+  const headerAvatarSvg = document.querySelector("#headerAccountSvg");
+  const avatarPreviewBar = document.querySelector("#authAvatarPreviewBar");
+  const acceptAvatarBtn = document.querySelector("#authAcceptAvatarButton");
+  const retryAvatarBtn = document.querySelector("#authRetryAvatarButton");
+  const cancelAvatarBtn = document.querySelector("#authCancelAvatarButton");
   const profileNameEl = document.querySelector("#authProfileName");
+  const profileArtistLabel = document.querySelector("#authProfileArtistLabel");
   const profileEmailEl = document.querySelector("#authProfileEmail");
   const profileRoleEl = document.querySelector("#authProfileRole");
+  const profileForm = document.querySelector("#authProfileForm");
+  const profileNameInput = document.querySelector("#authProfileNameInput");
+  const artistNameInput = document.querySelector("#authArtistNameInput");
+  const bioInput = document.querySelector("#authBioInput");
+  const themeButtons = [...document.querySelectorAll("#authThemeSegmented [data-theme-pref]")];
+  const generateAvatarBtn = document.querySelector("#authGenerateAvatarButton");
+  const generateIdentityBtn = document.querySelector("#authGenerateIdentityButton");
+  const saveProfileBtn = document.querySelector("#authSaveProfileButton");
+  const profileErrorEl = document.querySelector("#authProfileError");
+  const profileSuccessEl = document.querySelector("#authProfileSuccess");
+  const adminCmsBox = document.querySelector("#authAdminCmsBox");
+  const toggleCmsBtn = document.querySelector("#authToggleCmsButton");
   const logoutBtn = document.querySelector("#authLogoutButton");
   if (!dialog || !openBtn || !form) return;
 
   let authMode = "login";
   let pendingResetToken = "";
+  let selectedThemePref = "auto";
+  let pendingAvatarPreview = null; // { avatarMediaId, avatarUrl }
+
+  const setThemePrefUi = (pref) => {
+    selectedThemePref = pref === "studio" || pref === "daylight" ? pref : "auto";
+    themeButtons.forEach((btn) => {
+      const active = btn.dataset.themePref === selectedThemePref;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  };
+  themeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setThemePrefUi(btn.dataset.themePref);
+      applyTheme(selectedThemePref, { savePref: false });
+    });
+  });
+
+  const renderAvatarPreviewState = () => {
+    const user = studioState.currentUser;
+    const activeUrl = pendingAvatarPreview?.avatarUrl || user?.avatarUrl || "";
+    if (avatarImgEl) {
+      if (activeUrl) {
+        avatarImgEl.src = activeUrl;
+        avatarImgEl.hidden = false;
+      } else {
+        avatarImgEl.removeAttribute("src");
+        avatarImgEl.hidden = true;
+      }
+    }
+    if (headerAvatarImg && headerAvatarSvg) {
+      const headerUrl = user?.avatarUrl || "";
+      if (headerUrl) {
+        headerAvatarImg.src = headerUrl;
+        headerAvatarImg.hidden = false;
+        headerAvatarSvg.hidden = true;
+      } else {
+        headerAvatarImg.removeAttribute("src");
+        headerAvatarImg.hidden = true;
+        headerAvatarSvg.hidden = false;
+      }
+    }
+    if (avatarPreviewBar) avatarPreviewBar.hidden = !pendingAvatarPreview;
+  };
+
+  const requestNewAvatarPreview = async () => {
+    setBanner(profileErrorEl, "");
+    setBanner(profileSuccessEl, "");
+    const origBtnText = generateAvatarBtn?.textContent || "Generate AI avatar";
+    if (generateAvatarBtn) {
+      generateAvatarBtn.disabled = true;
+      generateAvatarBtn.classList.add("is-loading");
+      generateAvatarBtn.textContent = "Generating…";
+    }
+    if (avatarRefreshBtn) {
+      avatarRefreshBtn.disabled = true;
+      avatarRefreshBtn.classList.add("is-busy");
+    }
+    if (retryAvatarBtn) retryAvatarBtn.disabled = true;
+    try {
+      const res = await fetch("/api/account/avatar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preview: true,
+          artistName: (artistNameInput?.value || "").trim(),
+          bio: (bioInput?.value || "").trim(),
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Avatar generation failed (${res.status})`);
+      pendingAvatarPreview = {
+        avatarMediaId: payload.avatarMediaId,
+        avatarUrl: payload.avatarUrl,
+      };
+      renderAvatarPreviewState();
+      studioToast("AI avatar preview ready — click Keep avatar or Try another.");
+    } catch (error) {
+      setBanner(profileErrorEl, error.message || "Could not generate AI avatar.");
+    } finally {
+      if (generateAvatarBtn) {
+        generateAvatarBtn.disabled = false;
+        generateAvatarBtn.classList.remove("is-loading");
+        generateAvatarBtn.textContent = origBtnText;
+      }
+      if (avatarRefreshBtn) {
+        avatarRefreshBtn.disabled = false;
+        avatarRefreshBtn.classList.remove("is-busy");
+      }
+      if (retryAvatarBtn) retryAvatarBtn.disabled = false;
+    }
+  };
+
+  generateAvatarBtn?.addEventListener("click", requestNewAvatarPreview);
+  avatarRefreshBtn?.addEventListener("click", requestNewAvatarPreview);
+  retryAvatarBtn?.addEventListener("click", requestNewAvatarPreview);
+  cancelAvatarBtn?.addEventListener("click", () => {
+    pendingAvatarPreview = null;
+    renderAvatarPreviewState();
+  });
+  acceptAvatarBtn?.addEventListener("click", async () => {
+    if (!pendingAvatarPreview?.avatarMediaId) return;
+    acceptAvatarBtn.disabled = true;
+    acceptAvatarBtn.classList.add("is-loading");
+    try {
+      const res = await fetch("/api/account/avatar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acceptAvatarMediaId: pendingAvatarPreview.avatarMediaId }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Could not save avatar (${res.status})`);
+      if (payload.user) studioState.currentUser = payload.user;
+      pendingAvatarPreview = null;
+      renderAvatarPreviewState();
+      setBanner(profileSuccessEl, "Avatar saved to your Cloudflare D1 profile.");
+      studioToast("New AI avatar saved.");
+    } catch (error) {
+      setBanner(profileErrorEl, error.message || "Could not save avatar.");
+    } finally {
+      acceptAvatarBtn.disabled = false;
+      acceptAvatarBtn.classList.remove("is-loading");
+    }
+  });
+
+  generateIdentityBtn?.addEventListener("click", async () => {
+    setBanner(profileErrorEl, "");
+    setBanner(profileSuccessEl, "");
+    const origText = generateIdentityBtn.textContent;
+    generateIdentityBtn.disabled = true;
+    generateIdentityBtn.classList.add("is-loading");
+    generateIdentityBtn.textContent = "Generating…";
+    try {
+      const res = await fetch("/api/account/generate-identity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: (profileNameInput?.value || studioState.currentUser?.name || "").trim(),
+          vibe: (bioInput?.value || "").trim(),
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Could not generate identity (${res.status})`);
+      if (artistNameInput && payload.artistName) artistNameInput.value = payload.artistName;
+      if (bioInput && payload.bio) bioInput.value = payload.bio;
+      setBanner(profileSuccessEl, "Generated a new artist name & bio — click Save profile to keep it.");
+    } catch (error) {
+      setBanner(profileErrorEl, error.message || "Could not generate artist name & bio.");
+    } finally {
+      generateIdentityBtn.disabled = false;
+      generateIdentityBtn.classList.remove("is-loading");
+      generateIdentityBtn.textContent = origText;
+    }
+  });
+
+  profileForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setBanner(profileErrorEl, "");
+    setBanner(profileSuccessEl, "");
+    const origText = saveProfileBtn?.textContent || "Save profile";
+    if (saveProfileBtn) {
+      saveProfileBtn.disabled = true;
+      saveProfileBtn.classList.add("is-loading");
+      saveProfileBtn.textContent = "Saving…";
+    }
+    try {
+      const res = await fetch("/api/account/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: (profileNameInput?.value || "").trim(),
+          artistName: (artistNameInput?.value || "").trim(),
+          bio: (bioInput?.value || "").trim(),
+          themePreference: selectedThemePref,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Could not save profile (${res.status})`);
+      if (payload.user) {
+        studioState.currentUser = payload.user;
+        applyTheme(payload.user.themePreference || "auto");
+      }
+      syncAuthUi();
+      setBanner(profileSuccessEl, "Profile saved to Cloudflare D1.");
+      studioToast("Account profile saved.");
+    } catch (error) {
+      setBanner(profileErrorEl, error.message || "Could not save profile.");
+    } finally {
+      if (saveProfileBtn) {
+        saveProfileBtn.disabled = false;
+        saveProfileBtn.classList.remove("is-loading");
+        saveProfileBtn.textContent = origText;
+      }
+    }
+  });
+
+  toggleCmsBtn?.addEventListener("click", () => {
+    closeModal();
+    window.toggleRecorderCmsEditMode?.();
+  });
 
   const setBanner = (el, msg) => {
     if (!el) return;
@@ -8088,7 +8346,7 @@ function initAccountAuth() {
     if (signedIn) {
       showAuthPane("profile");
       if (titleEl) titleEl.textContent = "Your account";
-      const initials = (user.name || user.email || "U")
+      const initials = (user.artistName || user.name || user.email || "U")
         .split(/\s+/)
         .filter(Boolean)
         .slice(0, 2)
@@ -8096,16 +8354,33 @@ function initAccountAuth() {
         .join("");
       if (avatarEl) avatarEl.textContent = initials || "R";
       if (profileNameEl) profileNameEl.textContent = user.name || "Creator";
+      if (profileArtistLabel) {
+        profileArtistLabel.textContent = user.artistName ? `Artist · ${user.artistName}` : "";
+        profileArtistLabel.hidden = !user.artistName;
+      }
       if (profileEmailEl) profileEmailEl.textContent = user.email || "";
       if (profileRoleEl) {
         profileRoleEl.textContent = isAdmin
-          ? "Admin · Music rendering enabled"
-          : "Member · View, capture & study (admin required to render)";
+          ? "Admin · Music rendering & Light CMS enabled"
+          : "Member · Manage your own library tracks & profile";
         profileRoleEl.classList.toggle("is-admin", isAdmin);
       }
+      if (profileNameInput && document.activeElement !== profileNameInput) profileNameInput.value = user.name || "";
+      if (artistNameInput && document.activeElement !== artistNameInput) artistNameInput.value = user.artistName || "";
+      if (bioInput && document.activeElement !== bioInput) bioInput.value = user.bio || "";
+      if (user.themePreference) {
+        setThemePrefUi(user.themePreference);
+        applyTheme(user.themePreference, { savePref: true });
+      }
+      if (adminCmsBox) adminCmsBox.hidden = !isAdmin;
     } else if (!pendingResetToken) {
+      pendingAvatarPreview = null;
+      if (adminCmsBox) adminCmsBox.hidden = true;
       setAuthMode(authMode);
     }
+    renderAvatarPreviewState();
+    syncLibraryEditPermissions();
+    window.syncRecorderCmsUi?.();
     updateRendererInterface();
   };
 
@@ -8343,6 +8618,195 @@ function initAccountAuth() {
   syncAuthUi();
 }
 
+function initLightCms() {
+  const headerToggle = document.querySelector("#headerCmsEditButton");
+  const toolbar = document.querySelector("#cmsToolbar");
+  const dirtyLabel = document.querySelector("#cmsDirtyCount");
+  const saveBtn = document.querySelector("#cmsSaveButton");
+  const resetBtn = document.querySelector("#cmsResetButton");
+  const exitBtn = document.querySelector("#cmsExitButton");
+
+  const defaultCopy = new Map();
+  const savedCopy = new Map();
+  const dirtyKeys = new Set();
+  let editMode = false;
+
+  // Auto-tag key headlines, eyebrows, lead paragraphs, slogans & section headers with stable CMS keys
+  const discoverEditableNodes = () => {
+    const selectors = [
+      ".brand-tagline",
+      ".sidebar-quote",
+      ".app-footer span",
+      ".page-head .eyebrow",
+      ".page-head h1",
+      ".page-head h2",
+      ".page-head .lead",
+      ".card-panel > .eyebrow",
+      ".card-panel > h3",
+      ".card-panel > p",
+      ".section-head .eyebrow",
+      ".section-head h2",
+      ".section-head h3",
+      ".saved-library-header .eyebrow",
+      ".saved-library-header h2",
+      ".saved-library-header h3",
+      ".compose-hero .eyebrow",
+      ".compose-hero h2",
+      ".compose-hero .lead",
+      ".merch-hero .eyebrow",
+      ".merch-hero h2",
+      ".merch-hero .lead",
+    ];
+    const seen = new Set();
+    let idx = 0;
+    document.querySelectorAll(selectors.join(", ")).forEach((el) => {
+      if (seen.has(el)) return;
+      if (el.closest("dialog, .cms-toolbar, .now-playing-stage, .track-list, .saved-track-list")) return;
+      if (el.children.length > 0) return; // Keep only pure text nodes so we never corrupt nested icons/buttons
+      const text = (el.textContent || "").trim();
+      if (!text) return;
+      seen.add(el);
+      idx += 1;
+      const slug = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || `node-${idx}`;
+      const viewScope = el.closest("[data-view]")?.dataset.view || "global";
+      const key = el.dataset.cmsKey || `${viewScope}.${el.tagName.toLowerCase()}.${idx}.${slug}`;
+      el.dataset.cmsKey = key;
+      if (!defaultCopy.has(key)) defaultCopy.set(key, text);
+    });
+  };
+
+  const applySavedCopy = () => {
+    document.querySelectorAll("[data-cms-key]").forEach((el) => {
+      const key = el.dataset.cmsKey;
+      if (savedCopy.has(key)) {
+        el.textContent = savedCopy.get(key);
+      } else if (defaultCopy.has(key)) {
+        el.textContent = defaultCopy.get(key);
+      }
+    });
+  };
+
+  const updateDirtyBanner = () => {
+    if (!dirtyLabel) return;
+    dirtyLabel.textContent = dirtyKeys.size > 0
+      ? `${dirtyKeys.size} unsaved ${dirtyKeys.size === 1 ? "change" : "changes"}`
+      : "Click any highlighted headline or copy to edit";
+  };
+
+  const setEditMode = (next) => {
+    const isAdmin = studioState.currentUser?.role === "admin";
+    editMode = Boolean(next && isAdmin);
+    document.body.classList.toggle("cms-editing", editMode);
+    if (toolbar) toolbar.hidden = !editMode;
+    if (headerToggle) {
+      headerToggle.classList.toggle("is-active", editMode);
+      headerToggle.setAttribute("aria-pressed", String(editMode));
+    }
+    document.querySelectorAll("[data-cms-key]").forEach((el) => {
+      if (editMode) {
+        el.setAttribute("contenteditable", "true");
+        el.setAttribute("spellcheck", "true");
+      } else {
+        el.removeAttribute("contenteditable");
+        el.removeAttribute("spellcheck");
+      }
+    });
+    updateDirtyBanner();
+  };
+
+  const syncCmsUi = () => {
+    const isAdmin = studioState.currentUser?.role === "admin";
+    if (headerToggle) headerToggle.hidden = !isAdmin;
+    if (!isAdmin && editMode) setEditMode(false);
+  };
+
+  document.addEventListener("input", (event) => {
+    if (!editMode) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !target.dataset.cmsKey) return;
+    dirtyKeys.add(target.dataset.cmsKey);
+    updateDirtyBanner();
+  });
+
+  headerToggle?.addEventListener("click", () => setEditMode(!editMode));
+  exitBtn?.addEventListener("click", () => setEditMode(false));
+
+  saveBtn?.addEventListener("click", async () => {
+    if (!dirtyKeys.size) {
+      studioToast("No unsaved CMS edits.");
+      return;
+    }
+    const entries = {};
+    dirtyKeys.forEach((key) => {
+      const el = document.querySelector(`[data-cms-key="${CSS.escape(key)}"]`);
+      if (el) entries[key] = (el.textContent || "").trim();
+    });
+    const origText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.classList.add("is-loading");
+    saveBtn.textContent = "Saving…";
+    try {
+      const res = await fetch("/api/cms", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `CMS save failed (${res.status})`);
+      savedCopy.clear();
+      for (const [k, v] of Object.entries(payload.entries || entries)) {
+        savedCopy.set(k, v);
+      }
+      dirtyKeys.clear();
+      updateDirtyBanner();
+      studioToast(`Saved ${Object.keys(entries).length} copy update(s) to Cloudflare D1.`);
+    } catch (error) {
+      studioToast(error.message || "Could not save CMS edits.");
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.classList.remove("is-loading");
+      saveBtn.textContent = origText;
+    }
+  });
+
+  resetBtn?.addEventListener("click", async () => {
+    if (!window.confirm("Reset all customized page headlines and copy back to Recorder defaults?")) return;
+    resetBtn.disabled = true;
+    resetBtn.classList.add("is-loading");
+    try {
+      const res = await fetch("/api/cms", { method: "DELETE" });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Reset failed (${res.status})`);
+      savedCopy.clear();
+      dirtyKeys.clear();
+      applySavedCopy();
+      updateDirtyBanner();
+      studioToast("Page copy restored to defaults.");
+    } catch (error) {
+      studioToast(error.message || "Could not reset CMS copy.");
+    } finally {
+      resetBtn.disabled = false;
+      resetBtn.classList.remove("is-loading");
+    }
+  });
+
+  window.syncRecorderCmsUi = syncCmsUi;
+  window.toggleRecorderCmsEditMode = () => setEditMode(!editMode);
+
+  discoverEditableNodes();
+  syncCmsUi();
+  fetch("/api/cms")
+    .then((res) => (res.ok ? res.json() : null))
+    .then((payload) => {
+      if (!payload?.entries) return;
+      for (const [k, v] of Object.entries(payload.entries)) {
+        savedCopy.set(k, v);
+      }
+      applySavedCopy();
+    })
+    .catch(() => {});
+}
+
 if (studio.sourceTrackList) {
   studioState.defaultTrackListHtml = studio.sourceTrackList.innerHTML;
 }
@@ -8352,8 +8816,10 @@ initNowPlayingStage();
 initSettingsPanel();
 initGlobalPlaybackShortcuts();
 initCaptureHistory();
+initLightCms();
 initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
+syncLibraryEditPermissions();
 handleSharedTrackDeepLink();
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();

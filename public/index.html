@@ -61,8 +61,14 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
 
+        <button class="cms-header-toggle" id="headerCmsEditButton" type="button" aria-pressed="false" title="Edit page copy (Admin Light CMS)" hidden>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Edit page</span>
+        </button>
+
         <button class="picker-icon-button picker-account-button" id="headerAccountButton" type="button" aria-label="Account and sign in" title="Sign in / Account">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6" fill="currentColor"/><path d="M5.5 19.2c.6-3.3 3.2-5.2 6.5-5.2s5.9 1.9 6.5 5.2" fill="currentColor"/></svg>
+          <img class="header-account-avatar" id="headerAccountAvatar" src="" alt="" width="36" height="36" hidden />
+          <svg class="header-account-svg" id="headerAccountSvg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6" fill="currentColor"/><path d="M5.5 19.2c.6-3.3 3.2-5.2 6.5-5.2s5.9 1.9 6.5 5.2" fill="currentColor"/></svg>
           <span class="account-status-dot" id="headerAccountDot" hidden></span>
         </button>
 
@@ -1642,12 +1648,72 @@
           <!-- Signed-in profile view -->
           <div id="authSignedInView" hidden>
             <div class="auth-profile-card">
-              <div class="auth-avatar" id="authProfileAvatar">TR</div>
+              <div class="auth-avatar-wrap">
+                <div class="auth-avatar" id="authProfileAvatar">TR</div>
+                <img class="auth-avatar-img" id="authProfileAvatarImg" src="" alt="Your profile avatar" width="64" height="64" hidden />
+                <button class="auth-avatar-refresh" id="authAvatarRefreshButton" type="button" title="Generate new AI avatar" aria-label="Generate new AI avatar">↻</button>
+              </div>
               <div class="auth-profile-meta">
                 <strong id="authProfileName">Account</strong>
+                <span class="auth-artist-subtitle" id="authProfileArtistLabel" hidden></span>
                 <span id="authProfileEmail">you@rynell.app</span>
                 <span class="auth-role-badge" id="authProfileRole">Admin · Music rendering enabled</span>
               </div>
+            </div>
+
+            <div class="auth-avatar-preview-bar" id="authAvatarPreviewBar" hidden>
+              <span>New AI avatar preview</span>
+              <div class="auth-avatar-preview-actions">
+                <button class="field-action-button is-accent" id="authAcceptAvatarButton" type="button">Keep avatar</button>
+                <button class="field-action-button" id="authRetryAvatarButton" type="button">Try another</button>
+                <button class="field-action-button" id="authCancelAvatarButton" type="button">Cancel</button>
+              </div>
+            </div>
+
+            <form class="auth-form auth-profile-form" id="authProfileForm">
+              <div class="auth-identity-head">
+                <span class="micro-label">Artist Identity &amp; Profile</span>
+                <div class="auth-identity-ai-actions">
+                  <button class="field-action-button" id="authGenerateAvatarButton" type="button">Generate AI avatar</button>
+                  <button class="field-action-button is-accent" id="authGenerateIdentityButton" type="button">AI name &amp; bio</button>
+                </div>
+              </div>
+
+              <label class="field-label" for="authProfileNameInput">
+                <span>Display name</span>
+                <input id="authProfileNameInput" type="text" maxlength="80" placeholder="Your name" autocomplete="name" />
+              </label>
+
+              <label class="field-label" for="authArtistNameInput">
+                <span>Artist name</span>
+                <input id="authArtistNameInput" type="text" maxlength="80" placeholder="e.g. Vesper Loom, Sol Wire…" />
+              </label>
+
+              <label class="field-label" for="authBioInput">
+                <span>Short bio</span>
+                <textarea id="authBioInput" rows="3" maxlength="280" placeholder="A short line about your sound, instruments, or atmosphere…"></textarea>
+              </label>
+
+              <div class="field-label">
+                <span>Default theme</span>
+                <div class="auth-theme-segmented" id="authThemeSegmented" role="radiogroup" aria-label="Default color theme">
+                  <button class="auth-theme-option" type="button" data-theme-pref="studio" aria-pressed="false">Dark</button>
+                  <button class="auth-theme-option" type="button" data-theme-pref="daylight" aria-pressed="false">Light</button>
+                  <button class="auth-theme-option is-active" type="button" data-theme-pref="auto" aria-pressed="true">Automatic</button>
+                </div>
+              </div>
+
+              <p class="auth-error" id="authProfileError" role="alert" hidden></p>
+              <p class="auth-success" id="authProfileSuccess" role="status" hidden></p>
+              <button class="btn btn-primary auth-submit" id="authSaveProfileButton" type="submit">Save profile</button>
+            </form>
+
+            <div class="auth-admin-cms-box" id="authAdminCmsBox" hidden>
+              <div>
+                <strong>Light CMS · Page Copy</strong>
+                <span>Edit headlines, eyebrows, and copy directly on the page and save to Cloudflare D1.</span>
+              </div>
+              <button class="field-action-button is-accent" id="authToggleCmsButton" type="button">Edit page copy</button>
             </div>
 
             <details class="auth-change-pw">
@@ -1688,6 +1754,20 @@
           <div class="track-sheet-actions" id="trackSheetActions"></div>
         </div>
       </dialog>
+
+      <!-- Admin-Only Light CMS Floating Toolbar -->
+      <div class="cms-toolbar" id="cmsToolbar" role="region" aria-label="Light CMS editor toolbar" hidden>
+        <div class="cms-toolbar-status">
+          <span class="cms-dot" aria-hidden="true"></span>
+          <strong>CMS Edit Mode</strong>
+          <span id="cmsDirtyCount">Click any highlighted headline or copy to edit</span>
+        </div>
+        <div class="cms-toolbar-actions">
+          <button class="field-action-button is-accent" id="cmsSaveButton" type="button">Save to D1</button>
+          <button class="field-action-button" id="cmsResetButton" type="button">Reset defaults</button>
+          <button class="field-action-button" id="cmsExitButton" type="button">Done</button>
+        </div>
+      </div>
 
       <footer class="app-footer">
         <span>Keep the passing sound.</span>

@@ -168,6 +168,86 @@ async function generateTrackThumbnail(env, filenameOrTitle, customFilename = nul
   }
 }
 
+const AVATAR_VARIATIONS = [
+  "editorial analog studio portrait silhouette in warm amber tungsten light, tactile 35mm film grain, minimalist dark background",
+  "Nordic twilight artist portrait atmosphere, warm vermilion rim light, subtle vinyl studio glow, painterly editorial photography",
+  "poetic minimalist musician avatar, moody candlelight and warm mahogany shadows, analog Leica M6 aesthetic",
+  "atmospheric sound designer portrait in dusk studio light, warm copper highlights and deep charcoal shadows, soft film bokeh",
+  "Nordic folk-electronic artist aesthetic, misty pine light and warm amber glow, sculptural minimalist portrait",
+];
+
+async function generateUserAvatar(env, seedName, bioHint = "", customFilename = null) {
+  if (!env.AI || !env.DB) return null;
+  const cleanName = String(seedName || "Independent Musician").trim().slice(0, 80);
+  const cleanBio = String(bioHint || "").trim().slice(0, 140);
+  const style = AVATAR_VARIATIONS[crypto.getRandomValues(new Uint32Array(1))[0] % AVATAR_VARIATIONS.length];
+  const prompt = `Square artist profile avatar inspired by "${cleanName}"${cleanBio ? ` (${cleanBio})` : ""}. ${style}, square centered composition, no text, no letters, no watermark.`;
+  try {
+    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
+    let bytes = null;
+    if (result && typeof result.image === "string") {
+      bytes = base64ToBytes(result.image);
+    } else if (result instanceof Uint8Array) {
+      bytes = result;
+    } else if (result instanceof ArrayBuffer) {
+      bytes = new Uint8Array(result);
+    } else if (result && typeof result.getReader === "function") {
+      bytes = new Uint8Array(await new Response(result).arrayBuffer());
+    }
+    if (!bytes || !bytes.byteLength) return null;
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48) || "artist";
+    const stored = await storeMediaBytes(env.DB, bytes, customFilename || `avatar-${slug}.jpg`, "image/jpeg");
+    return stored.id;
+  } catch {
+    return null;
+  }
+}
+
+async function generateArtistIdentity(env, displayName, vibeHint = "", trackTitles = []) {
+  const cleanName = String(displayName || "").trim();
+  const cleanVibe = String(vibeHint || "").trim();
+  const tracksLine = trackTitles.length ? `Recent tracks: ${trackTitles.slice(0, 6).join(", ")}.` : "";
+  if (env.AI) {
+    try {
+      const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a music brand director for an independent studio app called Recorder. Return ONLY valid JSON with keys \"artistName\" (2-3 words max, evocative and original) and \"bio\" (1-2 concise sentences, max 200 characters, warm editorial voice, no clichés or hashtags).",
+          },
+          {
+            role: "user",
+            content: `Create a memorable artist name and short bio for a creator.${cleanName ? ` Real/display name: ${cleanName}.` : ""}${cleanVibe ? ` Musical vibe: ${cleanVibe}.` : ""} ${tracksLine}`.trim(),
+          },
+        ],
+        max_tokens: 180,
+      });
+      const rawText = String(response?.response || response?.text || "").trim();
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        const artistName = String(parsed.artistName || parsed.artist_name || "").trim().slice(0, 80);
+        const bio = String(parsed.bio || "").trim().slice(0, 260);
+        if (artistName && bio) {
+          return { artistName, bio, provider: "cloudflare-workers-ai" };
+        }
+      }
+    } catch {
+      // Fall back to curated generator below.
+    }
+  }
+  const prefixes = ["North", "Vesper", "Klang", "Sol", "Tinder", "Fjord", "Cinder", "Still"];
+  const suffixes = ["Tape", "Wire", "Loom", "Signal", "Drift", "Choir", "Bell", "Craft"];
+  const pick = (arr) => arr[crypto.getRandomValues(new Uint32Array(1))[0] % arr.length];
+  const baseWord = cleanName.split(/\s+/)[0];
+  const artistName = baseWord && baseWord.length >= 3 ? `${baseWord} ${pick(suffixes)}` : `${pick(prefixes)} ${pick(suffixes)}`;
+  const bio = cleanVibe
+    ? `Sound maker sketching ${cleanVibe.toLowerCase()} textures, field fragments, and late-night arrangements in Recorder.`
+    : "Independent sound maker turning passing melodies, room tone, and analog sketches into finished arrangements.";
+  return { artistName: artistName.slice(0, 80), bio: bio.slice(0, 260), provider: "local-fallback" };
+}
+
 function isSafePublicHttpUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
@@ -444,6 +524,10 @@ async function ensureAuthTables(db) {
       password_hash TEXT NOT NULL,
       password_salt TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'member',
+      artist_name TEXT NOT NULL DEFAULT '',
+      bio TEXT NOT NULL DEFAULT '',
+      avatar_media_id TEXT,
+      theme_preference TEXT NOT NULL DEFAULT 'auto',
       created_at TEXT NOT NULL
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
@@ -463,7 +547,28 @@ async function ensureAuthTables(db) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_password_resets_user_id ON password_resets(user_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS site_content (
+      content_key TEXT PRIMARY KEY,
+      text_value TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT NOT NULL DEFAULT ''
+    )`),
   ]);
+  // Idempotent column migrations for existing D1 databases
+  const alterStatements = [
+    "ALTER TABLE users ADD COLUMN artist_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN avatar_media_id TEXT",
+    "ALTER TABLE users ADD COLUMN theme_preference TEXT NOT NULL DEFAULT 'auto'",
+    "ALTER TABLE library_tracks ADD COLUMN user_id TEXT",
+  ];
+  for (const sql of alterStatements) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      // Column already exists.
+    }
+  }
   authSchemaReady = true;
 }
 
@@ -535,10 +640,16 @@ function buildSessionCookie(token, requestUrl, maxAge = SESSION_TTL_SECONDS) {
 function serializeUser(row) {
   if (!row) return null;
   const role = row.role === "admin" ? "admin" : "member";
+  const pref = row.theme_preference === "studio" || row.theme_preference === "daylight" ? row.theme_preference : "auto";
   return {
     id: row.id,
     email: row.email,
     name: row.name,
+    artistName: row.artist_name || "",
+    bio: row.bio || "",
+    avatarMediaId: row.avatar_media_id || null,
+    avatarUrl: row.avatar_media_id ? `/api/media/${row.avatar_media_id}` : null,
+    themePreference: pref,
     role,
     canRender: role === "admin",
     createdAt: row.created_at,
@@ -562,7 +673,7 @@ async function getSessionUser(request, env) {
     await ensureAuthTables(env.DB);
     const tokenHash = await sha256Hex(token);
     const row = await env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.role, u.created_at, s.expires_at
+      `SELECT u.id, u.email, u.name, u.role, u.artist_name, u.bio, u.avatar_media_id, u.theme_preference, u.created_at, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? LIMIT 1`
     ).bind(tokenHash).first();
@@ -684,7 +795,7 @@ export default {
           return jsonResponse({ error: "Email and password are required." }, 400);
         }
         const userRow = await env.DB.prepare(
-          "SELECT id, email, name, password_hash, password_salt, role, created_at FROM users WHERE email = ? LIMIT 1"
+          "SELECT id, email, name, password_hash, password_salt, role, artist_name, bio, avatar_media_id, theme_preference, created_at FROM users WHERE email = ? LIMIT 1"
         ).bind(email).first();
         if (!userRow) {
           return jsonResponse({ error: "Invalid email or password." }, 401);
@@ -912,11 +1023,196 @@ export default {
       }
     }
 
+    // --- User Account Profile, AI Avatar & AI Artist Identity (Cloudflare D1 + Workers AI) ---
+    if (pathname === "/api/account/profile" && request.method === "PATCH") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in to update your profile." }, 401);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        const nextName = typeof input.name === "string" && input.name.trim()
+          ? input.name.trim().slice(0, 80)
+          : user.name;
+        const nextArtistName = typeof input.artistName === "string"
+          ? input.artistName.trim().slice(0, 80)
+          : user.artistName;
+        const nextBio = typeof input.bio === "string"
+          ? input.bio.trim().slice(0, 280)
+          : user.bio;
+        const nextTheme = input.themePreference === "studio" || input.themePreference === "daylight" || input.themePreference === "auto"
+          ? input.themePreference
+          : user.themePreference;
+
+        await env.DB.prepare(
+          "UPDATE users SET name = ?, artist_name = ?, bio = ?, theme_preference = ? WHERE id = ?"
+        ).bind(nextName, nextArtistName, nextBio, nextTheme, user.id).run();
+
+        const updated = await env.DB.prepare(
+          "SELECT id, email, name, role, artist_name, bio, avatar_media_id, theme_preference, created_at FROM users WHERE id = ? LIMIT 1"
+        ).bind(user.id).first();
+        return jsonResponse({ user: serializeUser(updated) });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not update profile." }, 500);
+      }
+    }
+
+    if (pathname === "/api/account/avatar" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in to generate or update your avatar." }, 401);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        if (input.acceptAvatarMediaId) {
+          const acceptedId = String(input.acceptAvatarMediaId);
+          const oldId = user.avatarMediaId;
+          await env.DB.prepare("UPDATE users SET avatar_media_id = ? WHERE id = ?").bind(acceptedId, user.id).run();
+          if (oldId && oldId !== acceptedId) {
+            await env.DB.batch([
+              env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(oldId),
+              env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(oldId),
+            ]);
+          }
+          const updated = await env.DB.prepare(
+            "SELECT id, email, name, role, artist_name, bio, avatar_media_id, theme_preference, created_at FROM users WHERE id = ? LIMIT 1"
+          ).bind(user.id).first();
+          return jsonResponse({
+            avatarMediaId: acceptedId,
+            avatarUrl: `/api/media/${acceptedId}`,
+            user: serializeUser(updated),
+          });
+        }
+        if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
+        const seedName = String(input.artistName || user.artistName || user.name || "Artist").trim();
+        const bioHint = String(input.bio || user.bio || "").trim();
+        const avatarMediaId = await generateUserAvatar(env, seedName, bioHint);
+        if (!avatarMediaId) return jsonResponse({ error: "Could not generate AI avatar." }, 502);
+        if (input.preview) {
+          return jsonResponse({
+            avatarMediaId,
+            avatarUrl: `/api/media/${avatarMediaId}`,
+            preview: true,
+          });
+        }
+        const oldId = user.avatarMediaId;
+        await env.DB.prepare("UPDATE users SET avatar_media_id = ? WHERE id = ?").bind(avatarMediaId, user.id).run();
+        if (oldId && oldId !== avatarMediaId) {
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(oldId),
+            env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(oldId),
+          ]);
+        }
+        const updated = await env.DB.prepare(
+          "SELECT id, email, name, role, artist_name, bio, avatar_media_id, theme_preference, created_at FROM users WHERE id = ? LIMIT 1"
+        ).bind(user.id).first();
+        return jsonResponse({
+          avatarMediaId,
+          avatarUrl: `/api/media/${avatarMediaId}`,
+          user: serializeUser(updated),
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Avatar generation failed." }, 500);
+      }
+    }
+
+    if (pathname === "/api/account/generate-identity" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in to generate an artist identity." }, 401);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        const vibeHint = String(input.vibe || "").trim().slice(0, 140);
+        const { results: userTracks } = await env.DB.prepare(
+          "SELECT title FROM library_tracks WHERE user_id = ? ORDER BY created_at DESC LIMIT 6"
+        ).bind(user.id).all().catch(() => ({ results: [] }));
+        const trackTitles = (userTracks || []).map((r) => r.title).filter(Boolean);
+        const generated = await generateArtistIdentity(env, input.name || user.name, vibeHint, trackTitles);
+        return jsonResponse(generated);
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not generate artist identity." }, 500);
+      }
+    }
+
+    // --- Light CMS (Admin-only editable page copy in Cloudflare D1) ---
+    if (pathname === "/api/cms" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ entries: {} });
+      try {
+        await ensureAuthTables(env.DB);
+        const { results } = await env.DB.prepare(
+          "SELECT content_key, text_value, updated_at, updated_by FROM site_content"
+        ).all();
+        const entries = {};
+        for (const row of results || []) {
+          if (row.content_key) entries[row.content_key] = row.text_value;
+        }
+        return jsonResponse({ entries });
+      } catch {
+        return jsonResponse({ entries: {} });
+      }
+    }
+
+    if (pathname === "/api/cms" && request.method === "PUT") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in as Admin to edit page copy." }, 401);
+      if (user.role !== "admin") return jsonResponse({ error: "Admin account required to edit page copy." }, 403);
+      try {
+        await ensureAuthTables(env.DB);
+        const input = await request.json().catch(() => ({}));
+        const incoming = input.entries && typeof input.entries === "object" ? input.entries : {};
+        const now = new Date().toISOString();
+        const stmts = [];
+        for (const [rawKey, rawVal] of Object.entries(incoming)) {
+          const key = String(rawKey || "").trim().slice(0, 100);
+          if (!key) continue;
+          if (rawVal === null || rawVal === undefined) {
+            stmts.push(env.DB.prepare("DELETE FROM site_content WHERE content_key = ?").bind(key));
+          } else {
+            const val = String(rawVal).trim().slice(0, 4000);
+            stmts.push(
+              env.DB.prepare(
+                `INSERT INTO site_content (content_key, text_value, updated_at, updated_by)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(content_key) DO UPDATE SET text_value = excluded.text_value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+              ).bind(key, val, now, user.email)
+            );
+          }
+        }
+        if (stmts.length) await env.DB.batch(stmts);
+        const { results } = await env.DB.prepare("SELECT content_key, text_value FROM site_content").all();
+        const entries = {};
+        for (const row of results || []) {
+          if (row.content_key) entries[row.content_key] = row.text_value;
+        }
+        return jsonResponse({ saved: stmts.length, entries });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not save page copy." }, 500);
+      }
+    }
+
+    if (pathname === "/api/cms" && request.method === "DELETE") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in as Admin to reset page copy." }, 401);
+      if (user.role !== "admin") return jsonResponse({ error: "Admin account required to reset page copy." }, 403);
+      await ensureAuthTables(env.DB);
+      const singleKey = url.searchParams.get("key");
+      if (singleKey) {
+        await env.DB.prepare("DELETE FROM site_content WHERE content_key = ?").bind(singleKey).run();
+      } else {
+        await env.DB.prepare("DELETE FROM site_content").run();
+      }
+      return jsonResponse({ reset: true });
+    }
+
     // --- Persistent Library Tracks ---
     if (pathname === "/api/library" && request.method === "GET") {
       if (!env.DB) return jsonResponse({ tracks: [] });
+      await ensureAuthTables(env.DB);
       const { results } = await env.DB.prepare(
-        "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, created_at FROM library_tracks ORDER BY created_at DESC LIMIT 200"
+        "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at FROM library_tracks ORDER BY created_at DESC LIMIT 200"
       ).all();
       return jsonResponse({
         tracks: (results || []).map((row) => ({
@@ -931,6 +1227,7 @@ export default {
           thumbMediaId: row.thumb_media_id || null,
           thumbUrl: row.thumb_media_id ? `/api/media/${row.thumb_media_id}` : null,
           projectId: row.project_id,
+          userId: row.user_id || null,
           url: `/api/media/${row.media_id}`,
           downloadUrl: `/api/media/${row.media_id}?download=1`,
           createdAt: row.created_at,
@@ -941,6 +1238,8 @@ export default {
     if (pathname === "/api/library" && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
       try {
+        await ensureAuthTables(env.DB);
+        const sessionUser = await getSessionUser(request, env);
         const contentType = request.headers.get("Content-Type") || "";
         let media;
         let title;
@@ -954,7 +1253,7 @@ export default {
           if (!(file instanceof File)) return jsonResponse({ error: "An audio file is required." }, 400);
           const bytes = new Uint8Array(await file.arrayBuffer());
           const existing = await env.DB.prepare(
-            "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, created_at FROM library_tracks WHERE lower(filename) = lower(?) AND size_bytes = ? LIMIT 1"
+            "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at FROM library_tracks WHERE lower(filename) = lower(?) AND size_bytes = ? LIMIT 1"
           ).bind(file.name, bytes.byteLength).first();
           if (existing) {
             return jsonResponse({
@@ -969,6 +1268,7 @@ export default {
               thumbMediaId: existing.thumb_media_id || null,
               thumbUrl: existing.thumb_media_id ? `/api/media/${existing.thumb_media_id}` : null,
               projectId: existing.project_id,
+              userId: existing.user_id || null,
               url: `/api/media/${existing.media_id}`,
               downloadUrl: `/api/media/${existing.media_id}?download=1`,
               createdAt: existing.created_at,
@@ -1001,10 +1301,11 @@ export default {
 
         const id = crypto.randomUUID();
         const createdAt = new Date().toISOString();
+        const ownerUserId = sessionUser?.id || null;
         const thumbMediaId = await generateTrackThumbnail(env, media.filename || title);
         await env.DB.prepare(
-          "INSERT INTO library_tracks (id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(id, title, media.filename, media.mimeType, media.sizeBytes, durationSec, sourceKind, media.id, thumbMediaId, projectId, createdAt).run();
+          "INSERT INTO library_tracks (id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(id, title, media.filename, media.mimeType, media.sizeBytes, durationSec, sourceKind, media.id, thumbMediaId, projectId, ownerUserId, createdAt).run();
 
         return jsonResponse({
           id,
@@ -1018,6 +1319,7 @@ export default {
           thumbMediaId,
           thumbUrl: thumbMediaId ? `/api/media/${thumbMediaId}` : null,
           projectId,
+          userId: ownerUserId,
           url: `/api/media/${media.id}`,
           downloadUrl: `/api/media/${media.id}?download=1`,
           createdAt,
@@ -1042,6 +1344,9 @@ export default {
 
     if (pathname === "/api/thumbs/original" && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in as Admin to regenerate original track artwork." }, 401);
+      if (user.role !== "admin") return jsonResponse({ error: "Admin account required to edit original track artwork." }, 403);
       const input = await request.json().catch(() => ({}));
       const file = String(input.file || "");
       if (!LANDSVAG_TRACKS.includes(file)) return jsonResponse({ error: "Unknown original track." }, 404);
@@ -1060,9 +1365,14 @@ export default {
 
     if (pathname.startsWith("/api/library/") && pathname.endsWith("/thumb") && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in to edit track artwork." }, 401);
       const trackId = pathname.slice("/api/library/".length, -"/thumb".length);
-      const track = await env.DB.prepare("SELECT id, title, filename, thumb_media_id FROM library_tracks WHERE id = ?").bind(trackId).first();
+      const track = await env.DB.prepare("SELECT id, title, filename, thumb_media_id, user_id FROM library_tracks WHERE id = ?").bind(trackId).first();
       if (!track) return jsonResponse({ error: "Library track not found." }, 404);
+      const isOwnerOrAdmin = user.role === "admin" || (track.user_id && track.user_id === user.id);
+      if (!isOwnerOrAdmin) return jsonResponse({ error: "You can only edit artwork on your own tracks." }, 403);
       const input = await request.json().catch(() => ({}));
       if (input.acceptThumbMediaId) {
         const acceptedId = String(input.acceptThumbMediaId);
@@ -1093,14 +1403,21 @@ export default {
 
     if (pathname.startsWith("/api/library/") && request.method === "PATCH") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
       const trackId = pathname.slice("/api/library/".length);
-      const existing = await env.DB.prepare("SELECT id, title, duration_sec FROM library_tracks WHERE id = ?").bind(trackId).first();
+      const existing = await env.DB.prepare("SELECT id, title, duration_sec, user_id FROM library_tracks WHERE id = ?").bind(trackId).first();
       if (!existing) return jsonResponse({ error: "Library track not found." }, 404);
       const input = await request.json().catch(() => ({}));
       const hasTitle = typeof input.title === "string" && input.title.trim().length > 0;
       const hasDuration = Number.isFinite(Number(input.durationSec)) && Number(input.durationSec) > 0;
       if (!hasTitle && !hasDuration) {
         return jsonResponse({ error: "A track title or duration is required." }, 400);
+      }
+      if (hasTitle) {
+        const user = await getSessionUser(request, env);
+        if (!user) return jsonResponse({ error: "Sign in to rename tracks in your library." }, 401);
+        const isOwnerOrAdmin = user.role === "admin" || (existing.user_id && existing.user_id === user.id);
+        if (!isOwnerOrAdmin) return jsonResponse({ error: "You can only rename tracks in your own account." }, 403);
       }
       const nextTitle = hasTitle ? input.title.trim().slice(0, 120) : existing.title;
       const nextDuration = hasDuration ? Math.round(Number(input.durationSec)) : existing.duration_sec;
@@ -1111,9 +1428,14 @@ export default {
 
     if (pathname.startsWith("/api/library/") && request.method === "DELETE") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const user = await getSessionUser(request, env);
+      if (!user) return jsonResponse({ error: "Sign in to delete tracks from your library." }, 401);
       const trackId = pathname.slice("/api/library/".length);
-      const existing = await env.DB.prepare("SELECT media_id FROM library_tracks WHERE id = ?").bind(trackId).first();
+      const existing = await env.DB.prepare("SELECT media_id, user_id FROM library_tracks WHERE id = ?").bind(trackId).first();
       if (!existing) return jsonResponse({ error: "Library track not found." }, 404);
+      const isOwnerOrAdmin = user.role === "admin" || (existing.user_id && existing.user_id === user.id);
+      if (!isOwnerOrAdmin) return jsonResponse({ error: "You can only delete tracks in your own account." }, 403);
       await env.DB.prepare("DELETE FROM library_tracks WHERE id = ?").bind(trackId).run();
       return jsonResponse({ deleted: true, id: trackId });
     }

@@ -4900,6 +4900,290 @@ button.is-loading::before {
   margin-top: 14px;
 }
 
+/* Header AI Avatar & Admin CMS Toggle */
+.header-account-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+.header-account-avatar[hidden],
+.header-account-svg[hidden] {
+  display: none;
+}
+.cms-header-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 116, 46, 0.45);
+  background: rgba(255, 116, 46, 0.14);
+  color: #FFD6BC;
+  font: 600 12px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+}
+.cms-header-toggle:hover {
+  background: rgba(255, 116, 46, 0.25);
+}
+.cms-header-toggle.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.cms-header-toggle[hidden] {
+  display: none;
+}
+
+/* Enhanced Account Profile Panel (Avatar, Artist Name, Bio, Default Theme) */
+.auth-dialog {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.auth-avatar-wrap {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex: none;
+}
+.auth-avatar-wrap .auth-avatar,
+.auth-avatar-img {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+}
+.auth-avatar-img {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--line);
+  display: block;
+}
+.auth-avatar-img[hidden] {
+  display: none;
+}
+.auth-avatar-refresh {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: #211712;
+  color: #FAF5EC;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.auth-avatar-refresh:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.auth-avatar-refresh.is-busy {
+  cursor: wait;
+  animation: spin 0.9s linear infinite;
+}
+.auth-artist-subtitle {
+  font: 600 12px var(--font-ui) !important;
+  color: var(--accent) !important;
+}
+.auth-avatar-preview-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgba(255, 116, 46, 0.4);
+  background: rgba(255, 116, 46, 0.08);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.auth-avatar-preview-bar[hidden] {
+  display: none;
+}
+.auth-avatar-preview-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.auth-profile-form {
+  margin-top: 14px;
+}
+.auth-identity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.auth-identity-ai-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.auth-profile-form textarea {
+  width: 100%;
+  min-height: 70px;
+  resize: vertical;
+}
+.auth-theme-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+}
+.auth-theme-option {
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px var(--font-ui);
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast);
+}
+.auth-theme-option:hover:not(.is-active) {
+  color: var(--ink);
+}
+.auth-theme-option.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.auth-admin-cms-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid rgba(255, 116, 46, 0.35);
+  background: rgba(255, 116, 46, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.auth-admin-cms-box[hidden] {
+  display: none;
+}
+.auth-admin-cms-box > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.auth-admin-cms-box strong {
+  font-size: 13px;
+}
+.auth-admin-cms-box span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Light CMS Floating Toolbar & Inline Editable Highlights */
+.cms-toolbar {
+  position: fixed;
+  left: 50%;
+  bottom: 94px;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 24px);
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 116, 46, 0.55);
+  background: rgba(28, 20, 16, 0.96);
+  color: #FAF5EC;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
+.cms-toolbar[hidden] {
+  display: none;
+}
+.cms-toolbar-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.cms-toolbar-status span:last-child {
+  color: #C9B9AC;
+}
+.cms-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(255, 116, 46, 0.25);
+}
+.cms-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+body.cms-editing [data-cms-key] {
+  outline: 1.5px dashed rgba(255, 116, 46, 0.65);
+  outline-offset: 4px;
+  border-radius: 6px;
+  cursor: text;
+  transition: outline-color var(--duration-fast), background var(--duration-fast);
+}
+body.cms-editing [data-cms-key]:hover,
+body.cms-editing [data-cms-key]:focus {
+  outline: 2px solid var(--accent);
+  background: rgba(255, 116, 46, 0.1);
+}
+
+/* Library Edit Lock (non-owners / signed-out visitors) */
+.track-row.is-edit-locked .track-rename-pen,
+.track-row.is-edit-locked .thumb-refresh,
+.track-row.is-edit-locked .track-delete {
+  display: none !important;
+}
+.track-row.is-edit-locked .track-title-editable {
+  cursor: default;
+  pointer-events: none;
+}
+.track-row.is-edit-locked .track-title-editable:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+@media (max-width: 840px) {
+  .cms-header-toggle span {
+    display: none;
+  }
+  .cms-header-toggle {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .cms-toolbar {
+    bottom: 184px;
+    width: calc(100vw - 20px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
