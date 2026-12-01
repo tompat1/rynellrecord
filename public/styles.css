@@ -290,37 +290,39 @@ button { cursor: pointer; }
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--on-studio);
+  color: #EDE4D8;
+  transition: background var(--duration-fast), color var(--duration-fast);
 }
 .picker-count-button:hover {
-  background: var(--studio-raised);
-  border-color: #4A3930;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: transparent;
+  color: #FAF5EC;
 }
 .picker-bag-icon {
-  width: 23px;
-  height: 23px;
+  width: 24px;
+  height: 24px;
   display: block;
 }
 .picker-bag-badge {
   position: absolute;
-  top: 2px;
-  right: 1px;
-  min-width: 19px;
-  height: 19px;
+  top: 0;
+  right: -2px;
+  min-width: 22px;
+  height: 22px;
   padding: 0 5px;
   border-radius: 999px;
   background: var(--accent);
-  color: var(--accent-ink);
-  font: 700 11px var(--font-ui);
-  line-height: 19px;
+  color: #1A110C;
+  font: 700 12px var(--font-ui);
+  line-height: 22px;
   text-align: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  font-variant-numeric: tabular-nums;
 }
 
 .picker-cta-button {
