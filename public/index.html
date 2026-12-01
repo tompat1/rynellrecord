@@ -479,9 +479,11 @@
           </div>
 
           <div class="library-toolbar">
-            <div class="library-search-wrap">
+            <div class="library-search-wrap" id="librarySearchWrap">
               <label class="sr-only" for="librarySearchInput">Search library tracks</label>
-              <input id="librarySearchInput" type="search" placeholder="Search title or filename…" autocomplete="off" />
+              <input id="librarySearchInput" type="search" placeholder="Search title, filename, or type…" autocomplete="off" aria-autocomplete="list" aria-controls="librarySearchSuggestions" aria-expanded="false" />
+              <button class="library-search-clear" id="librarySearchClear" type="button" aria-label="Clear search" hidden>✕</button>
+              <div class="library-search-suggestions" id="librarySearchSuggestions" role="listbox" aria-label="Matching library tracks" hidden></div>
             </div>
             <button class="field-action-button library-liked-filter" id="libraryLikedFilter" type="button" aria-pressed="false">
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.9 13.8a4.7 4.7 0 0 1 6.6-6.7L12 7.6l.5-.5a4.7 4.7 0 0 1 6.6 6.7L12 20.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
@@ -513,6 +515,11 @@
                 <span id="libraryUploadButtonLabel">Import audio</span>
               </label>
             </div>
+          </div>
+
+          <div class="library-filter-empty" id="libraryFilterEmpty" role="status" hidden>
+            <span id="libraryFilterEmptyText">No tracks match your current filter.</span>
+            <button class="field-action-button is-accent" id="libraryClearFiltersButton" type="button">Clear filters</button>
           </div>
 
           <div class="import-progress-card" id="libraryImportProgress" role="status" aria-live="polite" hidden>

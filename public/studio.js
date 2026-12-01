@@ -2857,14 +2857,159 @@ function trackKeyForRow(row) {
   return row.dataset.file || row.dataset.remoteUrl || row.dataset.src || "";
 }
 
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function normalizeSearchText(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function highlightSearchMatch(text, tokens) {
+  const safe = String(text || "");
+  if (!tokens.length) return escapeHtml(safe);
+  const pattern = new RegExp(`(${tokens.map(escapeRegExp).join("|")})`, "ig");
+  return escapeHtml(safe).replace(pattern, "<mark>$1</mark>");
+}
+
+let activeSearchSuggestionIdx = -1;
+let currentSearchMatches = [];
+
+function hideLibrarySearchSuggestions() {
+  const box = document.querySelector("#librarySearchSuggestions");
+  const input = document.querySelector("#librarySearchInput");
+  if (box) box.hidden = true;
+  if (input) input.setAttribute("aria-expanded", "false");
+  activeSearchSuggestionIdx = -1;
+}
+
+function renderLibrarySearchSuggestions(query, tokens, matches) {
+  const box = document.querySelector("#librarySearchSuggestions");
+  const input = document.querySelector("#librarySearchInput");
+  if (!box || !input) return;
+  currentSearchMatches = matches;
+  activeSearchSuggestionIdx = -1;
+  if (!query || document.activeElement !== input) {
+    box.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    return;
+  }
+  if (!matches.length) {
+    box.innerHTML = `<div class="library-search-empty-row">No tracks match "${escapeHtml(query)}"</div>`;
+    box.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    return;
+  }
+  const top = matches.slice(0, 7);
+  box.replaceChildren(
+    ...top.map((entry, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "library-search-item";
+      btn.setAttribute("role", "option");
+      btn.dataset.idx = String(idx);
+      const thumbSrc = entry.thumb || "/assets/recorder-mark-orange.svg";
+      const subParts = [entry.filename, entry.duration && entry.duration !== "—" ? entry.duration : "", entry.kind].filter(Boolean);
+      btn.innerHTML = `
+        <img src="${escapeHtml(thumbSrc)}" alt="" width="34" height="34" />
+        <div class="library-search-item-meta">
+          <strong>${highlightSearchMatch(entry.title, tokens)}</strong>
+          <span>${highlightSearchMatch(subParts.join(" · "), tokens)}</span>
+        </div>
+        <span class="library-search-item-badge">Play →</span>
+      `;
+      btn.addEventListener("mousedown", (event) => {
+        event.preventDefault(); // Keep focus from blurring before click fires
+      });
+      btn.addEventListener("click", () => {
+        hideLibrarySearchSuggestions();
+        entry.row.scrollIntoView({ behavior: "smooth", block: "center" });
+        playLibraryRow(entry.row, { restart: studioState.activeLibraryRow !== entry.row });
+      });
+      return btn;
+    }),
+  );
+  box.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+}
+
+function syncLikedFilterBadge() {
+  const btn = document.querySelector("#libraryLikedFilter");
+  if (!btn) return;
+  const rows = [...document.querySelectorAll("#sourceLibrary .track-row[data-src]")];
+  const likedCount = rows.filter((row) => likedTracks.has(trackKeyForRow(row))).length;
+  const label = btn.querySelector("span");
+  if (label) label.textContent = likedCount > 0 ? `Liked (${likedCount})` : "Liked";
+}
+
 function applyLibraryFilters() {
-  const query = (document.querySelector("#librarySearchInput")?.value || "").trim().toLowerCase();
+  const input = document.querySelector("#librarySearchInput");
+  const clearBtn = document.querySelector("#librarySearchClear");
+  const rawQuery = (input?.value || "").trim();
+  const normQuery = normalizeSearchText(rawQuery);
+  const tokens = normQuery.split(/\s+/).filter(Boolean);
   const likedOnly = document.querySelector("#libraryLikedFilter")?.getAttribute("aria-pressed") === "true";
-  document.querySelectorAll("#sourceLibrary .track-row").forEach((row) => {
-    const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
+  if (clearBtn) clearBtn.hidden = !rawQuery;
+
+  const rows = [...document.querySelectorAll("#sourceLibrary .track-row[data-src]")];
+  const matchedEntries = [];
+  let visibleCount = 0;
+
+  rows.forEach((row) => {
+    const title = row.querySelector(".track-title strong")?.textContent?.trim() || "";
+    const filename = row.querySelector(".track-title > span:not(.track-mobile-meta)")?.textContent?.trim() || row.dataset.file || "";
+    const kind = row.querySelector(".track-kind-badge")?.textContent?.trim() || (row.classList.contains("is-saved") ? "saved" : "original");
+    const duration = row.querySelector(".track-duration")?.textContent?.trim() || "";
+    const thumb = row.querySelector(".track-thumb")?.getAttribute("src") || "";
+
+    const haystack = normalizeSearchText(`${title} ${filename} ${kind} ${duration}`);
+    const matchesQuery = !tokens.length || tokens.every((t) => haystack.includes(t));
     const matchesLiked = !likedOnly || likedTracks.has(trackKeyForRow(row));
-    row.hidden = !(matchesQuery && matchesLiked);
+    const visible = matchesQuery && matchesLiked;
+    row.hidden = !visible;
+    if (visible) {
+      visibleCount += 1;
+      const normTitle = normalizeSearchText(title);
+      const score = normQuery
+        ? (normTitle.startsWith(normQuery) ? 3 : normTitle.includes(normQuery) ? 2 : 1)
+        : 0;
+      matchedEntries.push({ row, title, filename, kind, duration, thumb, score });
+    }
   });
+
+  matchedEntries.sort((a, b) => b.score - a.score);
+  renderLibrarySearchSuggestions(rawQuery, tokens, matchedEntries);
+  syncLikedFilterBadge();
+
+  const emptyEl = document.querySelector("#libraryFilterEmpty");
+  const emptyText = document.querySelector("#libraryFilterEmptyText");
+  const hasFilter = Boolean(rawQuery || likedOnly);
+  if (emptyEl) {
+    emptyEl.hidden = !(hasFilter && visibleCount === 0);
+    if (emptyText && hasFilter && visibleCount === 0) {
+      emptyText.textContent = likedOnly && !rawQuery
+        ? "No liked tracks yet — tap the heart icon on any track to favourite it."
+        : `No tracks match "${rawQuery}"${likedOnly ? " in Liked" : ""}.`;
+    }
+  }
+  const statsEl = document.querySelector("#sourceLibraryStats");
+  if (statsEl && hasFilter) {
+    statsEl.innerHTML = `<strong>${visibleCount} of ${rows.length}</strong> · ${likedOnly ? "Liked" : "Filtered"}`;
+  } else if (statsEl && !hasFilter && rows.length) {
+    statsEl.innerHTML = `<strong>${rows.length} tracks</strong> · All sources`;
+  }
 }
 
 function ensureTrackActionIcons(row) {
@@ -5079,6 +5224,44 @@ pickUpStudyButton?.addEventListener("click", async () => {
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
 librarySearchInput?.addEventListener("input", applyLibraryFilters);
+librarySearchInput?.addEventListener("focus", applyLibraryFilters);
+librarySearchInput?.addEventListener("blur", () => {
+  window.setTimeout(hideLibrarySearchSuggestions, 120);
+});
+librarySearchInput?.addEventListener("keydown", (event) => {
+  const box = document.querySelector("#librarySearchSuggestions");
+  const items = box && !box.hidden ? [...box.querySelectorAll(".library-search-item")] : [];
+  if (event.key === "Escape") {
+    hideLibrarySearchSuggestions();
+    return;
+  }
+  if (!items.length) return;
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    activeSearchSuggestionIdx = (activeSearchSuggestionIdx + 1) % items.length;
+    items.forEach((el, i) => el.classList.toggle("is-active", i === activeSearchSuggestionIdx));
+    items[activeSearchSuggestionIdx]?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    activeSearchSuggestionIdx = (activeSearchSuggestionIdx - 1 + items.length) % items.length;
+    items.forEach((el, i) => el.classList.toggle("is-active", i === activeSearchSuggestionIdx));
+    items[activeSearchSuggestionIdx]?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "Enter" && activeSearchSuggestionIdx >= 0) {
+    event.preventDefault();
+    items[activeSearchSuggestionIdx]?.click();
+  }
+});
+document.querySelector("#librarySearchClear")?.addEventListener("click", () => {
+  if (librarySearchInput) librarySearchInput.value = "";
+  applyLibraryFilters();
+  librarySearchInput?.focus();
+});
+document.querySelector("#libraryClearFiltersButton")?.addEventListener("click", () => {
+  if (librarySearchInput) librarySearchInput.value = "";
+  const likedBtn = document.querySelector("#libraryLikedFilter");
+  if (likedBtn) likedBtn.setAttribute("aria-pressed", "false");
+  applyLibraryFilters();
+});
 const libraryLikedFilter = document.querySelector("#libraryLikedFilter");
 libraryLikedFilter?.addEventListener("click", () => {
   const next = libraryLikedFilter.getAttribute("aria-pressed") !== "true";
@@ -9449,6 +9632,7 @@ initLightCms();
 initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
 syncLibraryEditPermissions();
+syncLikedFilterBadge();
 handleSharedTrackDeepLink();
 buildDefaultArrangement(Number(studio.duration.value) || 60);
 updatePromptPreview();
