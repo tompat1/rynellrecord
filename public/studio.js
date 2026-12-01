@@ -6204,7 +6204,9 @@ function initDevHotReload() {
   if (host !== "localhost" && host !== "127.0.0.1") return;
   if (typeof window.EventSource !== "function") return;
 
-  const endpoints = ["/__hot-reload", "http://127.0.0.1:4179/__hot-reload"];
+  const endpoints = window.location.port === "8787"
+    ? ["http://127.0.0.1:4179/__hot-reload", "/__hot-reload"]
+    : ["/__hot-reload", "http://127.0.0.1:4179/__hot-reload"];
   let index = 0;
   let lastBootId = null;
   let source = null;

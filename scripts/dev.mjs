@@ -20,8 +20,14 @@ function broadcast(payload) {
   }
 }
 
+const appPort = Number(process.env.WRANGLER_PORT || process.env.PORT) || 8787;
 const sseServer = http.createServer((req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+  const accept = String(req.headers.accept || "");
+  if (accept.includes("text/html") && !accept.includes("text/event-stream")) {
+    res.writeHead(302, { Location: `http://localhost:${appPort}/` }).end();
+    return;
+  }
   if (url.pathname !== "/__hot-reload") {
     res.writeHead(404).end("Not found");
     return;
@@ -71,7 +77,7 @@ sseServer.on("error", (error) => {
 });
 
 sseServer.listen(hotReloadPort, "127.0.0.1", () => {
-  console.log(`[hot-reload] Watching public/ on http://127.0.0.1:${hotReloadPort}/__hot-reload`);
+  console.log(`[hot-reload] Watching public/ — open the app at http://localhost:${appPort}`);
 });
 
 const localWranglerBin = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
