@@ -1855,8 +1855,7 @@
           </button>
         </div>
         <div class="deck-controls">
-          <button class="deck-step-button" id="deckPrevButton" type="button" aria-label="Previous track" title="Previous track">Prev</button>
-          <button class="deck-restart-button" id="deckRestartButton" type="button" aria-label="Play from beginning or previous track" title="Play from beginning">
+          <button class="deck-restart-button" id="deckRestartButton" type="button" aria-label="Play from beginning or previous track" title="Restart track (or previous track if at start)">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="2.6" y="2.8" width="2.1" height="10.4" rx="0.9"/><path d="M12.9 3.45c0-.69-.75-1.12-1.35-.76L5.55 7.24a.88.88 0 0 0 0 1.52l6 4.55c.6.36 1.35-.07 1.35-.76V3.45Z"/></svg>
           </button>
           <button class="deck-mobile-play-btn" id="deckMobilePlayButton" type="button" aria-label="Play or pause">
@@ -1872,7 +1871,6 @@
           </div>
           <audio id="libraryMasterPlayer" controls preload="metadata" x-webkit-airplay="allow"></audio>
           <audio id="libraryCrossfadePlayer" controls preload="metadata" x-webkit-airplay="allow" hidden></audio>
-          <button class="deck-step-button" id="deckNextButton" type="button" aria-label="Next track" title="Next track">Next</button>
           <div class="transition-switcher is-deck" id="deckTransitionToggle" role="group" aria-label="Track transition">
             <button class="transition-pill is-active" type="button" data-transition-choice="dissolve" aria-pressed="true" title="Dissolve: fade out, then fade in (AirPlay safe)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c4 0 5-10 9-10s5 10 9 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 17h18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 3" stroke-linecap="round" opacity="0.55"/></svg>

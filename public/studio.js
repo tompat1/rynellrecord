@@ -3328,9 +3328,8 @@ function initSharedLibraryDeck() {
 
   studio.deckPrevButton?.addEventListener("click", () => stepLibraryTrack(-1));
   studio.deckRestartButton?.addEventListener("click", () => {
-    const isMobileDeck = window.matchMedia("(max-width: 840px)").matches;
     const { active } = getDeckPlayers();
-    if (isMobileDeck && active?.src && Number.isFinite(active.currentTime) && active.currentTime <= 3) {
+    if (active?.src && Number.isFinite(active.currentTime) && active.currentTime <= 3) {
       stepLibraryTrack(-1);
       return;
     }
