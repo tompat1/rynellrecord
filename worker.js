@@ -176,11 +176,14 @@ const AVATAR_VARIATIONS = [
   "Nordic folk-electronic artist aesthetic, misty pine light and warm amber glow, sculptural minimalist portrait",
 ];
 
-async function generateUserAvatar(env, seedName, bioHint = "", customFilename = null) {
+async function generateUserAvatar(env, seedName, bioHint = "", customFilename = null, styleIndex = null) {
   if (!env.AI || !env.DB) return null;
   const cleanName = String(seedName || "Independent Musician").trim().slice(0, 80);
   const cleanBio = String(bioHint || "").trim().slice(0, 140);
-  const style = AVATAR_VARIATIONS[crypto.getRandomValues(new Uint32Array(1))[0] % AVATAR_VARIATIONS.length];
+  const idx = Number.isInteger(styleIndex)
+    ? Math.abs(styleIndex) % AVATAR_VARIATIONS.length
+    : crypto.getRandomValues(new Uint32Array(1))[0] % AVATAR_VARIATIONS.length;
+  const style = AVATAR_VARIATIONS[idx];
   const prompt = `Square artist profile avatar inspired by "${cleanName}"${cleanBio ? ` (${cleanBio})` : ""}. ${style}, square centered composition, no text, no letters, no watermark.`;
   try {
     const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
@@ -1063,17 +1066,63 @@ export default {
       if (!user) return jsonResponse({ error: "Sign in to generate or update your avatar." }, 401);
       try {
         await ensureAuthTables(env.DB);
+        const contentType = request.headers.get("Content-Type") || "";
+        const deleteMediaIds = async (ids) => {
+          const clean = [...new Set((ids || []).map((id) => String(id || "").trim()).filter(Boolean))];
+          if (!clean.length) return;
+          const stmts = [];
+          for (const id of clean) {
+            stmts.push(env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(id));
+            stmts.push(env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(id));
+          }
+          await env.DB.batch(stmts);
+        };
+
+        // 1. Direct photo upload (multipart/form-data)
+        if (contentType.includes("multipart/form-data")) {
+          const form = await request.formData();
+          const file = form.get("file");
+          if (!(file instanceof File)) return jsonResponse({ error: "An image file is required." }, 400);
+          const mime = String(file.type || "image/jpeg").toLowerCase();
+          if (!mime.startsWith("image/")) {
+            return jsonResponse({ error: "Please upload an image file (PNG, JPG, WebP, or GIF)." }, 400);
+          }
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (!bytes.byteLength || bytes.byteLength > 4 * 1024 * 1024) {
+            return jsonResponse({ error: "Avatar image must be under 4 MB." }, 400);
+          }
+          const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("gif") ? "gif" : "jpg";
+          const stored = await storeMediaBytes(env.DB, bytes, `avatar-upload-${user.id.slice(0, 8)}.${ext}`, mime);
+          const oldId = user.avatarMediaId;
+          await env.DB.prepare("UPDATE users SET avatar_media_id = ? WHERE id = ?").bind(stored.id, user.id).run();
+          if (oldId && oldId !== stored.id) await deleteMediaIds([oldId]);
+          const updated = await env.DB.prepare(
+            "SELECT id, email, name, role, artist_name, bio, avatar_media_id, theme_preference, created_at FROM users WHERE id = ? LIMIT 1"
+          ).bind(user.id).first();
+          return jsonResponse({
+            avatarMediaId: stored.id,
+            avatarUrl: `/api/media/${stored.id}`,
+            user: serializeUser(updated),
+          });
+        }
+
         const input = await request.json().catch(() => ({}));
+        const discardList = Array.isArray(input.discardMediaIds) ? input.discardMediaIds : [];
+
+        // 2. Discard unused preview candidates
+        if (input.discardOnly) {
+          await deleteMediaIds(discardList.filter((id) => id !== user.avatarMediaId));
+          return jsonResponse({ discarded: discardList.length });
+        }
+
+        // 3. Accept one chosen preview candidate
         if (input.acceptAvatarMediaId) {
           const acceptedId = String(input.acceptAvatarMediaId);
           const oldId = user.avatarMediaId;
           await env.DB.prepare("UPDATE users SET avatar_media_id = ? WHERE id = ?").bind(acceptedId, user.id).run();
-          if (oldId && oldId !== acceptedId) {
-            await env.DB.batch([
-              env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(oldId),
-              env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(oldId),
-            ]);
-          }
+          const toDelete = discardList.filter((id) => id && id !== acceptedId);
+          if (oldId && oldId !== acceptedId) toDelete.push(oldId);
+          await deleteMediaIds(toDelete);
           const updated = await env.DB.prepare(
             "SELECT id, email, name, role, artist_name, bio, avatar_media_id, theme_preference, created_at FROM users WHERE id = ? LIMIT 1"
           ).bind(user.id).first();
@@ -1083,26 +1132,43 @@ export default {
             user: serializeUser(updated),
           });
         }
+
+        // 4. Generate 1 or 3 AI avatar candidates in parallel
         if (!env.AI) return jsonResponse({ error: "Cloudflare Workers AI binding is not configured." }, 503);
+        if (discardList.length) {
+          await deleteMediaIds(discardList.filter((id) => id !== user.avatarMediaId));
+        }
         const seedName = String(input.artistName || user.artistName || user.name || "Artist").trim();
         const bioHint = String(input.bio || user.bio || "").trim();
-        const avatarMediaId = await generateUserAvatar(env, seedName, bioHint);
+        const count = Math.min(3, Math.max(1, Number(input.count) || 1));
+        const baseOffset = crypto.getRandomValues(new Uint32Array(1))[0] % AVATAR_VARIATIONS.length;
+
+        if (count > 1) {
+          const ids = await Promise.all(
+            Array.from({ length: count }, (_, i) =>
+              generateUserAvatar(env, seedName, bioHint, null, (baseOffset + i) % AVATAR_VARIATIONS.length)
+            )
+          );
+          const candidates = ids
+            .filter(Boolean)
+            .map((id) => ({ avatarMediaId: id, avatarUrl: `/api/media/${id}` }));
+          if (!candidates.length) return jsonResponse({ error: "Could not generate AI avatars." }, 502);
+          return jsonResponse({ candidates, preview: true });
+        }
+
+        const avatarMediaId = await generateUserAvatar(env, seedName, bioHint, null, baseOffset);
         if (!avatarMediaId) return jsonResponse({ error: "Could not generate AI avatar." }, 502);
         if (input.preview) {
           return jsonResponse({
             avatarMediaId,
             avatarUrl: `/api/media/${avatarMediaId}`,
+            candidates: [{ avatarMediaId, avatarUrl: `/api/media/${avatarMediaId}` }],
             preview: true,
           });
         }
         const oldId = user.avatarMediaId;
         await env.DB.prepare("UPDATE users SET avatar_media_id = ? WHERE id = ?").bind(avatarMediaId, user.id).run();
-        if (oldId && oldId !== avatarMediaId) {
-          await env.DB.batch([
-            env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(oldId),
-            env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(oldId),
-          ]);
-        }
+        if (oldId && oldId !== avatarMediaId) await deleteMediaIds([oldId]);
         const updated = await env.DB.prepare(
           "SELECT id, email, name, role, artist_name, bio, avatar_media_id, theme_preference, created_at FROM users WHERE id = ? LIMIT 1"
         ).bind(user.id).first();

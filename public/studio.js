@@ -8068,10 +8068,19 @@ function initAccountAuth() {
   const avatarRefreshBtn = document.querySelector("#authAvatarRefreshButton");
   const headerAvatarImg = document.querySelector("#headerAccountAvatar");
   const headerAvatarSvg = document.querySelector("#headerAccountSvg");
-  const avatarPreviewBar = document.querySelector("#authAvatarPreviewBar");
+  const avatarChoicesPanel = document.querySelector("#authAvatarChoicesPanel");
+  const avatarChoicesGrid = document.querySelector("#authAvatarChoicesGrid");
+  const avatarRoundLabel = document.querySelector("#authAvatarRoundLabel");
   const acceptAvatarBtn = document.querySelector("#authAcceptAvatarButton");
   const retryAvatarBtn = document.querySelector("#authRetryAvatarButton");
   const cancelAvatarBtn = document.querySelector("#authCancelAvatarButton");
+  const uploadAvatarBtn = document.querySelector("#authUploadAvatarButton");
+  const uploadAvatarInput = document.querySelector("#authAvatarUploadInput");
+  const avatarLightbox = document.querySelector("#avatarLightboxDialog");
+  const avatarLightboxImg = document.querySelector("#avatarLightboxImg");
+  const avatarLightboxName = document.querySelector("#avatarLightboxName");
+  const avatarLightboxBio = document.querySelector("#avatarLightboxBio");
+  const closeAvatarLightboxBtn = document.querySelector("#closeAvatarLightboxButton");
   const profileNameEl = document.querySelector("#authProfileName");
   const profileArtistLabel = document.querySelector("#authProfileArtistLabel");
   const profileEmailEl = document.querySelector("#authProfileEmail");
@@ -8091,10 +8100,13 @@ function initAccountAuth() {
   const logoutBtn = document.querySelector("#authLogoutButton");
   if (!dialog || !openBtn || !form) return;
 
+  const MAX_AVATAR_ROUNDS = 3;
   let authMode = "login";
   let pendingResetToken = "";
   let selectedThemePref = "auto";
-  let pendingAvatarPreview = null; // { avatarMediaId, avatarUrl }
+  let pendingAvatarChoices = []; // [{ avatarMediaId, avatarUrl }]
+  let selectedChoiceIdx = 0;
+  let avatarRenderRounds = 0;
 
   const setThemePrefUi = (pref) => {
     selectedThemePref = pref === "studio" || pref === "daylight" ? pref : "auto";
@@ -8111,9 +8123,28 @@ function initAccountAuth() {
     });
   });
 
+  const renderAvatarChoicesGrid = () => {
+    if (!avatarChoicesGrid) return;
+    avatarChoicesGrid.replaceChildren(
+      ...pendingAvatarChoices.map((cand, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `auth-avatar-choice-btn${idx === selectedChoiceIdx ? " is-selected" : ""}`;
+        btn.setAttribute("aria-label", `Select avatar option ${idx + 1}`);
+        btn.innerHTML = `<img src="${cand.avatarUrl}" alt="Avatar option ${idx + 1}" /><span class="auth-avatar-choice-check" aria-hidden="true">✓</span>`;
+        btn.addEventListener("click", () => {
+          selectedChoiceIdx = idx;
+          renderAvatarPreviewState();
+        });
+        return btn;
+      }),
+    );
+  };
+
   const renderAvatarPreviewState = () => {
     const user = studioState.currentUser;
-    const activeUrl = pendingAvatarPreview?.avatarUrl || user?.avatarUrl || "";
+    const selectedCand = pendingAvatarChoices[selectedChoiceIdx] || null;
+    const activeUrl = selectedCand?.avatarUrl || user?.avatarUrl || "";
     if (avatarImgEl) {
       if (activeUrl) {
         avatarImgEl.src = activeUrl;
@@ -8125,6 +8156,7 @@ function initAccountAuth() {
     }
     if (headerAvatarImg && headerAvatarSvg) {
       const headerUrl = user?.avatarUrl || "";
+      openBtn.classList.toggle("has-avatar", Boolean(headerUrl));
       if (headerUrl) {
         headerAvatarImg.src = headerUrl;
         headerAvatarImg.hidden = false;
@@ -8135,43 +8167,97 @@ function initAccountAuth() {
         headerAvatarSvg.hidden = false;
       }
     }
-    if (avatarPreviewBar) avatarPreviewBar.hidden = !pendingAvatarPreview;
+    const hasChoices = pendingAvatarChoices.length > 0;
+    if (avatarChoicesPanel) avatarChoicesPanel.hidden = !hasChoices;
+    if (hasChoices) renderAvatarChoicesGrid();
+    const roundsLeft = Math.max(0, MAX_AVATAR_ROUNDS - avatarRenderRounds);
+    if (avatarRoundLabel) {
+      avatarRoundLabel.textContent = `Round ${Math.min(avatarRenderRounds, MAX_AVATAR_ROUNDS)} of ${MAX_AVATAR_ROUNDS}`;
+    }
+    if (retryAvatarBtn) {
+      retryAvatarBtn.disabled = roundsLeft <= 0;
+      retryAvatarBtn.textContent = roundsLeft > 0 ? `Render 3 new (${roundsLeft} left)` : "Limit reached (3/3)";
+    }
+    if (generateAvatarBtn && !generateAvatarBtn.classList.contains("is-loading")) {
+      generateAvatarBtn.disabled = roundsLeft <= 0 && !hasChoices;
+    }
+    if (avatarRefreshBtn && !avatarRefreshBtn.classList.contains("is-busy")) {
+      avatarRefreshBtn.disabled = roundsLeft <= 0;
+    }
   };
 
-  const requestNewAvatarPreview = async () => {
+  const openAvatarLightbox = () => {
+    const activeUrl = avatarImgEl?.getAttribute("src") || "";
+    if (!avatarLightbox || !avatarLightboxImg || !activeUrl) return;
+    const user = studioState.currentUser;
+    avatarLightboxImg.src = activeUrl;
+    if (avatarLightboxName) {
+      avatarLightboxName.textContent = user?.artistName || user?.name || "Your avatar";
+    }
+    if (avatarLightboxBio) {
+      avatarLightboxBio.textContent = user?.bio || "";
+      avatarLightboxBio.hidden = !user?.bio;
+    }
+    if (!avatarLightbox.open) avatarLightbox.showModal();
+  };
+  avatarImgEl?.addEventListener("click", openAvatarLightbox);
+  closeAvatarLightboxBtn?.addEventListener("click", () => {
+    if (avatarLightbox?.open) avatarLightbox.close();
+  });
+  avatarLightbox?.addEventListener("click", (event) => {
+    if (event.target === avatarLightbox) avatarLightbox.close();
+  });
+
+  const requestNewAvatarBatch = async () => {
+    if (avatarRenderRounds >= MAX_AVATAR_ROUNDS) {
+      studioToast("You have used all 3 AI avatar rounds. Pick one of your choices or upload your own photo.");
+      return;
+    }
     setBanner(profileErrorEl, "");
     setBanner(profileSuccessEl, "");
-    const origBtnText = generateAvatarBtn?.textContent || "Generate AI avatar";
+    const previousIds = pendingAvatarChoices.map((c) => c.avatarMediaId).filter(Boolean);
+    const origBtnText = generateAvatarBtn?.textContent || "AI avatars (3)";
     if (generateAvatarBtn) {
       generateAvatarBtn.disabled = true;
       generateAvatarBtn.classList.add("is-loading");
-      generateAvatarBtn.textContent = "Generating…";
+      generateAvatarBtn.textContent = "Rendering 3…";
     }
     if (avatarRefreshBtn) {
       avatarRefreshBtn.disabled = true;
       avatarRefreshBtn.classList.add("is-busy");
     }
-    if (retryAvatarBtn) retryAvatarBtn.disabled = true;
+    if (retryAvatarBtn) {
+      retryAvatarBtn.disabled = true;
+      retryAvatarBtn.classList.add("is-loading");
+      retryAvatarBtn.textContent = "Rendering 3…";
+    }
     try {
       const res = await fetch("/api/account/avatar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           preview: true,
+          count: 3,
+          discardMediaIds: previousIds,
           artistName: (artistNameInput?.value || "").trim(),
           bio: (bioInput?.value || "").trim(),
         }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || `Avatar generation failed (${res.status})`);
-      pendingAvatarPreview = {
-        avatarMediaId: payload.avatarMediaId,
-        avatarUrl: payload.avatarUrl,
-      };
+      const candidates = Array.isArray(payload.candidates) && payload.candidates.length
+        ? payload.candidates
+        : payload.avatarMediaId
+          ? [{ avatarMediaId: payload.avatarMediaId, avatarUrl: payload.avatarUrl }]
+          : [];
+      if (!candidates.length) throw new Error("No avatar options were returned.");
+      avatarRenderRounds += 1;
+      pendingAvatarChoices = candidates;
+      selectedChoiceIdx = 0;
       renderAvatarPreviewState();
-      studioToast("AI avatar preview ready — click Keep avatar or Try another.");
+      studioToast(`3 new AI avatars ready (round ${avatarRenderRounds} of ${MAX_AVATAR_ROUNDS}).`);
     } catch (error) {
-      setBanner(profileErrorEl, error.message || "Could not generate AI avatar.");
+      setBanner(profileErrorEl, error.message || "Could not generate AI avatars.");
     } finally {
       if (generateAvatarBtn) {
         generateAvatarBtn.disabled = false;
@@ -8182,39 +8268,107 @@ function initAccountAuth() {
         avatarRefreshBtn.disabled = false;
         avatarRefreshBtn.classList.remove("is-busy");
       }
-      if (retryAvatarBtn) retryAvatarBtn.disabled = false;
+      if (retryAvatarBtn) {
+        retryAvatarBtn.classList.remove("is-loading");
+      }
+      renderAvatarPreviewState();
     }
   };
 
-  generateAvatarBtn?.addEventListener("click", requestNewAvatarPreview);
-  avatarRefreshBtn?.addEventListener("click", requestNewAvatarPreview);
-  retryAvatarBtn?.addEventListener("click", requestNewAvatarPreview);
-  cancelAvatarBtn?.addEventListener("click", () => {
-    pendingAvatarPreview = null;
+  generateAvatarBtn?.addEventListener("click", requestNewAvatarBatch);
+  avatarRefreshBtn?.addEventListener("click", requestNewAvatarBatch);
+  retryAvatarBtn?.addEventListener("click", requestNewAvatarBatch);
+  cancelAvatarBtn?.addEventListener("click", async () => {
+    const discardIds = pendingAvatarChoices.map((c) => c.avatarMediaId).filter(Boolean);
+    pendingAvatarChoices = [];
+    selectedChoiceIdx = 0;
     renderAvatarPreviewState();
+    if (discardIds.length) {
+      fetch("/api/account/avatar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ discardOnly: true, discardMediaIds: discardIds }),
+      }).catch(() => {});
+    }
   });
   acceptAvatarBtn?.addEventListener("click", async () => {
-    if (!pendingAvatarPreview?.avatarMediaId) return;
+    const chosen = pendingAvatarChoices[selectedChoiceIdx];
+    if (!chosen?.avatarMediaId) return;
+    const discardIds = pendingAvatarChoices
+      .map((c) => c.avatarMediaId)
+      .filter((id) => id && id !== chosen.avatarMediaId);
     acceptAvatarBtn.disabled = true;
     acceptAvatarBtn.classList.add("is-loading");
     try {
       const res = await fetch("/api/account/avatar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ acceptAvatarMediaId: pendingAvatarPreview.avatarMediaId }),
+        body: JSON.stringify({
+          acceptAvatarMediaId: chosen.avatarMediaId,
+          discardMediaIds: discardIds,
+        }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || `Could not save avatar (${res.status})`);
       if (payload.user) studioState.currentUser = payload.user;
-      pendingAvatarPreview = null;
+      pendingAvatarChoices = [];
+      selectedChoiceIdx = 0;
       renderAvatarPreviewState();
       setBanner(profileSuccessEl, "Avatar saved to your Cloudflare D1 profile.");
-      studioToast("New AI avatar saved.");
+      studioToast("New avatar saved.");
     } catch (error) {
       setBanner(profileErrorEl, error.message || "Could not save avatar.");
     } finally {
       acceptAvatarBtn.disabled = false;
       acceptAvatarBtn.classList.remove("is-loading");
+    }
+  });
+
+  // Upload your own photo for avatar
+  uploadAvatarBtn?.addEventListener("click", () => uploadAvatarInput?.click());
+  uploadAvatarInput?.addEventListener("change", async () => {
+    const file = uploadAvatarInput.files?.[0];
+    uploadAvatarInput.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setBanner(profileErrorEl, "Please select an image file (PNG, JPG, WebP, or GIF).");
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setBanner(profileErrorEl, "Please choose an image under 4 MB.");
+      return;
+    }
+    setBanner(profileErrorEl, "");
+    setBanner(profileSuccessEl, "");
+    const origText = uploadAvatarBtn?.textContent || "Upload photo";
+    if (uploadAvatarBtn) {
+      uploadAvatarBtn.disabled = true;
+      uploadAvatarBtn.classList.add("is-loading");
+      uploadAvatarBtn.textContent = "Uploading…";
+    }
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/account/avatar", {
+        method: "POST",
+        body: formData,
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Avatar upload failed (${res.status})`);
+      if (payload.user) studioState.currentUser = payload.user;
+      pendingAvatarChoices = [];
+      selectedChoiceIdx = 0;
+      renderAvatarPreviewState();
+      setBanner(profileSuccessEl, "Custom photo uploaded and saved to Cloudflare D1.");
+      studioToast("Custom avatar saved.");
+    } catch (error) {
+      setBanner(profileErrorEl, error.message || "Could not upload avatar.");
+    } finally {
+      if (uploadAvatarBtn) {
+        uploadAvatarBtn.disabled = false;
+        uploadAvatarBtn.classList.remove("is-loading");
+        uploadAvatarBtn.textContent = origText;
+      }
     }
   });
 
@@ -8374,7 +8528,9 @@ function initAccountAuth() {
       }
       if (adminCmsBox) adminCmsBox.hidden = !isAdmin;
     } else if (!pendingResetToken) {
-      pendingAvatarPreview = null;
+      pendingAvatarChoices = [];
+      selectedChoiceIdx = 0;
+      avatarRenderRounds = 0;
       if (adminCmsBox) adminCmsBox.hidden = true;
       setAuthMode(authMode);
     }

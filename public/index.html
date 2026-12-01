@@ -1650,8 +1650,8 @@
             <div class="auth-profile-card">
               <div class="auth-avatar-wrap">
                 <div class="auth-avatar" id="authProfileAvatar">TR</div>
-                <img class="auth-avatar-img" id="authProfileAvatarImg" src="" alt="Your profile avatar" width="64" height="64" hidden />
-                <button class="auth-avatar-refresh" id="authAvatarRefreshButton" type="button" title="Generate new AI avatar" aria-label="Generate new AI avatar">↻</button>
+                <img class="auth-avatar-img" id="authProfileAvatarImg" src="" alt="Your profile avatar — click to enlarge" title="Click to view larger avatar" width="64" height="64" hidden />
+                <button class="auth-avatar-refresh" id="authAvatarRefreshButton" type="button" title="Generate 3 AI avatar choices" aria-label="Generate 3 AI avatar choices">↻</button>
               </div>
               <div class="auth-profile-meta">
                 <strong id="authProfileName">Account</strong>
@@ -1661,11 +1661,15 @@
               </div>
             </div>
 
-            <div class="auth-avatar-preview-bar" id="authAvatarPreviewBar" hidden>
-              <span>New AI avatar preview</span>
+            <div class="auth-avatar-choices-panel" id="authAvatarChoicesPanel" hidden>
+              <div class="auth-avatar-choices-head">
+                <strong>Choose an avatar</strong>
+                <span class="micro-label" id="authAvatarRoundLabel">Round 1 of 3</span>
+              </div>
+              <div class="auth-avatar-choices-grid" id="authAvatarChoicesGrid"></div>
               <div class="auth-avatar-preview-actions">
-                <button class="field-action-button is-accent" id="authAcceptAvatarButton" type="button">Keep avatar</button>
-                <button class="field-action-button" id="authRetryAvatarButton" type="button">Try another</button>
+                <button class="field-action-button is-accent" id="authAcceptAvatarButton" type="button">Use selected</button>
+                <button class="field-action-button" id="authRetryAvatarButton" type="button">Render 3 new</button>
                 <button class="field-action-button" id="authCancelAvatarButton" type="button">Cancel</button>
               </div>
             </div>
@@ -1674,7 +1678,9 @@
               <div class="auth-identity-head">
                 <span class="micro-label">Artist Identity &amp; Profile</span>
                 <div class="auth-identity-ai-actions">
-                  <button class="field-action-button" id="authGenerateAvatarButton" type="button">Generate AI avatar</button>
+                  <button class="field-action-button" id="authUploadAvatarButton" type="button">Upload photo</button>
+                  <input id="authAvatarUploadInput" type="file" accept="image/*" hidden />
+                  <button class="field-action-button" id="authGenerateAvatarButton" type="button">AI avatars (3)</button>
                   <button class="field-action-button is-accent" id="authGenerateIdentityButton" type="button">AI name &amp; bio</button>
                 </div>
               </div>
@@ -1736,6 +1742,18 @@
             <div class="auth-profile-actions">
               <button class="secondary-action" id="authLogoutButton" type="button">Sign out</button>
             </div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Full-Size Avatar Lightbox -->
+      <dialog class="avatar-lightbox-dialog" id="avatarLightboxDialog" aria-label="Full-size profile avatar">
+        <div class="avatar-lightbox-shell">
+          <button class="field-action-button avatar-lightbox-close" id="closeAvatarLightboxButton" type="button" aria-label="Close avatar preview">✕</button>
+          <img class="avatar-lightbox-img" id="avatarLightboxImg" src="" alt="Full-size profile avatar" />
+          <div class="avatar-lightbox-meta">
+            <strong id="avatarLightboxName"></strong>
+            <span id="avatarLightboxBio"></span>
           </div>
         </div>
       </dialog>

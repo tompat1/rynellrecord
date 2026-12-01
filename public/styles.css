@@ -4903,16 +4903,26 @@ button.is-loading::before {
 }
 
 /* Header AI Avatar & Admin CMS Toggle */
+.picker-account-button {
+  position: relative;
+}
 .header-account-avatar {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: 50%;
   display: block;
+  z-index: 1;
 }
 .header-account-avatar[hidden],
-.header-account-svg[hidden] {
-  display: none;
+.header-account-svg[hidden],
+.picker-account-button.has-avatar .header-account-svg {
+  display: none !important;
+}
+.account-status-dot {
+  z-index: 2;
 }
 .cms-header-toggle {
   display: inline-flex;
@@ -4967,6 +4977,12 @@ button.is-loading::before {
   inset: 0;
   border: 1px solid var(--line);
   display: block;
+  cursor: zoom-in;
+  transition: transform var(--duration-fast), border-color var(--duration-fast);
+}
+.auth-avatar-img:hover {
+  transform: scale(1.04);
+  border-color: var(--accent);
 }
 .auth-avatar-img[hidden] {
   display: none;
@@ -4999,21 +5015,124 @@ button.is-loading::before {
   font: 600 12px var(--font-ui) !important;
   color: var(--accent) !important;
 }
-.auth-avatar-preview-bar {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-control);
-  border: 1px solid rgba(255, 116, 46, 0.4);
+.auth-avatar-choices-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-card);
+  border: 1px solid rgba(255, 116, 46, 0.42);
   background: rgba(255, 116, 46, 0.08);
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 10px;
+}
+.auth-avatar-choices-panel[hidden] {
+  display: none;
+}
+.auth-avatar-choices-head {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
 }
-.auth-avatar-preview-bar[hidden] {
+.auth-avatar-choices-head strong {
+  font-size: 13px;
+}
+.auth-avatar-choices-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.auth-avatar-choice-btn {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--canvas);
+  cursor: pointer;
+  transition: transform var(--duration-fast), border-color var(--duration-fast), box-shadow var(--duration-fast);
+}
+.auth-avatar-choice-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.auth-avatar-choice-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 116, 46, 0.65);
+}
+.auth-avatar-choice-btn.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 116, 46, 0.25);
+}
+.auth-avatar-choice-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 12px var(--font-ui);
   display: none;
+  place-items: center;
+}
+.auth-avatar-choice-btn.is-selected .auth-avatar-choice-check {
+  display: grid;
+}
+
+/* Full-Size Avatar Lightbox */
+.avatar-lightbox-dialog {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  max-width: min(420px, calc(100vw - 32px));
+  width: 100%;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.avatar-lightbox-dialog::backdrop {
+  background: rgba(15, 10, 8, 0.78);
+  backdrop-filter: blur(8px);
+}
+.avatar-lightbox-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  gap: 14px;
+}
+.avatar-lightbox-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+}
+.avatar-lightbox-img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  display: block;
+}
+.avatar-lightbox-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: center;
+}
+.avatar-lightbox-meta strong {
+  font-size: 16px;
+}
+.avatar-lightbox-meta span {
+  font-size: 13px;
+  color: var(--muted);
 }
 .auth-avatar-preview-actions {
   display: flex;
