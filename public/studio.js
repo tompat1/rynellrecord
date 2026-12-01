@@ -5037,6 +5037,7 @@ function renderMerchStore() {
     stage.setAttribute("aria-label", `Zoom in on ${item.name}`);
     const badge = document.createElement("span");
     badge.className = "merch-edition";
+    badge.dataset.cmsKey = `merch.${item.id}.edition`;
     badge.textContent = item.edition;
     const img = document.createElement("img");
     img.src = activeColor.image;
@@ -5046,17 +5047,31 @@ function renderMerchStore() {
     zoomBadge.className = "merch-zoom-badge";
     zoomBadge.textContent = "Zoom ⊕";
     stage.append(img, badge, zoomBadge);
-    stage.addEventListener("click", () => openMerchLightbox(item.id));
+    stage.addEventListener("click", (event) => {
+      if (document.body.classList.contains("cms-editing")) {
+        event.preventDefault();
+        return;
+      }
+      openMerchLightbox(item.id);
+    });
 
     const body = document.createElement("div");
     body.className = "merch-body";
 
     const titleRow = document.createElement("div");
     titleRow.className = "merch-title-row";
-    titleRow.innerHTML = `<h3>${item.name}</h3><span class="merch-price">€${item.price}</span>`;
+    const titleEl = document.createElement("h3");
+    titleEl.dataset.cmsKey = `merch.${item.id}.name`;
+    titleEl.textContent = item.name;
+    const priceEl = document.createElement("span");
+    priceEl.className = "merch-price";
+    priceEl.dataset.cmsKey = `merch.${item.id}.price`;
+    priceEl.textContent = `€${item.price}`;
+    titleRow.append(titleEl, priceEl);
 
     const desc = document.createElement("p");
     desc.className = "merch-desc";
+    desc.dataset.cmsKey = `merch.${item.id}.desc`;
     desc.textContent = item.desc;
 
     const colorRow = document.createElement("div");
@@ -5128,6 +5143,7 @@ document.querySelectorAll("[data-merch-category]").forEach((btn) => {
       el.setAttribute("aria-pressed", String(active));
     });
     renderMerchStore();
+    window.refreshRecorderCmsNodes?.();
   });
 });
 
@@ -9088,6 +9104,10 @@ function initLightCms() {
       ".merch-hero .eyebrow",
       ".merch-hero h2",
       ".merch-hero .lead",
+      ".merch-edition",
+      ".merch-title-row h3",
+      ".merch-price",
+      ".merch-desc",
     ];
     const seen = new Set();
     let idx = 0;
@@ -9120,6 +9140,20 @@ function initLightCms() {
         el.innerHTML = sanitizeCmsHtml(val);
       } else {
         el.textContent = val;
+      }
+      // Keep MERCH_CATALOG in sync so lightbox & shopping bag reflect CMS edits
+      if (key.startsWith("merch.")) {
+        const [, prodId, field] = key.split(".");
+        const prod = MERCH_CATALOG.find((p) => p.id === prodId);
+        if (prod) {
+          if (field === "name" && val) prod.name = val;
+          else if (field === "desc" && val) prod.desc = val;
+          else if (field === "edition" && val) prod.edition = val;
+          else if (field === "price") {
+            const num = Number(String(val).replace(/[^0-9.]/g, ""));
+            if (Number.isFinite(num) && num > 0) prod.price = num;
+          }
+        }
       }
     });
   };
@@ -9234,6 +9268,11 @@ function initLightCms() {
 
   window.syncRecorderCmsUi = syncCmsUi;
   window.toggleRecorderCmsEditMode = () => setEditMode(!editMode);
+  window.refreshRecorderCmsNodes = () => {
+    discoverEditableNodes();
+    applySavedCopy();
+    if (editMode) setEditMode(true);
+  };
 
   discoverEditableNodes();
   syncCmsUi();
