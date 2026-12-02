@@ -10432,9 +10432,243 @@ function initSynthVault() {
   refreshSynthVaultUi();
 }
 
+function initInstrumentScanner() {
+  const studyBtn = document.querySelector("#studyScanInstrumentButton");
+  const composeBtn = document.querySelector("#composeScanInstrumentButton");
+  const fileInput = document.querySelector("#scanInstrumentFileInput");
+  const card = document.querySelector("#scannedInstrumentCard");
+  const tagEl = document.querySelector("#scannedInstrumentTag");
+  const nameEl = document.querySelector("#scannedInstrumentName");
+  const summaryEl = document.querySelector("#scannedInstrumentSummary");
+  const addBedBtn = document.querySelector("#scannedAddToBedButton");
+  const dismissBtn = document.querySelector("#scannedDismissButton");
+
+  let lastScanned = null;
+
+  // Keep Study "Scan as instrument" button enabled whenever Analyze fragment is enabled
+  if (studyBtn && studio.analyze) {
+    const syncDisabled = () => {
+      studyBtn.disabled = Boolean(studio.analyze.disabled);
+    };
+    syncDisabled();
+    const obs = new MutationObserver(syncDisabled);
+    obs.observe(studio.analyze, { attributes: true, attributeFilter: ["disabled"] });
+  }
+
+  // Extract spectral band balance (sub <120Hz, mid 120-3200Hz, high >3200Hz), crest factor, ZCR & fundamental pitch
+  const measureAudioSnippetDna = (audioBuffer, startSec = 0, endSec = null) => {
+    const sr = audioBuffer.sampleRate || 44100;
+    const totalDur = audioBuffer.duration || 0;
+    const s0 = Math.max(0, Math.min(startSec, totalDur));
+    const s1 = endSec && endSec > s0 ? Math.min(endSec, totalDur) : Math.min(totalDur, s0 + 15);
+    const startIdx = Math.floor(s0 * sr);
+    const endIdx = Math.min(audioBuffer.length, Math.floor(s1 * sr));
+    const len = Math.max(1, endIdx - startIdx);
+    const ch0 = audioBuffer.getChannelData(0);
+    const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : null;
+
+    // 1-pole IIR splitters: LP at 120 Hz (sub) and LP at 3200 Hz (sub + mid)
+    const aSub = Math.exp((-2 * Math.PI * 120) / sr);
+    const aMid = Math.exp((-2 * Math.PI * 3200) / sr);
+    let lpSub = 0;
+    let lpMid = 0;
+    let eSub = 0;
+    let eMid = 0;
+    let eHigh = 0;
+    let sumSq = 0;
+    let peak = 0;
+    let zeroCrossings = 0;
+    let prev = 0;
+
+    // Sample up to 6 seconds evenly for speed
+    const maxSamples = Math.min(len, Math.floor(sr * 6));
+    for (let i = 0; i < maxSamples; i += 1) {
+      const idx = startIdx + i;
+      const x = ch1 ? (ch0[idx] + ch1[idx]) * 0.5 : ch0[idx];
+      sumSq += x * x;
+      const ax = Math.abs(x);
+      if (ax > peak) peak = ax;
+      if ((x >= 0 && prev < 0) || (x < 0 && prev >= 0)) zeroCrossings += 1;
+      prev = x;
+
+      lpSub = aSub * lpSub + (1 - aSub) * x;
+      lpMid = aMid * lpMid + (1 - aMid) * x;
+      const subVal = lpSub;
+      const midVal = lpMid - lpSub;
+      const highVal = x - lpMid;
+      eSub += subVal * subVal;
+      eMid += midVal * midVal;
+      eHigh += highVal * highVal;
+    }
+
+    const rms = Math.sqrt(sumSq / maxSamples) || 0.0001;
+    const crestFactor = peak / rms;
+    const zcr = zeroCrossings / maxSamples;
+    const totalBand = eSub + eMid + eHigh + 1e-12;
+    const subRatio = eSub / totalBand;
+    const midRatio = eMid / totalBand;
+    const highRatio = eHigh / totalBand;
+
+    // Rough fundamental pitch estimate (30 Hz – 420 Hz) via downsampled autocorrelation
+    let pitchHz = 0;
+    const step = Math.max(1, Math.floor(sr / 4000));
+    const dsRate = sr / step;
+    const dsLen = Math.min(2048, Math.floor(maxSamples / step));
+    if (dsLen > 256) {
+      const ds = new Float32Array(dsLen);
+      for (let i = 0; i < dsLen; i += 1) {
+        ds[i] = ch0[startIdx + i * step];
+      }
+      const minLag = Math.max(2, Math.floor(dsRate / 420));
+      const maxLag = Math.min(dsLen - 2, Math.floor(dsRate / 30));
+      let bestLag = 0;
+      let bestCorr = 0;
+      for (let lag = minLag; lag <= maxLag; lag += 1) {
+        let corr = 0;
+        const limit = dsLen - lag;
+        for (let i = 0; i < limit; i += 1) {
+          corr += ds[i] * ds[i + lag];
+        }
+        if (corr > bestCorr) {
+          bestCorr = corr;
+          bestLag = lag;
+        }
+      }
+      if (bestLag > 0) pitchHz = dsRate / bestLag;
+    }
+
+    return {
+      durationSec: Math.max(0.5, s1 - s0),
+      subRatio,
+      midRatio,
+      highRatio,
+      rms,
+      crestFactor,
+      zcr,
+      pitchHz,
+    };
+  };
+
+  const runInstrumentScan = async (audioBuffer, filename, startSec = 0, endSec = null, triggerBtn = null, switchToCompose = false) => {
+    const origText = triggerBtn?.textContent || "";
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.classList.add("is-loading");
+      triggerBtn.textContent = "Scanning…";
+    }
+    try {
+      const dna = measureAudioSnippetDna(audioBuffer, startSec, endSec);
+      const res = await fetch("/api/compose/scan-instrument", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename, ...dna }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload.label || !payload.promptValue) {
+        throw new Error(payload.error || "Could not scan snippet as an instrument.");
+      }
+
+      lastScanned = {
+        label: payload.label,
+        value: payload.promptValue,
+        summary: payload.summary || "",
+        category: payload.category || "synth",
+        recommendBed: Boolean(payload.recommendBed),
+        dna,
+      };
+
+      // Add & check the scanned instrument immediately in Main instruments & effects
+      const exists = studioState.availableInstruments.some((i) => i.value === lastScanned.value);
+      const nextPool = exists
+        ? studioState.availableInstruments
+        : [...studioState.availableInstruments, { label: lastScanned.label, value: lastScanned.value }];
+      const nextChecked = [...new Set([...selectedInstruments(), lastScanned.value])];
+      renderInstrumentGrid(nextPool, nextChecked);
+      window.setComposeStarterVisible?.(false);
+      window.refreshSynthVaultUi?.();
+      updatePromptPreview();
+
+      if (card) {
+        if (tagEl) {
+          const pitchBadge = dna.pitchHz ? `${Math.round(dna.pitchHz)} Hz · ` : "";
+          tagEl.textContent = `Scanned ${lastScanned.category} · ${pitchBadge}${Math.round(dna.subRatio * 100)}% sub`;
+        }
+        if (nameEl) nameEl.textContent = `✓ ${lastScanned.label} added to instruments`;
+        if (summaryEl) summaryEl.textContent = lastScanned.summary;
+        card.hidden = false;
+      }
+
+      if (switchToCompose) {
+        window.recorderSwitchMode?.("compose");
+        card?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      studioToast(`Scanned "${lastScanned.label}" — press Play on the timeline to hear it as your base.`);
+    } catch (error) {
+      studioToast(error.message || "Could not scan audio snippet.");
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.classList.remove("is-loading");
+        triggerBtn.textContent = origText;
+      }
+    }
+  };
+
+  studyBtn?.addEventListener("click", async () => {
+    if (!studioState.audioBuffer) {
+      studioToast("Load or record a clip in Study first.");
+      return;
+    }
+    const startSec = Number(studio.start?.value) || 0;
+    const endSec = Number(studio.end?.value) || Math.min(studioState.audioBuffer.duration, 15);
+    await runInstrumentScan(
+      studioState.audioBuffer,
+      studioState.sourceName || "studied-snippet",
+      startSec,
+      endSec,
+      studyBtn,
+      true,
+    );
+  });
+
+  composeBtn?.addEventListener("click", () => {
+    fileInput?.click();
+  });
+
+  fileInput?.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file) return;
+    try {
+      const arrayBuf = await file.arrayBuffer();
+      const decoded = await getAudioContext().decodeAudioData(arrayBuf.slice(0));
+      await runInstrumentScan(decoded, file.name, 0, Math.min(decoded.duration, 15), composeBtn, false);
+    } catch (error) {
+      studioToast(`Could not decode "${file.name}": ${error.message || "unsupported audio format"}`);
+    }
+  });
+
+  addBedBtn?.addEventListener("click", () => {
+    if (!lastScanned) return;
+    studioState.bedLayerEnabled = true;
+    if (!studioState.bedInstruments.includes(lastScanned.value)) {
+      studioState.bedInstruments = [...studioState.bedInstruments, lastScanned.value];
+    }
+    window.renderBedLayerUi?.();
+    window.refreshSynthVaultUi?.();
+    updatePromptPreview();
+    studioToast(`Laid "${lastScanned.label}" across the full-track layer.`);
+  });
+
+  dismissBtn?.addEventListener("click", () => {
+    if (card) card.hidden = true;
+  });
+}
+
 initComposeStarterPanel();
 initArrangementExtras();
 initSynthVault();
+initInstrumentScanner();
 initLightCms();
 initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);

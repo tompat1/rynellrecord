@@ -5657,6 +5657,45 @@ body.cms-editing [data-cms-key]:focus {
   cursor: wait;
 }
 
+/* Scanned Instrument / Effect Result Card */
+.scanned-instrument-card {
+  margin-top: 8px;
+  padding: 11px 13px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgba(145, 189, 181, 0.45);
+  background: rgba(145, 189, 181, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.scanned-instrument-card[hidden] {
+  display: none !important;
+}
+.scanned-instrument-meta {
+  min-width: 0;
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.scanned-instrument-meta strong {
+  font-size: 13px;
+}
+.scanned-instrument-meta p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.scanned-instrument-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* Synth & Bass Vault Drawer */
 .synth-vault {
   margin-top: 10px;

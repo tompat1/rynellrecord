@@ -419,6 +419,9 @@
                     Play fragment
                   </button>
                   <span id="selectionReadout">Select between 3 and 30 seconds.</span>
+                  <button class="secondary-action" id="studyScanInstrumentButton" type="button" disabled title="Scan this fragment as a synth, bass, or effect base for Compose">
+                    ✦ Scan as instrument
+                  </button>
                   <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
                     Analyze fragment →
                   </button>
@@ -763,6 +766,19 @@
                     <div class="custom-instrument-row">
                       <input id="customInstrumentInput" type="text" placeholder="Add instrument or effect (e.g. tape delay, analog synth)…" autocomplete="off" />
                       <button class="field-action-button" id="addCustomInstrumentButton" type="button">+ Add</button>
+                      <button class="field-action-button is-accent" id="composeScanInstrumentButton" type="button" title="Scan an audio snippet (bass, synth, riff, or texture) as an instrument base">✦ Scan clip</button>
+                      <input id="scanInstrumentFileInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden />
+                    </div>
+                    <div class="scanned-instrument-card" id="scannedInstrumentCard" hidden>
+                      <div class="scanned-instrument-meta">
+                        <span class="micro-label" id="scannedInstrumentTag">Scanned sound DNA</span>
+                        <strong id="scannedInstrumentName">Scanned Synth</strong>
+                        <p id="scannedInstrumentSummary"></p>
+                      </div>
+                      <div class="scanned-instrument-actions">
+                        <button class="field-action-button is-accent" id="scannedAddToBedButton" type="button">+ Lay on full-track layer</button>
+                        <button class="field-action-button" id="scannedDismissButton" type="button" aria-label="Dismiss scanned sound notice">✕</button>
+                      </div>
                     </div>
                     <details class="synth-vault" id="composeSynthVault">
                       <summary>
