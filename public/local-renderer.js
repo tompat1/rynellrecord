@@ -197,7 +197,7 @@
     if (preset.drive) {
       const shaper = context.createWaveShaper();
       shaper.curve = getDriveCurve(preset.drive);
-      shaper.oversample = "2x";
+      shaper.oversample = options.preview ? "none" : "2x";
       gain.connect(shaper).connect(filter).connect(panner).connect(destination);
     } else {
       gain.connect(filter).connect(panner).connect(destination);
@@ -295,13 +295,26 @@
     source.start(start);
   }
 
-  function createMixBus(context, random, duration) {
+  function createMixBus(context, random, duration, preview = false) {
     const mix = context.createGain();
+    const compressor = context.createDynamicsCompressor();
+    const master = context.createGain();
+    compressor.threshold.value = -16;
+    compressor.knee.value = 14;
+    compressor.ratio.value = 3.2;
+    compressor.attack.value = 0.012;
+    compressor.release.value = 0.24;
+    master.gain.setValueAtTime(0.0001, 0);
+    master.gain.exponentialRampToValueAtTime(0.84, 0.08);
+    master.gain.setValueAtTime(0.84, Math.max(0.1, duration - 1.4));
+    master.gain.exponentialRampToValueAtTime(0.0001, duration);
+    if (preview) {
+      mix.connect(compressor).connect(master).connect(context.destination);
+      return mix;
+    }
     const dry = context.createGain();
     const wet = context.createGain();
     const convolver = context.createConvolver();
-    const compressor = context.createDynamicsCompressor();
-    const master = context.createGain();
     const impulse = context.createBuffer(2, Math.floor(context.sampleRate * 1.15), context.sampleRate);
 
     for (let channel = 0; channel < 2; channel += 1) {
@@ -314,15 +327,6 @@
     convolver.buffer = impulse;
     dry.gain.value = 0.88;
     wet.gain.value = 0.17;
-    compressor.threshold.value = -16;
-    compressor.knee.value = 14;
-    compressor.ratio.value = 3.2;
-    compressor.attack.value = 0.012;
-    compressor.release.value = 0.24;
-    master.gain.setValueAtTime(0.0001, 0);
-    master.gain.exponentialRampToValueAtTime(0.82, 0.08);
-    master.gain.setValueAtTime(0.82, Math.max(0.1, duration - 1.4));
-    master.gain.exponentialRampToValueAtTime(0.0001, duration);
     mix.connect(dry).connect(compressor);
     mix.connect(convolver).connect(wet).connect(compressor);
     compressor.connect(master).connect(context.destination);
@@ -361,6 +365,8 @@
   }
 
   async function render(options) {
+    const isPreview = Boolean(options.preview);
+    const rate = isPreview ? 12000 : SAMPLE_RATE;
     const duration = Math.max(15, Math.min(600, Number(options.duration) || 60));
     const tempo = Math.max(58, Math.min(168, Number(options.tempo) || 96));
     const instrumentKeys = [...new Set((options.instruments || []).map(instrumentKey))];
@@ -373,8 +379,8 @@
       { name: "G Mixolydian", root: 55, scale: [0, 2, 4, 5, 7, 9, 10] },
     ];
     const mode = modes[seed % modes.length];
-    const context = new OfflineAudioContext(2, Math.ceil(duration * SAMPLE_RATE), SAMPLE_RATE);
-    const mix = createMixBus(context, random, duration);
+    const context = new OfflineAudioContext(2, Math.ceil(duration * rate), rate);
+    const mix = createMixBus(context, random, duration, isPreview);
     const noise = createNoiseBuffer(context, random);
     const beat = 60 / tempo;
     const barDuration = beat * 4;

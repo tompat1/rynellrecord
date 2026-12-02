@@ -1229,6 +1229,90 @@ export default {
       }
     }
 
+    if (pathname === "/api/compose/redraft-lyrics" && request.method === "POST") {
+      try {
+        const input = await request.json().catch(() => ({}));
+        const language = String(input.language || "English").trim().slice(0, 40);
+        const theme = String(input.theme || "").trim().slice(0, 450);
+        const existingLyrics = String(input.existingLyrics || "").trim().slice(0, 1400);
+        const rawSections = Array.isArray(input.sections) ? input.sections : [];
+        const sections = rawSections.length
+          ? rawSections.map((s, idx) => ({
+              id: String(s.id || `sec-${idx}`),
+              section_name: String(s.name || s.section_name || `Section ${idx + 1}`).trim(),
+              role: String(s.role || "verse"),
+              lines: [],
+            }))
+          : [
+              { id: "sec-1", section_name: "Verse 1", role: "verse", lines: [] },
+              { id: "sec-2", section_name: "Chorus", role: "chorus", lines: [] },
+              { id: "sec-3", section_name: "Verse 2", role: "verse", lines: [] },
+              { id: "sec-4", section_name: "Final Chorus", role: "chorus", lines: [] },
+            ];
+
+        const vocalTargets = sections
+          .map((sec, idx) => ({ idx, id: sec.id, name: sec.section_name, role: sec.role }))
+          .filter((s) => !["intro", "outro", "solo", "breakdown"].includes(s.role) && !/^(intro|outro|solo|instrumental|atmospheric break|breakdown|interlude|build)/i.test(s.name));
+        const targets = vocalTargets.length ? vocalTargets : sections.slice(0, 4).map((sec, idx) => ({ idx, id: sec.id, name: sec.section_name, role: sec.role }));
+
+        if (!env.AI) {
+          return jsonResponse({ error: "Cloudflare Workers AI binding is not configured for lyric drafting." }, 503);
+        }
+
+        const sectionList = targets.map((t, i) => `${i + 1}. "${t.name}"`).join("\n");
+        const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+          messages: [
+            {
+              role: "system",
+              content: `You are an acclaimed songwriter fluent in ${language}. Write original, singable, poetic song lyrics strictly in ${language}. Output ONLY valid JSON in the form {"sections": [{"name": "<exact section name>", "lines": ["line 1", "line 2", "line 3", "line 4"]}]}. Every requested section MUST have 3 to 4 non-empty lines written strictly in ${language}. Never return empty arrays or placeholders.`,
+            },
+            {
+              role: "user",
+              content: `Write complete song lyrics in ${language} for these exact sections:\n${sectionList}\n\nScene / theme: ${theme || "an evocative original song"}${existingLyrics ? `\n\nReimagine / translate the mood of these previous lyrics into natural, singable ${language}:\n${existingLyrics.slice(0, 1000)}` : ""}`,
+            },
+          ],
+          max_tokens: 900,
+        });
+
+        const raw = String(response?.response || response?.text || "").trim();
+        const jsonMatch = raw.match(/\{[\s\S]*\}/);
+        const bySectionId = {};
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          const returnedList = Array.isArray(parsed.sections) ? parsed.sections : [];
+          targets.forEach((target, pos) => {
+            const found =
+              returnedList.find((item) => String(item?.name || "").trim().toLowerCase() === target.name.toLowerCase())
+              || returnedList[pos]
+              || (parsed[target.name] ? { lines: parsed[target.name] } : null);
+            const lines = Array.isArray(found?.lines)
+              ? found.lines.map((l) => String(l || "").trim()).filter(Boolean).slice(0, 6)
+              : typeof found?.lines === "string"
+                ? found.lines.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 6)
+                : [];
+            if (lines.length) {
+              sections[target.idx].lines = lines;
+              bySectionId[target.id] = lines.join("\n");
+            }
+          });
+        }
+
+        const formattedLyrics = extractLyricsFromPlan({ sections });
+        if (!formattedLyrics) {
+          return jsonResponse({ error: `Could not generate ${language} lyrics — please try again.` }, 502);
+        }
+        return jsonResponse({
+          language,
+          lyrics: formattedLyrics,
+          sectionLyrics: bySectionId,
+          sectionCount: Object.keys(bySectionId).length,
+          provider: "cloudflare-workers-ai",
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not redraft lyrics." }, 500);
+      }
+    }
+
     if (pathname === "/api/compose/scan-instrument" && request.method === "POST") {
       try {
         const input = await request.json().catch(() => ({}));
