@@ -1235,10 +1235,13 @@ select:disabled {
   justify-content: space-between;
   flex-wrap: wrap;
   padding: 12px 24px max(12px, env(safe-area-inset-bottom));
-  background: #1E1510;
+  background: linear-gradient(180deg, rgba(255, 116, 46, 0.085) 0%, rgba(255, 116, 46, 0.03) 100%), #1E1510;
   color: var(--on-studio);
-  border-top: 1px solid #3C2D25;
-  box-shadow: 0 -8px 24px rgba(17, 12, 9, 0.28);
+  border-top: 1px solid rgba(255, 116, 46, 0.24);
+  box-shadow:
+    0 -14px 36px rgba(10, 6, 4, 0.56),
+    0 -3px 12px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 154, 98, 0.14);
 }
 .deck-now-playing {
   display: flex;
