@@ -603,6 +603,17 @@ async function ensureAuthTables(db) {
       updated_at TEXT NOT NULL,
       updated_by TEXT NOT NULL DEFAULT ''
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS vocal_personas (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      name TEXT NOT NULL,
+      gender TEXT NOT NULL DEFAULT 'any',
+      tone TEXT NOT NULL DEFAULT 'balanced',
+      manner TEXT NOT NULL DEFAULT 'calm',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_vocal_personas_user_id ON vocal_personas(user_id)"),
   ]);
   // Idempotent column migrations for existing D1 databases
   const alterStatements = [
@@ -1227,6 +1238,63 @@ export default {
       } catch (error) {
         return jsonResponse({ error: error.message || "Avatar generation failed." }, 500);
       }
+    }
+
+    // --- Reusable Singer / Vocal Personas (Cloudflare D1) ---
+    if (pathname === "/api/personas" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ personas: [] });
+      await ensureAuthTables(env.DB);
+      const user = await getSessionUser(request, env);
+      const query = user
+        ? env.DB.prepare("SELECT id, name, gender, tone, manner, notes, created_at FROM vocal_personas WHERE user_id = ? OR user_id IS NULL ORDER BY created_at DESC LIMIT 60").bind(user.id)
+        : env.DB.prepare("SELECT id, name, gender, tone, manner, notes, created_at FROM vocal_personas WHERE user_id IS NULL ORDER BY created_at DESC LIMIT 60");
+      const { results } = await query.all();
+      return jsonResponse({
+        personas: (results || []).map((r) => ({
+          id: r.id,
+          name: r.name,
+          gender: r.gender || "any",
+          tone: r.tone || "balanced",
+          manner: r.manner || "calm",
+          notes: r.notes || "",
+          createdAt: r.created_at,
+        })),
+      });
+    }
+
+    if (pathname === "/api/personas" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const user = await getSessionUser(request, env);
+      const input = await request.json().catch(() => ({}));
+      const name = String(input.name || "").trim().slice(0, 60);
+      if (!name) return jsonResponse({ error: "A singer or persona name is required." }, 400);
+      const id = crypto.randomUUID();
+      const gender = String(input.gender || "any").trim().slice(0, 24);
+      const tone = String(input.tone || "balanced").trim().slice(0, 24);
+      const manner = String(input.manner || "calm").trim().slice(0, 24);
+      const notes = String(input.notes || "").trim().slice(0, 160);
+      const createdAt = new Date().toISOString();
+      await env.DB.prepare(
+        "INSERT INTO vocal_personas (id, user_id, name, gender, tone, manner, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(id, user?.id || null, name, gender, tone, manner, notes, createdAt).run();
+      return jsonResponse({
+        persona: { id, name, gender, tone, manner, notes, createdAt },
+      }, 201);
+    }
+
+    if (pathname.startsWith("/api/personas/") && request.method === "DELETE") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const user = await getSessionUser(request, env);
+      const personaId = pathname.slice("/api/personas/".length);
+      const existing = await env.DB.prepare("SELECT id, user_id FROM vocal_personas WHERE id = ?").bind(personaId).first();
+      if (!existing) return jsonResponse({ error: "Persona not found." }, 404);
+      if (existing.user_id && (!user || (user.id !== existing.user_id && user.role !== "admin"))) {
+        return jsonResponse({ error: "You can only delete your own saved personas." }, 403);
+      }
+      await env.DB.prepare("DELETE FROM vocal_personas WHERE id = ?").bind(personaId).run();
+      return jsonResponse({ deleted: true, id: personaId });
     }
 
     if (pathname === "/api/compose/redraft-lyrics" && request.method === "POST") {

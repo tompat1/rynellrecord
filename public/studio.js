@@ -1514,7 +1514,10 @@ function buildCompositionPrompt() {
     : "";
 
   const sectionArc = studioState.sections.length
-    ? `Follow this exact section sequence (${formatSongLength(totalArrangementSeconds())} total): ${studioState.sections.map((section) => `${section.name} (${section.duration}s, ${section.role}, carry ${CARRY_SHORT_LABELS[section.carryForward] || "character"}${section.instruments.length ? `, instruments & effects: ${section.instruments.join(", ")}` : ""}${section.positiveStyles.length ? `, style: ${section.positiveStyles.join(", ")}` : ""})`).join(" -> ")}.`
+    ? `Follow this exact section sequence (${formatSongLength(totalArrangementSeconds())} total): ${studioState.sections.map((section) => {
+        const vocalCue = typeof window.describeSectionVocal === "function" ? window.describeSectionVocal(section) : "";
+        return `${section.name} (${section.duration}s, ${section.role}, carry ${CARRY_SHORT_LABELS[section.carryForward] || "character"}${section.instruments.length ? `, instruments & effects: ${section.instruments.join(", ")}` : ""}${vocalCue ? `, vocals: ${vocalCue}` : ""}${section.positiveStyles.length ? `, style: ${section.positiveStyles.join(", ")}` : ""})`;
+      }).join(" -> ")}.`
     : "";
 
   return [
@@ -10253,8 +10256,20 @@ function initArrangementExtras() {
     document.querySelectorAll("#timelineTrack .timeline-block").forEach((el) => {
       el.classList.toggle("is-previewing", Boolean(activeId && el.dataset.sectionId === activeId));
     });
+    window.syncLyricsTeleprompter?.(playheadSec, isPlaying, metrics);
   };
   window.syncTimelinePlayheadUi = updatePlayheadVisuals;
+  window.seekTimelineToSec = (targetSec) => {
+    const total = totalArrangementSeconds();
+    playheadSec = Math.max(0, Math.min(Number(targetSec) || 0, total));
+    if (previewAudio && Number.isFinite(previewAudio.duration) && previewAudio.duration > 0) {
+      const localSec = playheadSec - activeAudioOffset;
+      if (localSec >= 0 && localSec < previewAudio.duration) {
+        previewAudio.currentTime = localSec;
+      }
+    }
+    updatePlayheadVisuals();
+  };
 
   const setTransportButtonUi = () => {
     if (!playBtn) return;
@@ -10357,11 +10372,14 @@ function initArrangementExtras() {
     const sectionDesc = overlapping
       .map((o) => `${o.section.name} (${o.section.role}${o.section.positiveStyles?.length ? `, ${o.section.positiveStyles.join(", ")}` : ""})`)
       .join(" -> ");
+    const sliceVocalCues = overlapping
+      .map((o) => (typeof window.describeSectionVocal === "function" ? window.describeSectionVocal(o.section) : ""))
+      .filter(Boolean);
     const vocalLine = voiceMode === "instrumental"
       ? "Make this preview fully instrumental with no vocals."
       : sliceLyrics
-        ? `Sing in ${lang} with ${singer} using these lyrics:\n${sliceLyrics}`
-        : `Sing in ${lang} with ${singer} fitting the scene: ${theme}.`;
+        ? `Sing in ${lang} with ${singer}${sliceVocalCues.length ? ` (${sliceVocalCues[0]})` : ""} using these lyrics:\n${sliceLyrics}`
+        : `Sing in ${lang} with ${singer}${sliceVocalCues.length ? ` (${sliceVocalCues[0]})` : ""} fitting the scene: ${theme}.`;
     return [
       `Render a cohesive ${Math.round(sliceEnd - sliceStart)}-second studio preview focusing on: ${sectionDesc || "main section"}.`,
       `Scene & mood: ${theme}.`,
@@ -10955,8 +10973,351 @@ function initInstrumentScanner() {
   });
 }
 
+function initLyricsVocalsStudio() {
+  const tabButtons = [...document.querySelectorAll("[data-inspector-tab]")];
+  const paneBlock = document.querySelector("#inspectorPaneBlock");
+  const paneVocals = document.querySelector("#inspectorPaneVocals");
+  const teleprompterEl = document.querySelector("#blockLyricsTeleprompter");
+  const teleprompterLabel = document.querySelector("#teleprompterSectionLabel");
+  const teleprompterHint = document.querySelector("#teleprompterClockHint");
+  const genderPills = [...document.querySelectorAll("#vocalGenderPills [data-vocal-gender]")];
+  const tonePills = [...document.querySelectorAll("#vocalTonePills [data-vocal-tone]")];
+  const mannerPills = [...document.querySelectorAll("#vocalMannerPills [data-vocal-manner]")];
+  const applyAllBtn = document.querySelector("#applyVocalToAllBlocksButton");
+  const personasListEl = document.querySelector("#vocalPersonasList");
+  const personaNameInput = document.querySelector("#vocalPersonaNameInput");
+  const savePersonaBtn = document.querySelector("#saveVocalPersonaButton");
+
+  const PERSONA_STORAGE_KEY = "rynell.vocalPersonas";
+  let savedPersonas = [];
+  let lastRenderedTeleprompterKey = "";
+  let lastScrolledLineIdx = -1;
+
+  const ensureSectionVocal = (section) => {
+    if (!section) return { gender: "any", tone: "balanced", manner: "calm", personaName: "" };
+    if (!section.vocalDirection || typeof section.vocalDirection !== "object") {
+      section.vocalDirection = {
+        gender: studio.vocalistGender?.value || "any",
+        tone: "balanced",
+        manner: "calm",
+        personaName: "",
+      };
+    }
+    return section.vocalDirection;
+  };
+
+  window.describeSectionVocal = (section) => {
+    const v = section?.vocalDirection;
+    if (!v) return "";
+    const parts = [];
+    if (v.personaName) parts.push(`persona "${v.personaName}"`);
+    if (v.gender && v.gender !== "any") parts.push(`${v.gender} voice`);
+    if (v.tone && v.tone !== "balanced") parts.push(`${v.tone} tone`);
+    if (v.manner && v.manner !== "calm") parts.push(`${v.manner} delivery`);
+    return parts.join(", ");
+  };
+
+  const activeSection = () =>
+    studioState.sections.find((s) => s.id === studioState.selectedSectionId) || studioState.sections[0] || null;
+
+  const setInspectorTab = (tab) => {
+    const isVocals = tab === "vocals";
+    tabButtons.forEach((btn) => {
+      const active = btn.dataset.inspectorTab === (isVocals ? "vocals" : "block");
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    if (paneBlock) paneBlock.hidden = isVocals;
+    if (paneVocals) paneVocals.hidden = !isVocals;
+    if (isVocals) {
+      syncVocalPillsUi();
+      window.syncTimelinePlayheadUi?.();
+    }
+  };
+  tabButtons.forEach((btn) => {
+    btn.addEventListener("click", () => setInspectorTab(btn.dataset.inspectorTab));
+  });
+
+  const syncVocalPillsUi = () => {
+    const sec = activeSection();
+    const v = ensureSectionVocal(sec);
+    genderPills.forEach((btn) => {
+      const on = btn.dataset.vocalGender === v.gender;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    tonePills.forEach((btn) => {
+      const on = btn.dataset.vocalTone === v.tone;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    mannerPills.forEach((btn) => {
+      const on = btn.dataset.vocalManner === v.manner;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  };
+  window.syncVocalPillsUi = syncVocalPillsUi;
+
+  genderPills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sec = activeSection();
+      if (!sec) return;
+      const v = ensureSectionVocal(sec);
+      v.gender = btn.dataset.vocalGender || "any";
+      v.personaName = "";
+      if (studio.vocalistGender && v.gender !== "any") {
+        studio.vocalistGender.value = v.gender;
+      }
+      syncVocalPillsUi();
+      updatePromptPreview();
+    });
+  });
+
+  tonePills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sec = activeSection();
+      if (!sec) return;
+      const v = ensureSectionVocal(sec);
+      v.tone = btn.dataset.vocalTone || "balanced";
+      v.personaName = "";
+      syncVocalPillsUi();
+      updatePromptPreview();
+    });
+  });
+
+  mannerPills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sec = activeSection();
+      if (!sec) return;
+      const v = ensureSectionVocal(sec);
+      v.manner = btn.dataset.vocalManner || "calm";
+      v.personaName = "";
+      syncVocalPillsUi();
+      updatePromptPreview();
+    });
+  });
+
+  applyAllBtn?.addEventListener("click", () => {
+    const sec = activeSection();
+    if (!sec) return;
+    const src = ensureSectionVocal(sec);
+    studioState.sections.forEach((s) => {
+      s.vocalDirection = { ...src };
+    });
+    if (studio.vocalistGender && src.gender) {
+      studio.vocalistGender.value = src.gender;
+    }
+    updatePromptPreview();
+    studioToast(`Applied voice (${src.gender} · ${src.tone} · ${src.manner}) to all ${studioState.sections.length} blocks.`);
+  });
+
+  // Live timeline-synced scrolling lyrics teleprompter
+  window.syncLyricsTeleprompter = (playheadSec = 0, playing = false, metrics = []) => {
+    if (!teleprompterEl) return;
+    const playingMetric = playing
+      ? metrics.find((m) => playheadSec >= m.start && playheadSec <= m.end) || null
+      : null;
+    const targetSec = playingMetric
+      ? studioState.sections.find((s) => s.id === playingMetric.id) || activeSection()
+      : activeSection();
+    if (!targetSec) return;
+
+    const targetMetric =
+      metrics.find((m) => m.id === targetSec.id)
+      || { start: 0, end: targetSec.duration || 10, duration: targetSec.duration || 10 };
+    const rawLyrics = (targetSec.lyrics || "").trim();
+    const lines = rawLyrics.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+    if (teleprompterLabel) {
+      const vDesc = window.describeSectionVocal?.(targetSec);
+      teleprompterLabel.textContent = `${targetSec.name}${vDesc ? ` · ${vDesc}` : ""}`;
+    }
+
+    const renderKey = `${targetSec.id}|${rawLyrics}`;
+    if (renderKey !== lastRenderedTeleprompterKey) {
+      lastRenderedTeleprompterKey = renderKey;
+      lastScrolledLineIdx = -1;
+      if (!lines.length) {
+        teleprompterEl.innerHTML = '<p class="teleprompter-empty">No lyrics in this block yet — write lines below or click “Redraft” above.</p>';
+      } else {
+        teleprompterEl.replaceChildren(
+          ...lines.map((line, idx) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "teleprompter-line";
+            btn.dataset.lineIdx = String(idx);
+            btn.textContent = line;
+            btn.addEventListener("click", () => {
+              const lineStart = targetMetric.start + (idx / lines.length) * targetMetric.duration;
+              window.seekTimelineToSec?.(lineStart);
+            });
+            return btn;
+          }),
+        );
+      }
+      syncVocalPillsUi();
+    }
+
+    if (!lines.length) return;
+    const inRange = playheadSec >= targetMetric.start && playheadSec <= targetMetric.end;
+    const progress = inRange && targetMetric.duration > 0
+      ? Math.max(0, Math.min(0.9999, (playheadSec - targetMetric.start) / targetMetric.duration))
+      : -1;
+    const activeLineIdx = progress >= 0 ? Math.floor(progress * lines.length) : -1;
+
+    if (teleprompterHint) {
+      teleprompterHint.textContent = activeLineIdx >= 0
+        ? `Line ${activeLineIdx + 1} of ${lines.length}`
+        : "Click any line to jump playhead";
+    }
+
+    const lineNodes = [...teleprompterEl.querySelectorAll(".teleprompter-line")];
+    lineNodes.forEach((node, idx) => {
+      node.classList.toggle("is-active-line", idx === activeLineIdx);
+      node.classList.toggle("is-past", activeLineIdx >= 0 && idx < activeLineIdx);
+    });
+    if (activeLineIdx >= 0 && activeLineIdx !== lastScrolledLineIdx) {
+      lastScrolledLineIdx = activeLineIdx;
+      lineNodes[activeLineIdx]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  };
+
+  // Re-sync teleprompter live when typing in section lyrics textarea
+  studio.sectionLyricsInput?.addEventListener("input", () => {
+    window.syncTimelinePlayheadUi?.();
+  });
+
+  // --- Reusable Singers / Personas (Cloudflare D1 + localStorage) ---
+  const saveLocalPersonas = () => {
+    try {
+      window.localStorage.setItem(PERSONA_STORAGE_KEY, JSON.stringify(savedPersonas));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const renderPersonasList = () => {
+    if (!personasListEl) return;
+    if (!savedPersonas.length) {
+      personasListEl.innerHTML = '<span class="vocals-active-cue">No saved personas yet — dial in a voice above and save it for reuse.</span>';
+      return;
+    }
+    personasListEl.replaceChildren(
+      ...savedPersonas.map((p) => {
+        const chip = document.createElement("span");
+        chip.className = "vocal-persona-chip";
+        const applyBtn = document.createElement("button");
+        applyBtn.type = "button";
+        applyBtn.textContent = `✦ ${p.name} (${p.gender} · ${p.tone} · ${p.manner})`;
+        applyBtn.title = "Apply this singer persona to the current block";
+        applyBtn.addEventListener("click", () => {
+          const sec = activeSection();
+          if (!sec) return;
+          sec.vocalDirection = {
+            gender: p.gender || "any",
+            tone: p.tone || "balanced",
+            manner: p.manner || "calm",
+            personaName: p.name,
+          };
+          if (studio.vocalistGender && p.gender && p.gender !== "any") {
+            studio.vocalistGender.value = p.gender;
+          }
+          syncVocalPillsUi();
+          updatePromptPreview();
+          window.syncTimelinePlayheadUi?.();
+          studioToast(`Applied singer persona "${p.name}".`);
+        });
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "persona-del";
+        delBtn.setAttribute("aria-label", `Delete persona ${p.name}`);
+        delBtn.textContent = "✕";
+        delBtn.addEventListener("click", async () => {
+          savedPersonas = savedPersonas.filter((item) => item.id !== p.id);
+          saveLocalPersonas();
+          renderPersonasList();
+          if (p.id && !String(p.id).startsWith("local-")) {
+            fetch(`/api/personas/${encodeURIComponent(p.id)}`, { method: "DELETE" }).catch(() => {});
+          }
+          studioToast(`Removed persona "${p.name}".`);
+        });
+        chip.append(applyBtn, delBtn);
+        return chip;
+      }),
+    );
+  };
+
+  savePersonaBtn?.addEventListener("click", async () => {
+    const name = (personaNameInput?.value || "").trim();
+    if (!name) {
+      studioToast("Enter a name for this singer/persona first.");
+      personaNameInput?.focus();
+      return;
+    }
+    const sec = activeSection();
+    const v = ensureSectionVocal(sec);
+    savePersonaBtn.disabled = true;
+    try {
+      let created = {
+        id: `local-${Date.now()}`,
+        name,
+        gender: v.gender,
+        tone: v.tone,
+        manner: v.manner,
+      };
+      try {
+        const res = await fetch("/api/personas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, gender: v.gender, tone: v.tone, manner: v.manner }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (res.ok && payload.persona) created = payload.persona;
+      } catch {
+        // Keep local copy if offline
+      }
+      v.personaName = created.name;
+      savedPersonas = [created, ...savedPersonas.filter((p) => p.id !== created.id)];
+      saveLocalPersonas();
+      if (personaNameInput) personaNameInput.value = "";
+      renderPersonasList();
+      updatePromptPreview();
+      studioToast(`Saved singer persona "${created.name}" (${created.gender} · ${created.tone} · ${created.manner}).`);
+    } finally {
+      savePersonaBtn.disabled = false;
+    }
+  });
+
+  // Load saved personas from localStorage + Cloudflare D1
+  try {
+    const cached = JSON.parse(window.localStorage.getItem(PERSONA_STORAGE_KEY) || "[]");
+    if (Array.isArray(cached)) savedPersonas = cached;
+  } catch {
+    savedPersonas = [];
+  }
+  renderPersonasList();
+  fetch("/api/personas")
+    .then((res) => (res.ok ? res.json() : null))
+    .then((payload) => {
+      if (Array.isArray(payload?.personas) && payload.personas.length) {
+        const byId = new Map(payload.personas.map((p) => [p.id, p]));
+        savedPersonas.forEach((p) => {
+          if (String(p.id).startsWith("local-")) byId.set(p.id, p);
+        });
+        savedPersonas = [...byId.values()];
+        saveLocalPersonas();
+        renderPersonasList();
+      }
+    })
+    .catch(() => {});
+
+  syncVocalPillsUi();
+}
+
 initComposeStarterPanel();
 initArrangementExtras();
+initLyricsVocalsStudio();
 initSynthVault();
 initInstrumentScanner();
 initLightCms();
