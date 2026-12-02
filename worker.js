@@ -372,12 +372,59 @@ function extractLyricsFromPlan(plan) {
       parts.push(chunk.text.trim());
       continue;
     }
-    if (Array.isArray(chunk.lines) && chunk.lines.length) {
-      const heading = chunk.section_name ? `[${chunk.section_name}]\n` : "";
-      parts.push(`${heading}${chunk.lines.join("\n").trim()}`);
+    if (Array.isArray(chunk.lines)) {
+      const cleanLines = chunk.lines.map((line) => String(line || "").trim()).filter(Boolean);
+      if (cleanLines.length) {
+        const heading = chunk.section_name ? `[${chunk.section_name}]\n` : "";
+        parts.push(`${heading}${cleanLines.join("\n")}`);
+      }
     }
   }
   return parts.join("\n\n").trim();
+}
+
+async function draftSectionLyricsWithAi(env, { sections, language, theme, existingLyrics }) {
+  if (!env.AI || !Array.isArray(sections) || !sections.length) return false;
+  const vocalSections = sections
+    .map((sec, idx) => ({ idx, name: String(sec.section_name || `Section ${idx + 1}`).trim() }))
+    .filter(({ name }) => !/^(intro|outro|solo|instrumental|atmospheric break|breakdown|interlude|build)/i.test(name));
+  const targets = vocalSections.length ? vocalSections : sections.slice(0, 4).map((sec, idx) => ({ idx, name: String(sec.section_name || `Verse ${idx + 1}`).trim() }));
+  const sectionList = targets.map((t) => t.name).join(", ");
+  try {
+    const response = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+      messages: [
+        {
+          role: "system",
+          content: `You are an acclaimed lyricist. Write original, singable, rhythmic song lyrics strictly in ${language}. Return ONLY valid JSON mapping each requested section name to an array of 2 to 4 short sung lyric lines in ${language}. No English translations, no commentary, no empty strings.`,
+        },
+        {
+          role: "user",
+          content: `Language: ${language}\nSections to write lyrics for: ${sectionList}\nTheme/scene: ${theme || "an atmospheric original song"}${existingLyrics ? `\nAdapt/rewrite the mood of these previous lyrics into natural ${language}:\n${existingLyrics.slice(0, 900)}` : ""}`,
+        },
+      ],
+      max_tokens: 700,
+    });
+    const raw = String(response?.response || response?.text || "").trim();
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (!match) return false;
+    const parsed = JSON.parse(match[0]);
+    let populated = false;
+    for (const target of targets) {
+      const linesRaw = parsed[target.name] || Object.entries(parsed).find(([k]) => k.toLowerCase() === target.name.toLowerCase())?.[1];
+      const clean = Array.isArray(linesRaw)
+        ? linesRaw.map((l) => String(l || "").trim()).filter(Boolean).slice(0, 6)
+        : typeof linesRaw === "string"
+          ? linesRaw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 6)
+          : [];
+      if (clean.length) {
+        sections[target.idx].lines = clean;
+        populated = true;
+      }
+    }
+    return populated;
+  } catch {
+    return false;
+  }
 }
 
 async function elevenLabsError(upstream) {
@@ -1908,13 +1955,17 @@ export default {
         const input = await request.json();
         const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
         const durationMs = Math.max(15000, Math.min(600000, Number(input.durationMs) || 60000));
+        const language = String(input.language || "English").trim().slice(0, 40);
+        const vocalMode = String(input.vocalMode || "generated").trim().slice(0, 32);
+        const theme = String(input.theme || "").trim().slice(0, 400);
+        const existingLyrics = String(input.existingLyrics || "").trim().slice(0, 1200);
         if (!prompt) return jsonResponse({ error: "A composition instruction is required." }, 400);
         const planRequest = {
           prompt,
           music_length_ms: durationMs,
           model_id: "music_v2_5",
         };
-        if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
+        if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object" && !input.ignoreSourcePlan) {
           planRequest.source_composition_plan = input.sourceCompositionPlan;
         }
         const planResponse = await fetch(`${ELEVENLABS_ORIGIN}/music/plan`, {
@@ -1927,9 +1978,22 @@ export default {
         });
         if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
         const compositionPlan = await planResponse.json();
+        let lyrics = extractLyricsFromPlan(compositionPlan);
+        // If vocal mode expects lyrics but ElevenLabs returned empty section placeholders, draft real lyrics in the target language via Workers AI
+        if (vocalMode !== "instrumental" && !lyrics && Array.isArray(compositionPlan?.sections)) {
+          const filled = await draftSectionLyricsWithAi(env, {
+            sections: compositionPlan.sections,
+            language,
+            theme,
+            existingLyrics,
+          });
+          if (filled) {
+            lyrics = extractLyricsFromPlan(compositionPlan);
+          }
+        }
         return jsonResponse({
           compositionPlan,
-          lyrics: extractLyricsFromPlan(compositionPlan),
+          lyrics,
         });
       } catch (error) {
         return jsonResponse({ error: error.message || "Could not draft a composition plan." }, 502);

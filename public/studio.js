@@ -1540,9 +1540,12 @@ function extractLyricsFromPlan(plan) {
       parts.push(chunk.text.trim());
       continue;
     }
-    if (Array.isArray(chunk.lines) && chunk.lines.length) {
-      const heading = chunk.section_name ? `[${chunk.section_name}]\n` : "";
-      parts.push(`${heading}${chunk.lines.join("\n").trim()}`);
+    if (Array.isArray(chunk.lines)) {
+      const cleanLines = chunk.lines.map((l) => String(l || "").trim()).filter(Boolean);
+      if (cleanLines.length) {
+        const heading = chunk.section_name ? `[${chunk.section_name}]\n` : "";
+        parts.push(`${heading}${cleanLines.join("\n")}`);
+      }
     }
   }
   return parts.join("\n\n").trim();
@@ -2182,13 +2185,27 @@ async function draftPlanWithEleven() {
     detail: "Building section blocks, dynamics, and lyrics from your study profile…",
   });
   try {
+    const targetLang = studio.language.value || "English";
+    const isVocalDraft = studio.vocalMode.value !== "instrumental";
+    const langSwitchRedraft = isVocalDraft && Boolean(
+      studioState.lyricsDraftedLanguage && studioState.lyricsDraftedLanguage !== targetLang
+    );
+    const basePrompt = buildCompositionPrompt();
+    const draftPrompt = isVocalDraft
+      ? `${basePrompt} IMPORTANT: Write complete, singable ${targetLang} lyrics (2-4 lines per verse and chorus) in ${targetLang}; do not leave lyric sections empty.`
+      : basePrompt;
     const response = await fetch("/api/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        prompt: buildCompositionPrompt(),
+        prompt: draftPrompt,
         durationMs: totalArrangementSeconds() * 1000,
-        sourceCompositionPlan: studioState.compositionPlan,
+        sourceCompositionPlan: langSwitchRedraft ? null : studioState.compositionPlan,
+        ignoreSourcePlan: langSwitchRedraft,
+        language: targetLang,
+        vocalMode: studio.vocalMode.value,
+        theme: (studio.theme?.value || "").trim(),
+        existingLyrics: (studio.lyrics?.value || "").trim(),
       }),
     });
     const payload = await response.json().catch(() => ({}));
