@@ -9674,6 +9674,101 @@ function initComposeStarterPanel() {
       ],
       checked: ["sweeping cinematic orchestral strings", "warm heroic French horn swells", "resonant cinematic grand piano", "deep cinematic taiko percussion"],
     },
+    {
+      name: "TR-808 & Reese Sub-Bass",
+      tagline: "Seismic 35 Hz 808 sub, Alpha Juno Reese growl & TR-909 punch",
+      meta: "140 BPM · Colossal Bass",
+      title: "Subterranean Pressure",
+      duration: 180,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "Concrete warehouse walls trembling at 2 AM — chest-rattling Roland TR-808 sub drops locked beneath a growling Alpha Juno Reese bassline and razor-sharp TR-909 percussion.",
+      instruments: [
+        { label: "Roland TR-808 Sub", value: "seismic sub-heavy Roland TR-808 808 bass with chest-rattling 35 Hz sine weight and warm harmonic saturation" },
+        { label: "Alpha Juno Reese", value: "massive detuned Roland Alpha Juno Reese bassline with growling mid-range filter movement and colossal sub foundation" },
+        { label: "TR-808 & TR-909 Kit", value: "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick" },
+        { label: "Roland Juno-106 Pad", value: "lush warm Roland Juno-106 analog chorus pad with gentle tape wobble" },
+        { label: "Moog Sub 37", value: "thick analog Moog Sub 37 bass with gritty ladder-filter drive and tight low-end punch" },
+      ],
+      checked: [
+        "seismic sub-heavy Roland TR-808 808 bass with chest-rattling 35 Hz sine weight and warm harmonic saturation",
+        "massive detuned Roland Alpha Juno Reese bassline with growling mid-range filter movement and colossal sub foundation",
+        "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick",
+        "lush warm Roland Juno-106 analog chorus pad with gentle tape wobble",
+      ],
+      bedInstruments: [
+        "seismic sub-heavy Roland TR-808 808 bass with chest-rattling 35 Hz sine weight and warm harmonic saturation",
+      ],
+    },
+    {
+      name: "Acid TB-303 & TR-909",
+      tagline: "Squelchy 303 resonance, Moog drive & 132 BPM club pulse",
+      meta: "132 BPM · Acid Synth",
+      title: "Silver Resonance",
+      duration: 240,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "Strobe-lit underground tunnel — hypnotic Roland TB-303 acid filter sweeps climbing over a relentless TR-909 groove and JP-8000 supersaw chords.",
+      instruments: [
+        { label: "Roland TB-303 Acid", value: "squelchy high-resonance Roland TB-303 acid bassline synth" },
+        { label: "TR-808 & TR-909 Kit", value: "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick" },
+        { label: "Moog Sub 37", value: "thick analog Moog Sub 37 bass with gritty ladder-filter drive and tight low-end punch" },
+        { label: "JP-8000 Supersaw", value: "wall-of-sound wide detuned Roland JP-8000 supersaw synth lead" },
+      ],
+      checked: [
+        "squelchy high-resonance Roland TB-303 acid bassline synth",
+        "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick",
+        "thick analog Moog Sub 37 bass with gritty ladder-filter drive and tight low-end punch",
+      ],
+    },
+    {
+      name: "Juno-106 & Prophet-5",
+      tagline: "Lush analog chorus pads, Prophet brass & DX7 glass arps",
+      meta: "108 BPM · Analog Synthwave",
+      title: "Chrome Twilight",
+      duration: 240,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "Night drive along a wet coastal highway — warm Roland Juno-106 chorus chords, Sequential Prophet-5 lead hooks, shimmering Yamaha DX7 arpeggios, and Minimoog bass.",
+      instruments: [
+        { label: "Roland Juno-106 Pad", value: "lush warm Roland Juno-106 analog chorus pad with gentle tape wobble" },
+        { label: "Sequential Prophet-5", value: "warm polyphonic Sequential Prophet-5 analog brass and lead synth" },
+        { label: "Yamaha DX7 Glass Arp", value: "crystalline FM Yamaha DX7 glass arpeggio synth with ping-pong delay" },
+        { label: "Minimoog Model D", value: "classic fat three-oscillator Minimoog Model D analog bass" },
+        { label: "TR-808 & TR-909 Kit", value: "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick" },
+      ],
+      checked: [
+        "lush warm Roland Juno-106 analog chorus pad with gentle tape wobble",
+        "warm polyphonic Sequential Prophet-5 analog brass and lead synth",
+        "crystalline FM Yamaha DX7 glass arpeggio synth with ping-pong delay",
+        "classic fat three-oscillator Minimoog Model D analog bass",
+      ],
+    },
+    {
+      name: "CS-80 & Mellotron Darkwave",
+      tagline: "Colossal CS-80 braaam, Mellotron choir & Oberheim shimmer",
+      meta: "94 BPM · Cinema Synth",
+      title: "Monolith Fog",
+      duration: 240,
+      vocalMode: "instrumental",
+      gender: "any",
+      scene: "Towering brutalist silhouettes in freezing mist — massive Yamaha CS-80 brass-sub swells, haunted Mellotron M400 tape choir, and wide Oberheim OB-Xa shimmer.",
+      instruments: [
+        { label: "CS-80 Braaam Sub", value: "colossal cinematic Yamaha CS-80 braaam brass and distorted sub-bass blast" },
+        { label: "Mellotron M400 Choir", value: "haunting detuned vintage Mellotron M400 tape choir" },
+        { label: "Oberheim OB-Xa Shimmer", value: "ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad" },
+        { label: "Minimoog Model D", value: "classic fat three-oscillator Minimoog Model D analog bass" },
+      ],
+      checked: [
+        "colossal cinematic Yamaha CS-80 braaam brass and distorted sub-bass blast",
+        "haunting detuned vintage Mellotron M400 tape choir",
+        "ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad",
+        "classic fat three-oscillator Minimoog Model D analog bass",
+      ],
+      bedInstruments: [
+        "ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad",
+      ],
+    },
   ];
 
   const setComposeStarterVisible = (visible) => {
@@ -9702,7 +9797,16 @@ function initComposeStarterPanel() {
         btn.setAttribute("aria-pressed", String(active));
       });
     }
+    if (Array.isArray(starter.bedInstruments) && starter.bedInstruments.length) {
+      studioState.bedLayerEnabled = true;
+      studioState.bedInstruments = [...starter.bedInstruments];
+    } else {
+      studioState.bedLayerEnabled = false;
+      studioState.bedInstruments = [];
+    }
     buildDefaultArrangement(starter.duration);
+    window.renderBedLayerUi?.();
+    window.refreshSynthVaultUi?.();
     updatePromptPreview();
     setComposeStarterVisible(false);
     studioToast(`Loaded ${starter.name} starter — tweak instruments, scene, or arrangement anytime.`);
@@ -10222,8 +10326,115 @@ function initArrangementExtras() {
   updatePlayheadVisuals();
 }
 
+function initSynthVault() {
+  const SYNTH_VAULT = [
+    {
+      group: "Colossal Basses",
+      items: [
+        { label: "Roland TR-808 Sub", value: "seismic sub-heavy Roland TR-808 808 bass with chest-rattling 35 Hz sine weight and warm harmonic saturation" },
+        { label: "Alpha Juno Reese", value: "massive detuned Roland Alpha Juno Reese bassline with growling mid-range filter movement and colossal sub foundation" },
+        { label: "Moog Sub 37", value: "thick analog Moog Sub 37 bass with gritty ladder-filter drive and tight low-end punch" },
+        { label: "Minimoog Model D", value: "classic fat three-oscillator Minimoog Model D analog bass" },
+        { label: "CS-80 Braaam Sub", value: "colossal cinematic Yamaha CS-80 braaam brass and distorted sub-bass blast" },
+      ],
+    },
+    {
+      group: "Classic Synths & Drum Machines",
+      items: [
+        { label: "Roland TB-303 Acid", value: "squelchy high-resonance Roland TB-303 acid bassline synth" },
+        { label: "JP-8000 Supersaw", value: "wall-of-sound wide detuned Roland JP-8000 supersaw synth lead" },
+        { label: "Sequential Prophet-5", value: "warm polyphonic Sequential Prophet-5 analog brass and lead synth" },
+        { label: "Yamaha DX7 Glass Arp", value: "crystalline FM Yamaha DX7 glass arpeggio synth with ping-pong delay" },
+        { label: "TR-808 & TR-909 Kit", value: "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick" },
+      ],
+    },
+    {
+      group: "Pads, Choirs & Fuzz",
+      items: [
+        { label: "Roland Juno-106 Pad", value: "lush warm Roland Juno-106 analog chorus pad with gentle tape wobble" },
+        { label: "Oberheim OB-Xa Shimmer", value: "ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad" },
+        { label: "Mellotron M400 Choir", value: "haunting detuned vintage Mellotron M400 tape choir" },
+        { label: "Big Muff Drop-D Fuzz", value: "crushing Big Muff drop-D fuzz distortion guitar wall" },
+      ],
+    },
+  ];
+
+  const composeContainer = document.querySelector("#composeSynthVaultGroups");
+  const bedContainer = document.querySelector("#bedSynthVaultGroups");
+
+  const renderVaultInto = (container, mode) => {
+    if (!container) return;
+    const activeSet = new Set(
+      mode === "bed"
+        ? (studioState.bedInstruments || [])
+        : selectedInstruments(),
+    );
+    container.replaceChildren(
+      ...SYNTH_VAULT.map((section) => {
+        const groupEl = document.createElement("div");
+        groupEl.className = "synth-vault-group";
+        const heading = document.createElement("span");
+        heading.textContent = section.group;
+        const chipsWrap = document.createElement("div");
+        chipsWrap.className = "synth-vault-chips";
+        section.items.forEach((item) => {
+          const isAdded = activeSet.has(item.value);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `synth-vault-chip${isAdded ? " is-added" : ""}`;
+          btn.title = item.value;
+          btn.textContent = isAdded ? `✓ ${item.label}` : `+ ${item.label}`;
+          btn.addEventListener("click", () => {
+            if (mode === "bed") {
+              studioState.bedLayerEnabled = true;
+              if (studioState.bedInstruments.includes(item.value)) {
+                studioState.bedInstruments = studioState.bedInstruments.filter((v) => v !== item.value);
+              } else {
+                studioState.bedInstruments = [...studioState.bedInstruments, item.value];
+                studioToast(`Added ${item.label} to full-track layer.`);
+              }
+              window.renderBedLayerUi?.();
+              updatePromptPreview();
+              refreshSynthVaultUi();
+              return;
+            }
+            const exists = studioState.availableInstruments.some((i) => i.value === item.value);
+            const currentChecked = selectedInstruments();
+            if (currentChecked.includes(item.value)) {
+              const nextChecked = currentChecked.filter((v) => v !== item.value);
+              renderInstrumentGrid(studioState.availableInstruments, nextChecked);
+            } else {
+              const nextPool = exists
+                ? studioState.availableInstruments
+                : [...studioState.availableInstruments, { label: item.label, value: item.value }];
+              renderInstrumentGrid(nextPool, [...currentChecked, item.value]);
+              window.setComposeStarterVisible?.(false);
+              studioToast(`Added ${item.label} — press Play on the timeline to preview it.`);
+            }
+            updatePromptPreview();
+            refreshSynthVaultUi();
+          });
+          chipsWrap.append(btn);
+        });
+        groupEl.append(heading, chipsWrap);
+        return groupEl;
+      }),
+    );
+  };
+
+  const refreshSynthVaultUi = () => {
+    renderVaultInto(composeContainer, "compose");
+    renderVaultInto(bedContainer, "bed");
+  };
+  window.refreshSynthVaultUi = refreshSynthVaultUi;
+
+  studio.instrumentGrid?.addEventListener("change", refreshSynthVaultUi);
+  refreshSynthVaultUi();
+}
+
 initComposeStarterPanel();
 initArrangementExtras();
+initSynthVault();
 initLightCms();
 initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);

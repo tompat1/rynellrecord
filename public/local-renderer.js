@@ -25,14 +25,41 @@
     return 440 * (2 ** ((note - 69) / 12));
   }
 
-  function instrumentKey(name) {
+  const DRIVE_CURVE_CACHE = new Map();
+  function getDriveCurve(amount) {
+    const key = Math.round(amount * 10);
+    if (DRIVE_CURVE_CACHE.has(key)) return DRIVE_CURVE_CACHE.get(key);
+    const samples = 256;
+    const curve = new Float32Array(samples);
+    const k = Math.max(1, amount * 45);
+    for (let i = 0; i < samples; i += 1) {
+      const x = (i * 2) / samples - 1;
+      curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+    }
+    DRIVE_CURVE_CACHE.set(key, curve);
+    return curve;
+  }
+
+  function instrumentKey(rawName) {
+    const name = String(rawName || "").toLowerCase();
+    if (name.includes("808") || name.includes("tectonic") || name.includes("seismic") || name.includes("sub bass") || name.includes("sub-bass")) return "tectonic808";
+    if (name.includes("reese") || name.includes("neuro") || name.includes("wobble") || name.includes("colossal")) return "reeseBass";
+    if (name.includes("moog") || name.includes("growl") || name.includes("synth bass") || name.includes("analog bass")) return "moogGrowl";
+    if (name.includes("braaam") || name.includes("brass") || name.includes("horn")) return "braaam";
+    if (name.includes("303") || name.includes("acid") || name.includes("squelch")) return "acid303";
+    if (name.includes("supersaw") || name.includes("prophet") || name.includes("polysynth") || name.includes("lead synth")) return "supersaw";
+    if (name.includes("juno") || name.includes("pad") || name.includes("mellotron") || name.includes("tape loop") || name.includes("choir")) return "junoPad";
+    if (name.includes("shimmer") || name.includes("granular") || name.includes("cathedral") || name.includes("ambient")) return "shimmerCloud";
+    if (name.includes("arp") || name.includes("modular") || name.includes("pluck") || name.includes("glass") || name.includes("rhodes") || name.includes("piano") || name.includes("clavinet")) return "fmGlass";
+    if (name.includes("fuzz") || name.includes("metal") || name.includes("overdrive") || name.includes("distortion") || name.includes("punk") || name.includes("high-gain")) return "heavyGuitar";
+    if (name.includes("electronic drum") || name.includes("kick") || name.includes("boom-bap") || name.includes("rock drum") || name.includes("metal drum") || name.includes("punk drum") || name.includes("edm") || name.includes("drum kit")) return "edrum";
     if (name.includes("nyckelharpa")) return "nyckelharpa";
-    if (name.includes("accordion")) return "accordion";
-    if (name.includes("guitar")) return "guitar";
-    if (name.includes("flute")) return "flute";
-    if (name.includes("frame drum")) return "drum";
+    if (name.includes("accordion") || name.includes("organ") || name.includes("hammond")) return "accordion";
+    if (name.includes("guitar") || name.includes("pedal steel") || name.includes("telecaster")) return "guitar";
+    if (name.includes("flute") || name.includes("sax") || name.includes("trumpet") || name.includes("harmonica")) return "flute";
+    if (name.includes("frame drum") || name.includes("drum") || name.includes("taiko") || name.includes("percussion")) return "drum";
     if (name.includes("bass")) return "bass";
-    if (name.includes("vocal")) return "drone";
+    if (name.includes("vocal") || name.includes("drone") || name.includes("cello") || name.includes("vinyl")) return "drone";
     return "fiddle";
   }
 
@@ -47,13 +74,97 @@
       brightness = "balanced",
     } = options;
     const presets = {
-      fiddle: { waves: [["sawtooth", 0, 0.75], ["triangle", 5, 0.25]], attack: 0.045, release: 0.3, filter: 3900, vibrato: 4.2 },
-      nyckelharpa: { waves: [["sawtooth", -4, 0.6], ["sawtooth", 4, 0.4]], attack: 0.035, release: 0.38, filter: 3200, vibrato: 2.5 },
-      accordion: { waves: [["sawtooth", -7, 0.5], ["sawtooth", 7, 0.5]], attack: 0.08, release: 0.28, filter: 2800, vibrato: 1.2 },
-      guitar: { waves: [["triangle", 0, 0.75], ["sine", 12, 0.25]], attack: 0.004, release: 0.48, filter: 4400, vibrato: 0 },
-      flute: { waves: [["sine", 0, 0.8], ["triangle", 0, 0.2]], attack: 0.06, release: 0.22, filter: 5200, vibrato: 3.2 },
-      bass: { waves: [["triangle", 0, 0.8], ["sine", 0, 0.2]], attack: 0.02, release: 0.32, filter: 900, vibrato: 0 },
-      drone: { waves: [["sine", -5, 0.55], ["triangle", 5, 0.45]], attack: 0.35, release: 0.8, filter: 1800, vibrato: 1.5 },
+      fiddle: { waves: [["sawtooth", 0, 0.75], ["triangle", 5, 0.25]], attack: 0.045, release: 0.3, filter: 3900, vibrato: 4.2, q: 1.2 },
+      nyckelharpa: { waves: [["sawtooth", -4, 0.6], ["sawtooth", 4, 0.4]], attack: 0.035, release: 0.38, filter: 3200, vibrato: 2.5, q: 1.2 },
+      accordion: { waves: [["sawtooth", -7, 0.5], ["sawtooth", 7, 0.5]], attack: 0.08, release: 0.28, filter: 2800, vibrato: 1.2, q: 0.7 },
+      guitar: { waves: [["triangle", 0, 0.75], ["sine", 12, 0.25]], attack: 0.004, release: 0.48, filter: 4400, vibrato: 0, q: 0.7 },
+      heavyGuitar: { waves: [["sawtooth", -5, 0.55], ["sawtooth", 5, 0.45]], attack: 0.006, release: 0.22, filter: 2700, vibrato: 0, q: 1.1, drive: 0.85 },
+      flute: { waves: [["sine", 0, 0.8], ["triangle", 0, 0.2]], attack: 0.06, release: 0.22, filter: 5200, vibrato: 3.2, q: 0.65 },
+      bass: { waves: [["triangle", 0, 0.8], ["sine", 0, 0.2]], attack: 0.02, release: 0.32, filter: 900, vibrato: 0, q: 0.7 },
+      drone: { waves: [["sine", -5, 0.55], ["triangle", 5, 0.45]], attack: 0.35, release: 0.8, filter: 1800, vibrato: 1.5, q: 0.7 },
+      // Colossal Bass & Synth Engines
+      tectonic808: {
+        waves: [["sine", 0, 0.82], ["triangle", 0, 0.26]],
+        attack: 0.005,
+        release: 0.55,
+        filter: 340,
+        q: 1.2,
+        drive: 0.45,
+        pitchDropSemis: 18,
+        pitchDropTime: 0.055,
+      },
+      reeseBass: {
+        waves: [["sawtooth", -18, 0.36], ["sawtooth", 0, 0.34], ["sawtooth", 18, 0.36], ["sine", 0, 0.52, -12]],
+        attack: 0.035,
+        release: 0.42,
+        filter: 260,
+        filterPeak: 1280,
+        filterDecay: 0.65,
+        q: 4.4,
+        drive: 0.72,
+      },
+      moogGrowl: {
+        waves: [["sawtooth", -4, 0.48], ["square", 4, 0.34, -12], ["sine", 0, 0.42, -12]],
+        attack: 0.008,
+        release: 0.26,
+        filter: 280,
+        filterPeak: 1950,
+        filterDecay: 0.22,
+        q: 3.6,
+        drive: 0.58,
+      },
+      braaam: {
+        waves: [["sawtooth", -12, 0.34], ["sawtooth", 12, 0.34], ["sawtooth", 0, 0.32, -12], ["sine", 0, 0.45, -12]],
+        attack: 0.09,
+        release: 0.9,
+        filter: 210,
+        filterPeak: 1650,
+        filterDecay: 0.9,
+        q: 2.2,
+        drive: 0.75,
+      },
+      acid303: {
+        waves: [["sawtooth", 0, 0.85], ["square", 0, 0.2]],
+        attack: 0.004,
+        release: 0.14,
+        filter: 240,
+        filterPeak: 3100,
+        filterDecay: 0.16,
+        q: 10.5,
+        drive: 0.62,
+      },
+      supersaw: {
+        waves: [["sawtooth", -22, 0.22], ["sawtooth", -11, 0.24], ["sawtooth", 0, 0.28], ["sawtooth", 11, 0.24], ["sawtooth", 22, 0.22]],
+        attack: 0.025,
+        release: 0.45,
+        filter: 4600,
+        q: 1.0,
+      },
+      junoPad: {
+        waves: [["sawtooth", -10, 0.38], ["sawtooth", 10, 0.38], ["triangle", 0, 0.32, -12]],
+        attack: 0.32,
+        release: 0.95,
+        filter: 1950,
+        q: 0.85,
+        vibrato: 1.6,
+      },
+      shimmerCloud: {
+        waves: [["sine", 0, 0.45], ["triangle", 4, 0.34, 12], ["sine", -4, 0.22, 19]],
+        attack: 0.28,
+        release: 1.1,
+        filter: 5800,
+        q: 0.7,
+        vibrato: 2.2,
+      },
+      fmGlass: {
+        waves: [["sine", 0, 0.6], ["triangle", 0, 0.28, 12], ["sine", 7, 0.16, 24]],
+        attack: 0.004,
+        release: 0.42,
+        filter: 1600,
+        filterPeak: 6200,
+        filterDecay: 0.18,
+        q: 1.4,
+      },
     };
     const preset = presets[instrument] || presets.fiddle;
     const stop = Math.min(context.length / context.sampleRate, start + duration + preset.release + 0.05);
@@ -62,37 +173,60 @@
     const gain = context.createGain();
     const filter = context.createBiquadFilter();
     const panner = context.createStereoPanner();
-    const peak = Math.max(0.001, velocity / Math.max(1, preset.waves.length));
+    const peak = Math.max(0.001, velocity / Math.max(1, preset.waves.length * 0.75));
     const attackEnd = Math.min(start + preset.attack, start + duration * 0.45);
-    const releaseStart = Math.max(attackEnd, start + duration - preset.release);
+    const releaseStart = Math.max(attackEnd, start + duration - Math.min(preset.release, duration * 0.5));
     gain.gain.setValueAtTime(0.0001, start);
     gain.gain.exponentialRampToValueAtTime(peak, attackEnd);
-    gain.gain.setValueAtTime(peak * 0.82, releaseStart);
+    gain.gain.setValueAtTime(peak * 0.84, releaseStart);
     gain.gain.exponentialRampToValueAtTime(0.0001, stop);
     filter.type = "lowpass";
-    const brightnessScale = brightness === "bright" ? 1.35 : brightness === "dark" ? 0.72 : 1;
-    filter.frequency.setValueAtTime(preset.filter * brightnessScale, start);
-    filter.Q.value = instrument === "fiddle" || instrument === "nyckelharpa" ? 1.2 : 0.65;
+    const brightnessScale = brightness === "bright" ? 1.28 : brightness === "dark" ? 0.76 : 1;
+    const baseFreq = Math.min(12000, preset.filter * brightnessScale);
+    if (preset.filterPeak) {
+      const peakFreq = Math.min(14000, preset.filterPeak * brightnessScale);
+      const decayEnd = Math.min(stop, start + (preset.filterDecay || 0.25));
+      filter.frequency.setValueAtTime(peakFreq, start);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(60, baseFreq), decayEnd);
+    } else {
+      filter.frequency.setValueAtTime(baseFreq, start);
+    }
+    filter.Q.value = preset.q || 0.7;
     panner.pan.value = Math.max(-1, Math.min(1, pan));
-    gain.connect(filter).connect(panner).connect(destination);
+
+    if (preset.drive) {
+      const shaper = context.createWaveShaper();
+      shaper.curve = getDriveCurve(preset.drive);
+      shaper.oversample = "2x";
+      gain.connect(shaper).connect(filter).connect(panner).connect(destination);
+    } else {
+      gain.connect(filter).connect(panner).connect(destination);
+    }
 
     let vibrato = null;
     let vibratoDepth = null;
     if (preset.vibrato) {
       vibrato = context.createOscillator();
       vibratoDepth = context.createGain();
-      vibrato.frequency.value = instrument === "fiddle" ? 5.4 : 4.6;
+      vibrato.frequency.value = instrument === "fiddle" ? 5.4 : 4.2;
       vibratoDepth.gain.value = preset.vibrato;
       vibrato.connect(vibratoDepth);
       vibrato.start(start);
       vibrato.stop(stop);
     }
 
-    preset.waves.forEach(([wave, detune, level]) => {
+    preset.waves.forEach(([wave, detune, level, semiOffset = 0]) => {
       const oscillator = context.createOscillator();
       const voiceGain = context.createGain();
+      const targetFreq = midiToFrequency(note + semiOffset);
       oscillator.type = wave;
-      oscillator.frequency.value = midiToFrequency(note);
+      if (preset.pitchDropSemis && semiOffset <= 0) {
+        const startFreq = midiToFrequency(note + semiOffset + preset.pitchDropSemis);
+        oscillator.frequency.setValueAtTime(startFreq, start);
+        oscillator.frequency.exponentialRampToValueAtTime(Math.max(24, targetFreq), start + (preset.pitchDropTime || 0.05));
+      } else {
+        oscillator.frequency.setValueAtTime(targetFreq, start);
+      }
       oscillator.detune.value = detune;
       voiceGain.gain.value = level;
       if (vibratoDepth) vibratoDepth.connect(oscillator.frequency);
@@ -100,6 +234,40 @@
       oscillator.start(start);
       oscillator.stop(stop);
     });
+  }
+
+  function createElectronicDrum(context, destination, noiseBuffer, start, kind, level = 1) {
+    if (kind === "kick") {
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(155, start);
+      osc.frequency.exponentialRampToValueAtTime(42, start + 0.085);
+      gain.gain.setValueAtTime(0.46 * level, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+      osc.connect(gain).connect(destination);
+      osc.start(start);
+      osc.stop(start + 0.3);
+      return;
+    }
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    source.buffer = noiseBuffer;
+    if (kind === "snare") {
+      filter.type = "bandpass";
+      filter.frequency.value = 1850;
+      filter.Q.value = 0.9;
+      gain.gain.setValueAtTime(0.24 * level, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
+    } else {
+      filter.type = "highpass";
+      filter.frequency.value = 6800;
+      gain.gain.setValueAtTime(0.09 * level, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.045);
+    }
+    source.connect(filter).connect(gain).connect(destination);
+    source.start(start);
   }
 
   function createNoiseBuffer(context, random) {
@@ -212,8 +380,9 @@
     const barDuration = beat * 4;
     const bars = Math.ceil(duration / barDuration);
     const progression = [0, 3, 4, 0, 5, 3, 4, 0];
-    const melodic = instrumentKeys.filter((key) => !["drum", "bass", "drone"].includes(key));
-    const primary = melodic[0] || (instrumentKeys.includes("bass") ? "bass" : "fiddle");
+    const NON_MELODIC = new Set(["drum", "edrum", "bass", "tectonic808", "reeseBass", "moogGrowl", "braaam", "drone", "junoPad", "shimmerCloud"]);
+    const melodic = instrumentKeys.filter((key) => !NON_MELODIC.has(key));
+    const primary = melodic[0] || (instrumentKeys.includes("supersaw") ? "supersaw" : instrumentKeys.includes("reeseBass") ? "reeseBass" : instrumentKeys.includes("tectonic808") ? "tectonic808" : instrumentKeys.includes("bass") ? "bass" : "fiddle");
     const counter = melodic[1] || null;
     const motif = [];
     let degree = Math.floor(random() * 4);
@@ -250,7 +419,7 @@
       const activeSection = sectionAt(barStart);
       const role = activeSection?.role || ["intro", "verse", "chorus", "outro"][Math.floor((bar / Math.max(1, bars)) * 4)];
       const barInstruments = activeSection?.instruments || instrumentKeys;
-      const barMelodic = barInstruments.filter((key) => !["drum", "bass", "drone"].includes(key));
+      const barMelodic = barInstruments.filter((key) => !NON_MELODIC.has(key));
       const barPrimary = barMelodic[0] || primary;
       const barCounter = role === "solo" || role === "breakdown" ? null : (barMelodic[1] || null);
       const sectionProgress = activeSection ? (barStart - activeSection.start) / Math.max(0.1, activeSection.end - activeSection.start) : 0.5;
@@ -306,9 +475,61 @@
         if (barInstruments.includes("bass")) {
           createTone(context, mix, { note: root - 24 + (pulse === 2 ? 7 : 0), start, duration: beat * 0.72, instrument: "bass", velocity: (pulse % 2 === 0 ? 0.32 : 0.2) * roleGain, pan: -0.05, brightness: "dark" });
         }
+        if (barInstruments.includes("tectonic808") && (pulse === 0 || (pulse === 2 && role !== "breakdown"))) {
+          // Colossal 32–55 Hz sub-octave 808 hit locked dead center
+          const subNote = Math.max(24, Math.min(36, root - 24));
+          createTone(context, mix, { note: subNote, start, duration: Math.min(duration - start, beat * (pulse === 0 ? 1.85 : 1.3)), instrument: "tectonic808", velocity: (pulse === 0 ? 0.56 : 0.42) * roleGain, pan: 0, brightness: "dark" });
+        }
+        if (barInstruments.includes("moogGrowl")) {
+          const moogNote = Math.max(28, root - 24 + (pulse === 3 ? 5 : pulse === 2 ? 7 : 0));
+          createTone(context, mix, { note: moogNote, start, duration: beat * 0.62, instrument: "moogGrowl", velocity: 0.38 * roleGain, pan: 0, brightness: options.brightness });
+        }
+        if (barInstruments.includes("acid303") && role !== "slower") {
+          const acidNote = root - 12 + mode.scale[(bar * 2 + pulse) % mode.scale.length];
+          createTone(context, mix, { note: acidNote, start, duration: beat * 0.42, instrument: "acid303", velocity: 0.28 * roleGain, pan: 0.14, brightness: "bright" });
+          if (role === "chorus" || role === "buildup") {
+            createTone(context, mix, { note: acidNote + 12, start: start + beat * 0.5, duration: beat * 0.36, instrument: "acid303", velocity: 0.22 * roleGain, pan: -0.14, brightness: "bright" });
+          }
+        }
+        if (barInstruments.includes("edrum") && role !== "slower") {
+          if (pulse === 0 || pulse === 2) createElectronicDrum(context, mix, noise, start, "kick", roleGain);
+          if (pulse === 1 || pulse === 3) createElectronicDrum(context, mix, noise, start, "snare", roleGain);
+          createElectronicDrum(context, mix, noise, start + beat * 0.5, "hat", roleGain);
+        }
         if (barInstruments.includes("drum") && role !== "slower" && role !== "intro") {
           createDrum(context, mix, noise, start, pulse === 0 || pulse === 2, pulse % 2 ? 0.18 : -0.12);
         }
+      }
+
+      if (barInstruments.includes("reeseBass")) {
+        const reeseNote = Math.max(26, Math.min(38, root - 24));
+        createTone(context, mix, { note: reeseNote, start: barStart, duration: Math.min(barDuration * 0.96, duration - barStart), instrument: "reeseBass", velocity: 0.44 * roleGain, pan: 0, brightness: options.brightness });
+      }
+      if (barInstruments.includes("braaam") && bar % 2 === 0) {
+        const braaamNote = Math.max(26, root - 24);
+        createTone(context, mix, { note: braaamNote, start: barStart, duration: Math.min(barDuration * 1.4, duration - barStart), instrument: "braaam", velocity: 0.46 * roleGain, pan: 0, brightness: options.brightness });
+      }
+      if (barInstruments.includes("junoPad")) {
+        [root - 12, root, root + 3, root + 7].forEach((note, idx) => createTone(context, mix, {
+          note,
+          start: barStart,
+          duration: Math.min(barDuration * 1.05, duration - barStart),
+          instrument: "junoPad",
+          velocity: 0.12 * roleGain,
+          pan: (idx - 1.5) * 0.22,
+          brightness: options.brightness,
+        }));
+      }
+      if (barInstruments.includes("shimmerCloud") && bar % 2 === 0) {
+        [root, root + 7, root + 12].forEach((note, idx) => createTone(context, mix, {
+          note,
+          start: barStart,
+          duration: Math.min(barDuration * 1.9, duration - barStart),
+          instrument: "shimmerCloud",
+          velocity: 0.11 * roleGain,
+          pan: (idx - 1) * 0.36,
+          brightness: "bright",
+        }));
       }
 
       if (barInstruments.includes("accordion") && role !== "breakdown") {
