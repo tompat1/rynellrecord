@@ -5340,14 +5340,24 @@ renderMerchBag();
 
 function syncSidebarProjectTitle() {
   if (!sidebarProjectTitle) return;
-  sidebarProjectTitle.textContent = studio.projectTitleInput?.value.trim() || "Untitled composition";
+  sidebarProjectTitle.textContent = studio.projectTitleInput?.value.trim() || "Create your next track";
 }
 
 studio.projectTitleInput?.addEventListener("input", () => {
   studio.projectTitleInput.dataset.autoTitle = "false";
   syncSidebarProjectTitle();
 });
-sidebarProjectLink?.addEventListener("click", () => window.recorderSwitchMode?.("compose"));
+sidebarProjectLink?.addEventListener("click", () => {
+  if (typeof window.recorderSwitchMode === "function") {
+    window.recorderSwitchMode("compose");
+  } else {
+    document.querySelector("#composeModeButton")?.click();
+  }
+  if (!studio.projectTitleInput?.value.trim() && !studioState.localAnalysis && !studioState.currentProjectId) {
+    window.setComposeStarterVisible?.(true);
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
 useInCompositionButton?.addEventListener("click", () => {
   if (studioState.localAnalysis) {
     const applied = applyStudyToCompose({ force: false, silent: false });

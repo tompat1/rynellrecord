@@ -486,6 +486,11 @@ button { cursor: pointer; }
   font-size: 13px;
   font-weight: 600;
   text-align: left;
+  cursor: pointer;
+}
+.side-project-link .icon-svg {
+  color: var(--accent);
+  flex: none;
 }
 .side-project-link:hover { background: #EAE2D7; }
 .side-project-link span {
