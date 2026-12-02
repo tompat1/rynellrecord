@@ -1863,6 +1863,24 @@ function getSelectedSection() {
   return studioState.sections.find((section) => section.id === studioState.selectedSectionId) || studioState.sections[0] || null;
 }
 
+function timelineMetricAtTime(metrics, timeSec) {
+  if (!Array.isArray(metrics) || !metrics.length) return null;
+  const clampedTime = Math.max(0, Number(timeSec) || 0);
+  return metrics.find((metric, index) => (
+    clampedTime >= metric.start
+    && (clampedTime < metric.end || (index === metrics.length - 1 && clampedTime <= metric.end))
+  )) || null;
+}
+
+function sectionStartTime(sectionId) {
+  let start = 0;
+  for (const section of studioState.sections) {
+    if (section.id === sectionId) return start;
+    start += section.duration;
+  }
+  return 0;
+}
+
 function sectionRangeText(targetSection) {
   let cursor = 0;
   for (const section of studioState.sections) {
@@ -2112,14 +2130,18 @@ function renderArrangementSuite() {
     resizeHandle.addEventListener("pointerdown", (event) => startBlockResize(event, section, block));
 
     block.addEventListener("click", () => {
+      const startSec = sectionStartTime(section.id);
       studioState.selectedSectionId = section.id;
       renderArrangementSuite();
+      window.seekTimelineToSec?.(startSec);
     });
     block.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
+        const startSec = sectionStartTime(section.id);
         studioState.selectedSectionId = section.id;
         renderArrangementSuite();
+        window.seekTimelineToSec?.(startSec);
       }
     });
     block.addEventListener("dragstart", (event) => {
@@ -10208,8 +10230,8 @@ function initArrangementExtras() {
     const metrics = getTimelineBlockMetrics();
     if (!metrics.length) return 0;
     const clamped = Math.max(0, sec);
-    for (const m of metrics) {
-      if (clamped <= m.end) {
+    for (const [index, m] of metrics.entries()) {
+      if (clamped < m.end || (index === metrics.length - 1 && clamped <= m.end)) {
         const ratio = m.duration > 0 ? (clamped - m.start) / m.duration : 0;
         return m.left + ratio * m.width;
       }
@@ -10222,8 +10244,8 @@ function initArrangementExtras() {
     const metrics = getTimelineBlockMetrics();
     if (!metrics.length) return 0;
     const clampedX = Math.max(0, x);
-    for (const m of metrics) {
-      if (clampedX <= m.left + m.width) {
+    for (const [index, m] of metrics.entries()) {
+      if (clampedX < m.left + m.width || (index === metrics.length - 1 && clampedX <= m.left + m.width)) {
         const ratio = m.width > 0 ? Math.max(0, Math.min(1, (clampedX - m.left) / m.width)) : 0;
         return m.start + ratio * m.duration;
       }
@@ -10231,7 +10253,17 @@ function initArrangementExtras() {
     return metrics[metrics.length - 1].end;
   };
 
-  const updatePlayheadVisuals = () => {
+  const syncSelectedSectionToPlayhead = (activeId) => {
+    if (!activeId || studioState.selectedSectionId === activeId) return;
+    studioState.selectedSectionId = activeId;
+    document.querySelectorAll("#timelineTrack .timeline-block").forEach((el) => {
+      el.classList.toggle("is-selected", el.dataset.sectionId === activeId);
+    });
+    renderSectionInspector();
+    window.syncVocalPillsUi?.();
+  };
+
+  const updatePlayheadVisuals = (syncSelection = false) => {
     const total = totalArrangementSeconds();
     playheadSec = Math.max(0, Math.min(playheadSec, total));
     if (clockCurEl) clockCurEl.textContent = formatPadClock(playheadSec);
@@ -10248,15 +10280,14 @@ function initArrangementExtras() {
         }
       }
     }
-    // Highlight the block currently under the playhead while playing
     const metrics = getTimelineBlockMetrics();
-    const activeId = isPlaying
-      ? metrics.find((m) => playheadSec >= m.start && playheadSec <= m.end)?.id || null
-      : null;
+    const activeMetric = timelineMetricAtTime(metrics, playheadSec);
+    const activeId = activeMetric?.id || null;
+    if (syncSelection) syncSelectedSectionToPlayhead(activeId);
     document.querySelectorAll("#timelineTrack .timeline-block").forEach((el) => {
       el.classList.toggle("is-previewing", Boolean(activeId && el.dataset.sectionId === activeId));
     });
-    window.syncLyricsTeleprompter?.(playheadSec, isPlaying, metrics);
+    window.syncLyricsTeleprompter?.(playheadSec, syncSelection || isPlaying, metrics);
   };
   window.syncTimelinePlayheadUi = updatePlayheadVisuals;
   window.seekTimelineToSec = (targetSec) => {
@@ -10268,7 +10299,7 @@ function initArrangementExtras() {
         previewAudio.currentTime = localSec;
       }
     }
-    updatePlayheadVisuals();
+    updatePlayheadVisuals(true);
   };
 
   const setTransportButtonUi = () => {
@@ -10293,20 +10324,23 @@ function initArrangementExtras() {
     const tick = () => {
       if (!isPlaying || !previewAudio) return;
       playheadSec = activeAudioOffset + (previewAudio.currentTime || 0);
-      updatePlayheadVisuals();
+      updatePlayheadVisuals(true);
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
   };
 
   const pauseTimelinePreview = () => {
+    if (previewAudio && Number.isFinite(previewAudio.currentTime)) {
+      playheadSec = activeAudioOffset + previewAudio.currentTime;
+    }
     isPlaying = false;
     stopRafLoop();
     if (previewAudio && !previewAudio.paused) {
       previewAudio.pause();
     }
     setTransportButtonUi();
-    updatePlayheadVisuals();
+    updatePlayheadVisuals(true);
   };
 
   const stopBlockPreview = () => {
@@ -10327,7 +10361,7 @@ function initArrangementExtras() {
     realTrackSrcSeen = "";
     realTrackBaselineSig = "";
     updatePreviewRangeOverlay(null);
-    updatePlayheadVisuals();
+    updatePlayheadVisuals(true);
   };
   window.stopBlockPreview = stopBlockPreview;
   window.markTimelineRealTrackBaseline = () => {
@@ -10350,7 +10384,7 @@ function initArrangementExtras() {
         pauseTimelinePreview();
       }
     }
-    updatePlayheadVisuals();
+    updatePlayheadVisuals(true);
   };
 
   const buildSlicePrompt = (sliceStart, sliceEnd) => {
@@ -10442,7 +10476,7 @@ function initArrangementExtras() {
           stopRafLoop();
           playheadSec = 0;
           setTransportButtonUi();
-          updatePlayheadVisuals();
+          updatePlayheadVisuals(true);
         });
       }
       if (statusEl) statusEl.textContent = "Playing rendered track · click ruler to scrub across sections";
@@ -10463,7 +10497,7 @@ function initArrangementExtras() {
           stopRafLoop();
           playheadSec = cachedSliceStart;
           setTransportButtonUi();
-          updatePlayheadVisuals();
+          updatePlayheadVisuals(true);
         });
       }
       if (statusEl) statusEl.textContent = `Playing cached 25s AI preview (${formatPadClock(cachedSliceStart)}–${formatPadClock(cachedSliceEnd)})`;
@@ -10484,7 +10518,7 @@ function initArrangementExtras() {
         playheadSec = sliceStart;
         isRendering = true;
         setTransportButtonUi();
-        updatePlayheadVisuals();
+        updatePlayheadVisuals(true);
         updatePreviewRangeOverlay("rendering", sliceStart, sliceEnd);
         if (statusEl) statusEl.textContent = `Rendering ${Math.round(sliceEnd - sliceStart)}s AI preview (${formatPadClock(sliceStart)}–${formatPadClock(sliceEnd)})…`;
 
@@ -10533,7 +10567,7 @@ function initArrangementExtras() {
             stopRafLoop();
             playheadSec = cachedSliceStart;
             setTransportButtonUi();
-            updatePlayheadVisuals();
+            updatePlayheadVisuals(true);
           });
           updatePreviewRangeOverlay("ready", sliceStart, sliceEnd);
           if (statusEl) statusEl.textContent = `✦ 25s AI preview ready (${formatPadClock(sliceStart)}–${formatPadClock(sliceEnd)}) · cached until next edit`;
@@ -10595,7 +10629,7 @@ function initArrangementExtras() {
               stopRafLoop();
               playheadSec = 0;
               setTransportButtonUi();
-              updatePlayheadVisuals();
+              updatePlayheadVisuals(true);
             });
             if (statusEl) statusEl.textContent = "Browser synth sketch (sign in as Admin for 25s studio AI previews)";
           } catch (error) {
@@ -11113,13 +11147,11 @@ function initLyricsVocalsStudio() {
   });
 
   // Live timeline-synced scrolling lyrics teleprompter
-  window.syncLyricsTeleprompter = (playheadSec = 0, playing = false, metrics = []) => {
+  window.syncLyricsTeleprompter = (playheadSec = 0, followPlayhead = false, metrics = []) => {
     if (!teleprompterEl) return;
-    const playingMetric = playing
-      ? metrics.find((m) => playheadSec >= m.start && playheadSec <= m.end) || null
-      : null;
-    const targetSec = playingMetric
-      ? studioState.sections.find((s) => s.id === playingMetric.id) || activeSection()
+    const playheadMetric = followPlayhead ? timelineMetricAtTime(metrics, playheadSec) : null;
+    const targetSec = playheadMetric
+      ? studioState.sections.find((s) => s.id === playheadMetric.id) || activeSection()
       : activeSection();
     if (!targetSec) return;
 
@@ -11134,7 +11166,7 @@ function initLyricsVocalsStudio() {
       teleprompterLabel.textContent = `${targetSec.name}${vDesc ? ` · ${vDesc}` : ""}`;
     }
 
-    const renderKey = `${targetSec.id}|${rawLyrics}`;
+    const renderKey = `${targetSec.id}|${targetMetric.start}|${targetMetric.duration}|${rawLyrics}`;
     if (renderKey !== lastRenderedTeleprompterKey) {
       lastRenderedTeleprompterKey = renderKey;
       lastScrolledLineIdx = -1;
@@ -11160,7 +11192,7 @@ function initLyricsVocalsStudio() {
     }
 
     if (!lines.length) return;
-    const inRange = playheadSec >= targetMetric.start && playheadSec <= targetMetric.end;
+    const inRange = timelineMetricAtTime(metrics, playheadSec)?.id === targetSec.id;
     const progress = inRange && targetMetric.duration > 0
       ? Math.max(0, Math.min(0.9999, (playheadSec - targetMetric.start) / targetMetric.duration))
       : -1;
@@ -11174,8 +11206,10 @@ function initLyricsVocalsStudio() {
 
     const lineNodes = [...teleprompterEl.querySelectorAll(".teleprompter-line")];
     lineNodes.forEach((node, idx) => {
-      node.classList.toggle("is-active-line", idx === activeLineIdx);
+      const isActive = idx === activeLineIdx;
+      node.classList.toggle("is-active-line", isActive);
       node.classList.toggle("is-past", activeLineIdx >= 0 && idx < activeLineIdx);
+      node.toggleAttribute("aria-current", isActive);
     });
     if (activeLineIdx >= 0 && activeLineIdx !== lastScrolledLineIdx) {
       lastScrolledLineIdx = activeLineIdx;
