@@ -215,12 +215,50 @@ const studioState = {
   studyProfile: null,
   vocalCharacter: "",
   lyricsDraftedLanguage: "",
+  lyricsDetectionTimer: null,
+  lyricsDetectionRequest: 0,
+  lastDetectedLyricsText: "",
+  defaultVocalDirection: {
+    gender: "female",
+    tone: "balanced",
+    manner: "calm",
+    personaName: "",
+  },
   lastAppliedStudyKey: "",
 };
 
 const PX_PER_SECOND = 5.5;
 const MAX_SONG_SECONDS = 600;
 const MAX_SECTIONS = 30;
+
+const DEFAULT_VOCAL_DIRECTION = Object.freeze({
+  gender: "female",
+  tone: "balanced",
+  manner: "calm",
+  personaName: "",
+});
+
+const VOCAL_DIRECTION_VALUES = {
+  gender: new Set(["male", "female", "duet", "any"]),
+  tone: new Set(["darker", "warm", "balanced", "lighter", "raspy", "airy"]),
+  manner: new Set(["calm", "intimate", "happy", "excited", "passionate", "angry", "melancholic", "whispered"]),
+};
+
+function normalizeVocalDirection(value = {}) {
+  const direction = value && typeof value === "object" ? value : {};
+  return {
+    gender: VOCAL_DIRECTION_VALUES.gender.has(direction.gender) ? direction.gender : DEFAULT_VOCAL_DIRECTION.gender,
+    tone: VOCAL_DIRECTION_VALUES.tone.has(direction.tone) ? direction.tone : DEFAULT_VOCAL_DIRECTION.tone,
+    manner: VOCAL_DIRECTION_VALUES.manner.has(direction.manner) ? direction.manner : DEFAULT_VOCAL_DIRECTION.manner,
+    personaName: typeof direction.personaName === "string" ? direction.personaName : "",
+  };
+}
+
+function vocalDirectionPhrase(value) {
+  const direction = normalizeVocalDirection(value);
+  const gender = direction.gender === "any" ? "versatile voice" : `${direction.gender} voice`;
+  return `${gender}, ${direction.tone} tone, ${direction.manner} delivery`;
+}
 
 const DEFAULT_INSTRUMENTS = [
   { label: "Fiddle", value: "expressive solo fiddle" },
@@ -1209,6 +1247,70 @@ function setSelectLanguageValue(lang) {
   studio.language.value = clean;
 }
 
+function setLyricsLanguage(lang, { refresh = true } = {}) {
+  const clean = String(lang || "").trim();
+  if (!clean) return;
+  studioState.lyricsDraftedLanguage = clean;
+  setSelectLanguageValue(clean);
+  if (refresh) updatePromptPreview();
+}
+
+async function detectLyricsLanguage({ force = false } = {}) {
+  const lyrics = (studio.lyrics?.value || "").trim();
+  if (lyrics.length < 20) return;
+  if (!force && lyrics === studioState.lastDetectedLyricsText) return;
+  const requestId = studioState.lyricsDetectionRequest + 1;
+  studioState.lyricsDetectionRequest = requestId;
+  try {
+    const response = await fetch("/api/compose/detect-lyrics-language", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lyrics,
+        fallbackLanguage: studioState.lyricsDraftedLanguage || studio.language?.value || "English",
+      }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || requestId !== studioState.lyricsDetectionRequest || !payload.language) return;
+    studioState.lastDetectedLyricsText = lyrics;
+    setLyricsLanguage(payload.language);
+  } catch {
+    // Language detection enriches the editor but should never interrupt lyric editing.
+  }
+}
+
+function scheduleLyricsLanguageDetection({ force = false } = {}) {
+  window.clearTimeout(studioState.lyricsDetectionTimer);
+  studioState.lyricsDetectionTimer = window.setTimeout(() => {
+    detectLyricsLanguage({ force });
+  }, 850);
+}
+
+function syncArrangementLyricsFromBox() {
+  const raw = studio.lyrics?.value || "";
+  const headingPattern = /^\[([^\]]+)\]\s*$/gm;
+  const headings = [...raw.matchAll(headingPattern)];
+  if (!headings.length) {
+    if (studioState.sections.length === 1) {
+      studioState.sections[0].lyrics = raw.trim();
+    }
+    return;
+  }
+  headings.forEach((match, index) => {
+    const name = match[1].trim().toLowerCase();
+    const section = studioState.sections.find((item) => item.name.trim().toLowerCase() === name);
+    if (!section) return;
+    const bodyStart = (match.index || 0) + match[0].length;
+    const bodyEnd = headings[index + 1]?.index ?? raw.length;
+    section.lyrics = raw.slice(bodyStart, bodyEnd).trim();
+  });
+  const selected = getSelectedSection();
+  if (selected && studio.sectionLyricsInput && document.activeElement !== studio.sectionLyricsInput) {
+    studio.sectionLyricsInput.value = selected.lyrics;
+  }
+  window.syncTimelinePlayheadUi?.();
+}
+
 function applyStudyToCompose({ force = false, silent = false } = {}) {
   const analysis = studioState.localAnalysis;
   if (!analysis) return false;
@@ -1251,6 +1353,11 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
   // 5. Voice / Singer inference (use clip's voice if present, otherwise create a tailored new voice)
   studio.vocalMode.value = profile.vocal.mode;
   studio.vocalistGender.value = profile.vocal.gender;
+  studioState.defaultVocalDirection = normalizeVocalDirection({
+    ...studioState.defaultVocalDirection,
+    gender: profile.vocal.gender,
+  });
+  window.syncSceneVocalPillsUi?.();
   studioState.vocalCharacter = profile.vocal.character;
   const whisper = studioState.transcription;
   const whisperWords = String(whisper?.text || "").trim().split(/\s+/).filter(Boolean).length;
@@ -1497,6 +1604,7 @@ function buildCompositionPrompt() {
   const productionNote = profile?.productionNote || "Keep the performance intimate, acoustic, expressive, and production-ready.";
   const voiceMode = studio.vocalMode.value;
   const singer = vocalistPhrase();
+  const defaultVoiceDirection = vocalDirectionPhrase(studioState.defaultVocalDirection);
   const theme = studio.theme.value.trim() || "a journey whose emotional meaning changes as the landscape opens";
   const sourceEvidence = analysis
     ? `Extend the studied ${analysis.duration.toFixed(1)}-second fragment into a full original track using its measured character: approximately ${analysis.tempo || "an organic"} BPM, ${analysis.brightness} spectral balance, ${analysis.dynamics} dynamics, and ${analysis.energy} energy.`
@@ -1505,8 +1613,8 @@ function buildCompositionPrompt() {
   const voiceInstruction = voiceMode === "instrumental"
     ? "Make it fully instrumental, with no sung or spoken voice."
     : voiceMode === "provided"
-      ? `Use ${studio.language.value || "English"} ${singer} and these exact user-provided lyrics:\n${studio.lyrics.value.trim() || "[Instrumental until lyrics are supplied]"}`
-      : `Write original ${studio.language.value || "English"} ${genreAdjective} lyrics about ${theme}, sung with ${singer}, with concise verses and a memorable chorus.`;
+      ? `Use ${studio.language.value || "English"} ${singer} with the default direction ${defaultVoiceDirection}, and these exact user-provided lyrics:\n${studio.lyrics.value.trim() || "[Instrumental until lyrics are supplied]"}`
+      : `Write original ${studio.language.value || "English"} ${genreAdjective} lyrics about ${theme}, sung with ${singer} using ${defaultVoiceDirection}, with concise verses and a memorable chorus.`;
 
   const bedList = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments) ? studioState.bedInstruments : [];
   const bedInstruction = bedList.length
@@ -1673,6 +1781,7 @@ function createSection(role, overrides = {}) {
     positiveStyles: Array.isArray(overrides.positiveStyles) ? [...overrides.positiveStyles] : [...preset.positiveStyles],
     negativeStyles: Array.isArray(overrides.negativeStyles) ? [...overrides.negativeStyles] : [...preset.negativeStyles],
     lyrics: typeof overrides.lyrics === "string" ? overrides.lyrics : "",
+    vocalDirection: normalizeVocalDirection(overrides.vocalDirection || studioState.defaultVocalDirection),
   };
 }
 
@@ -1816,6 +1925,7 @@ function buildTimelineCompositionPlan() {
       if (section.carryForward) styles.add(section.carryForward);
       if (!isInstrumental && section.role !== "solo" && section.role !== "intro" && section.role !== "outro") {
         styles.add(`${lang} ${singer}`);
+        styles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
       }
       section.positiveStyles.forEach((tag) => styles.add(tag));
 
@@ -1842,6 +1952,7 @@ function syncLyricsBoxFromArrangement() {
   studio.lyrics.value = blocksWithLyrics
     .map((section) => `[${section.name}]\n${section.lyrics.trim()}`)
     .join("\n\n");
+  scheduleLyricsLanguageDetection();
 }
 
 function syncDurationFromArrangement() {
@@ -2239,7 +2350,8 @@ async function draftPlanWithEleven() {
       if (payload.lyrics && studio.vocalMode.value !== "instrumental") {
         studio.lyrics.value = payload.lyrics;
         studio.lyricsField.hidden = false;
-        studioState.lyricsDraftedLanguage = studio.language.value || "English";
+        setLyricsLanguage(payload.detectedLanguage || payload.language || targetLang, { refresh: false });
+        studioState.lastDetectedLyricsText = payload.lyrics.trim();
       }
       updatePromptPreview();
       studioToast("ElevenLabs drafted the timeline blocks. Drag, resize, or edit any section before rendering.");
@@ -2266,6 +2378,9 @@ function updatePromptPreview() {
   const lang = studio.language.value || "English";
   studio.vocalistGender.disabled = isInstrumental;
   studio.language.disabled = isInstrumental;
+  document.querySelectorAll(".scene-vocal-direction .vocal-pill").forEach((button) => {
+    button.disabled = isInstrumental;
+  });
   studio.lyricsField.hidden = isInstrumental;
   if (voiceMode === "provided") {
     studio.lyricsModeBadge.textContent = `Your lyrics · ${lang}`;
@@ -4162,7 +4277,9 @@ async function saveCurrentProject(silent = false) {
         theme: studio.theme.value,
         vocalMode: studio.vocalMode.value,
         vocalistGender: studio.vocalistGender.value,
-        lyricLanguage: studio.language.value,
+        lyricLanguage: studio.lyrics.value.trim()
+          ? (studioState.lyricsDraftedLanguage || studio.language.value)
+          : studio.language.value,
         lyrics: studio.lyrics.value,
         durationSec: totalArrangementSeconds() || Number(studio.duration.value),
         instruments: selectedInstruments(),
@@ -4209,11 +4326,12 @@ async function loadSavedProject(projectId) {
     studio.projectTitleInput.value = project.title || "";
     studio.preserve.value = project.preserveMode || studio.preserve.options[0].value;
     studio.theme.value = project.theme || "";
-    studio.vocalMode.value = project.vocalMode || "instrumental";
-    studio.vocalistGender.value = project.vocalistGender || "any";
+    studio.vocalMode.value = project.vocalMode || "generated";
+    studio.vocalistGender.value = project.vocalistGender || "female";
     setSelectLanguageValue(project.lyricLanguage || "English");
     studio.lyrics.value = project.lyrics || "";
     studioState.lyricsDraftedLanguage = project.lyrics?.trim() ? (project.lyricLanguage || "English") : "";
+    studioState.lastDetectedLyricsText = "";
 
     studioState.localAnalysis = project.localAnalysis || null;
     studioState.compositionPlan = project.compositionPlan || null;
@@ -4252,13 +4370,19 @@ async function loadSavedProject(projectId) {
     if (Array.isArray(project.sections) && project.sections.length) {
       studioState.sections = project.sections.map((section) => createSection(section.role || inferRoleFromName(section.name), section));
       studioState.selectedSectionId = studioState.sections[0].id;
+      studioState.defaultVocalDirection = normalizeVocalDirection(
+        studioState.sections[0].vocalDirection || { gender: studio.vocalistGender.value },
+      );
       syncDurationFromArrangement();
       renderArrangementSuite();
     } else if (studioState.studyProfile) {
+      studioState.defaultVocalDirection = normalizeVocalDirection({ gender: studio.vocalistGender.value });
       buildExtendedArrangementFromStudy(studioState.studyProfile, project.durationSec || 60);
     } else {
+      studioState.defaultVocalDirection = normalizeVocalDirection({ gender: studio.vocalistGender.value });
       buildDefaultArrangement(project.durationSec || 60);
     }
+    window.syncSceneVocalPillsUi?.();
 
     studioState.sourceMediaId = project.sourceMediaId || null;
     if (project.sourceMediaId) {
@@ -4295,6 +4419,7 @@ async function loadSavedProject(projectId) {
     studio.dbStatus.textContent = "Saved";
     syncSidebarProjectTitle();
     updatePromptPreview();
+    scheduleLyricsLanguageDetection({ force: true });
     studioToast(`Loaded project "${project.title}".`);
   } catch (error) {
     studioToast(`Could not load project: ${error.message}`);
@@ -4320,6 +4445,13 @@ function resetNewProject() {
   studio.deleteProjectButton.disabled = true;
   studio.theme.value = "";
   studio.lyrics.value = "";
+  studio.vocalMode.value = "generated";
+  studio.vocalistGender.value = "female";
+  setSelectLanguageValue("English");
+  studioState.lyricsDraftedLanguage = "";
+  studioState.lastDetectedLyricsText = "";
+  studioState.defaultVocalDirection = { ...DEFAULT_VOCAL_DIRECTION };
+  window.syncSceneVocalPillsUi?.();
   studio.generatedTake.hidden = true;
   if (studio.studyCarryBadge) studio.studyCarryBadge.hidden = true;
   if (studio.voiceAnalysisNote) studio.voiceAnalysisNote.hidden = true;
@@ -4410,6 +4542,7 @@ async function generateCloudTrack(provider = "elevenlabs") {
       title: studio.projectTitleInput?.value.trim() || undefined,
       prompt,
       lyrics: studio.lyrics.value.trim(),
+      lyricLanguage: studioState.lyricsDraftedLanguage || studio.language.value || "English",
       durationMs: (totalArrangementSeconds() || Number(studio.duration.value)) * 1000,
       forceInstrumental: studio.vocalMode.value === "instrumental",
       compositionPlan: useDirectTimelinePlan ? buildTimelineCompositionPlan() : null,
@@ -4444,6 +4577,8 @@ async function generateCloudTrack(provider = "elevenlabs") {
     if (returnedLyrics && studio.vocalMode.value !== "instrumental") {
       studio.lyrics.value = returnedLyrics;
       studio.lyricsField.hidden = false;
+      setLyricsLanguage(payload.detectedLanguage || payload.lyricLanguage || studio.language.value || "English", { refresh: false });
+      studioState.lastDetectedLyricsText = returnedLyrics;
     }
   } else {
     audio = await response.blob();
@@ -5906,7 +6041,7 @@ studio.buildArrangementButton.addEventListener("click", () => {
   updatePromptPreview();
 });
 studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);
-async function redraftLyricsInLanguage() {
+async function redraftLyricsInLanguage({ previousLanguage = "" } = {}) {
   const targetLang = studio.language?.value || "English";
   const btn = studio.redraftLyricsLanguageButton;
   const origText = btn?.textContent || `Redraft in ${targetLang} →`;
@@ -5932,7 +6067,9 @@ async function redraftLyricsInLanguage() {
     }
     studio.lyrics.value = payload.lyrics;
     studio.lyricsField.hidden = false;
-    studioState.lyricsDraftedLanguage = targetLang;
+    const detectedLanguage = payload.detectedLanguage || payload.language || targetLang;
+    setLyricsLanguage(detectedLanguage, { refresh: false });
+    studioState.lastDetectedLyricsText = payload.lyrics.trim();
     if (payload.sectionLyrics && typeof payload.sectionLyrics === "object") {
       studioState.sections.forEach((sec) => {
         if (payload.sectionLyrics[sec.id]) {
@@ -5944,8 +6081,10 @@ async function redraftLyricsInLanguage() {
       renderArrangementSuite();
     }
     updatePromptPreview();
-    studioToast(`Drafted fresh ${targetLang} lyrics (${payload.sectionCount || 1} sections).`);
+    const mismatchNote = detectedLanguage !== targetLang ? ` The draft was detected as ${detectedLanguage}.` : "";
+    studioToast(`Drafted fresh ${targetLang} lyrics (${payload.sectionCount || 1} sections).${mismatchNote}`);
   } catch (error) {
+    if (previousLanguage) setLyricsLanguage(previousLanguage, { refresh: false });
     studioToast(error.message || `Could not draft ${targetLang} lyrics.`);
   } finally {
     if (btn) {
@@ -5957,12 +6096,22 @@ async function redraftLyricsInLanguage() {
   }
 }
 
-studio.redraftLyricsLanguageButton?.addEventListener("click", redraftLyricsInLanguage);
+studio.redraftLyricsLanguageButton?.addEventListener("click", () => {
+  redraftLyricsInLanguage({ previousLanguage: studioState.lyricsDraftedLanguage });
+});
 studio.language?.addEventListener("change", () => {
   if (studio.vocalMode.value === "generated" && studio.lyrics.value.trim()) {
     const lang = studio.language.value || "English";
-    studioToast(`Language set to ${lang} — click “Redraft in ${lang} →” or “Draft with ElevenLabs” to rewrite the lyrics.`);
+    const previousLanguage = studioState.lyricsDraftedLanguage || "English";
+    studioToast(`Redrafting the lyrics in ${lang} so the scene and lyrics stay connected.`);
+    redraftLyricsInLanguage({ previousLanguage });
+  } else if (studio.lyrics.value.trim()) {
+    scheduleLyricsLanguageDetection({ force: true });
   }
+});
+studio.lyrics?.addEventListener("input", () => {
+  syncArrangementLyricsFromBox();
+  scheduleLyricsLanguageDetection();
 });
 studio.addBlockButtons.forEach((button) => {
   button.addEventListener("click", () => appendSectionBlock(button.dataset.addRole));
@@ -6009,6 +6158,7 @@ studio.duplicateSectionButton.addEventListener("click", () => {
     positiveStyles: section.positiveStyles,
     negativeStyles: section.negativeStyles,
     lyrics: section.lyrics,
+    vocalDirection: section.vocalDirection,
   });
   studioState.sections.splice(index + 1, 0, copy);
   studioState.selectedSectionId = copy.id;
@@ -9892,6 +10042,11 @@ function initComposeStarterPanel() {
     if (studio.theme) studio.theme.value = starter.scene;
     if (studio.vocalMode) studio.vocalMode.value = starter.vocalMode;
     if (studio.vocalistGender) studio.vocalistGender.value = starter.gender;
+    studioState.defaultVocalDirection = normalizeVocalDirection({
+      ...DEFAULT_VOCAL_DIRECTION,
+      gender: starter.gender,
+    });
+    window.syncSceneVocalPillsUi?.();
     if (typeof updateVocalControls === "function") updateVocalControls();
     renderInstrumentGrid(starter.instruments, starter.checked);
     if (studio.duration) {
@@ -11017,6 +11172,9 @@ function initLyricsVocalsStudio() {
   const genderPills = [...document.querySelectorAll("#vocalGenderPills [data-vocal-gender]")];
   const tonePills = [...document.querySelectorAll("#vocalTonePills [data-vocal-tone]")];
   const mannerPills = [...document.querySelectorAll("#vocalMannerPills [data-vocal-manner]")];
+  const sceneGenderPills = [...document.querySelectorAll("#sceneVocalGenderPills [data-vocal-gender]")];
+  const sceneTonePills = [...document.querySelectorAll("#sceneVocalTonePills [data-vocal-tone]")];
+  const sceneMannerPills = [...document.querySelectorAll("#sceneVocalMannerPills [data-vocal-manner]")];
   const applyAllBtn = document.querySelector("#applyVocalToAllBlocksButton");
   const personasListEl = document.querySelector("#vocalPersonasList");
   const personaNameInput = document.querySelector("#vocalPersonaNameInput");
@@ -11028,14 +11186,11 @@ function initLyricsVocalsStudio() {
   let lastScrolledLineIdx = -1;
 
   const ensureSectionVocal = (section) => {
-    if (!section) return { gender: "any", tone: "balanced", manner: "calm", personaName: "" };
+    if (!section) return normalizeVocalDirection(studioState.defaultVocalDirection);
     if (!section.vocalDirection || typeof section.vocalDirection !== "object") {
-      section.vocalDirection = {
-        gender: studio.vocalistGender?.value || "any",
-        tone: "balanced",
-        manner: "calm",
-        personaName: "",
-      };
+      section.vocalDirection = normalizeVocalDirection(studioState.defaultVocalDirection);
+    } else {
+      section.vocalDirection = normalizeVocalDirection(section.vocalDirection);
     }
     return section.vocalDirection;
   };
@@ -11045,14 +11200,56 @@ function initLyricsVocalsStudio() {
     if (!v) return "";
     const parts = [];
     if (v.personaName) parts.push(`persona "${v.personaName}"`);
-    if (v.gender && v.gender !== "any") parts.push(`${v.gender} voice`);
-    if (v.tone && v.tone !== "balanced") parts.push(`${v.tone} tone`);
-    if (v.manner && v.manner !== "calm") parts.push(`${v.manner} delivery`);
+    parts.push(v.gender === "any" ? "versatile voice" : `${v.gender} voice`);
+    parts.push(`${v.tone || "balanced"} tone`);
+    parts.push(`${v.manner || "calm"} delivery`);
     return parts.join(", ");
   };
 
   const activeSection = () =>
     studioState.sections.find((s) => s.id === studioState.selectedSectionId) || studioState.sections[0] || null;
+
+  const syncSceneVocalPillsUi = () => {
+    const direction = normalizeVocalDirection(studioState.defaultVocalDirection);
+    studioState.defaultVocalDirection = direction;
+    sceneGenderPills.forEach((btn) => {
+      const on = btn.dataset.vocalGender === direction.gender;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    sceneTonePills.forEach((btn) => {
+      const on = btn.dataset.vocalTone === direction.tone;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    sceneMannerPills.forEach((btn) => {
+      const on = btn.dataset.vocalManner === direction.manner;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  };
+  window.syncSceneVocalPillsUi = syncSceneVocalPillsUi;
+
+  const applySceneVocalDirection = (patch, { applyToAll = true } = {}) => {
+    studioState.defaultVocalDirection = normalizeVocalDirection({
+      ...studioState.defaultVocalDirection,
+      ...patch,
+      personaName: "",
+    });
+    if (studio.vocalistGender) {
+      studio.vocalistGender.value = studioState.defaultVocalDirection.gender;
+    }
+    if (applyToAll) {
+      studioState.sections.forEach((section) => {
+        section.vocalDirection = { ...studioState.defaultVocalDirection };
+      });
+    }
+    syncSceneVocalPillsUi();
+    syncVocalPillsUi();
+    window.syncTimelinePlayheadUi?.();
+    updatePromptPreview();
+  };
+  window.applySceneVocalDirection = applySceneVocalDirection;
 
   const setInspectorTab = (tab) => {
     const isVocals = tab === "vocals";
@@ -11092,6 +11289,25 @@ function initLyricsVocalsStudio() {
     });
   };
   window.syncVocalPillsUi = syncVocalPillsUi;
+
+  sceneGenderPills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applySceneVocalDirection({ gender: btn.dataset.vocalGender || DEFAULT_VOCAL_DIRECTION.gender });
+    });
+  });
+  sceneTonePills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applySceneVocalDirection({ tone: btn.dataset.vocalTone || DEFAULT_VOCAL_DIRECTION.tone });
+    });
+  });
+  sceneMannerPills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applySceneVocalDirection({ manner: btn.dataset.vocalManner || DEFAULT_VOCAL_DIRECTION.manner });
+    });
+  });
+  studio.vocalistGender?.addEventListener("change", () => {
+    applySceneVocalDirection({ gender: studio.vocalistGender.value || DEFAULT_VOCAL_DIRECTION.gender });
+  });
 
   genderPills.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -11136,13 +11352,7 @@ function initLyricsVocalsStudio() {
     const sec = activeSection();
     if (!sec) return;
     const src = ensureSectionVocal(sec);
-    studioState.sections.forEach((s) => {
-      s.vocalDirection = { ...src };
-    });
-    if (studio.vocalistGender && src.gender) {
-      studio.vocalistGender.value = src.gender;
-    }
-    updatePromptPreview();
+    applySceneVocalDirection(src);
     studioToast(`Applied voice (${src.gender} · ${src.tone} · ${src.manner}) to all ${studioState.sections.length} blocks.`);
   });
 
@@ -11346,6 +11556,7 @@ function initLyricsVocalsStudio() {
     })
     .catch(() => {});
 
+  syncSceneVocalPillsUi();
   syncVocalPillsUi();
 }
 

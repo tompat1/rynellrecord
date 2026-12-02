@@ -2437,6 +2437,32 @@ select:disabled {
   gap: 12px;
 }
 
+.scene-vocal-direction {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+.scene-vocal-direction-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.scene-vocal-direction-note {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.scene-vocal-pill-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.15fr) minmax(300px, 1.45fr);
+  gap: 14px;
+}
+
 .duration-control { display: grid; gap: 8px; }
 .duration-field {
   display: grid;
@@ -5859,6 +5885,9 @@ body.cms-editing [data-cms-key]:focus {
 }
 @media (max-width: 900px) {
   .vocals-studio-grid {
+    grid-template-columns: 1fr;
+  }
+  .scene-vocal-pill-grid {
     grid-template-columns: 1fr;
   }
 }
