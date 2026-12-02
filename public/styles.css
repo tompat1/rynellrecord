@@ -5657,6 +5657,98 @@ body.cms-editing [data-cms-key]:focus {
   cursor: wait;
 }
 
+/* DAW Playhead Cursor & Universal Timeline Transport */
+.timeline-canvas {
+  position: relative;
+}
+.timeline-ruler {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.timeline-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  margin-left: -7px;
+  z-index: 8;
+  pointer-events: auto;
+  cursor: ew-resize;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform;
+}
+.timeline-playhead-cap {
+  width: 12px;
+  height: 15px;
+  background: var(--ink);
+  border-radius: 3px 3px 50% 50%;
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: background var(--duration-fast), transform var(--duration-fast);
+}
+.timeline-playhead-line {
+  width: 2px;
+  flex: 1 1 auto;
+  background: var(--ink);
+  opacity: 0.9;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.25);
+  transition: background var(--duration-fast);
+}
+.timeline-playhead.is-playing .timeline-playhead-cap,
+.timeline-playhead.is-playing .timeline-playhead-line,
+.timeline-playhead:hover .timeline-playhead-cap,
+.timeline-playhead:hover .timeline-playhead-line {
+  background: var(--accent);
+}
+.timeline-playhead:hover .timeline-playhead-cap {
+  transform: scale(1.12);
+}
+.timeline-transport-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.timeline-transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+.timeline-play-btn {
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+}
+.timeline-play-btn.is-loading {
+  opacity: 0.78;
+  cursor: wait;
+}
+.timeline-clock {
+  font: 600 13.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 44px;
+  text-align: right;
+}
+.timeline-clock.is-total {
+  color: var(--muted);
+  text-align: left;
+}
+.timeline-preview-status {
+  font: 11.5px var(--font-mono);
+  color: var(--muted);
+}
+
 /* Full-Track Continuous Instrument Bed Lane & Block Preview */
 .timeline-bed-lane {
   margin-top: 8px;

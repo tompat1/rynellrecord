@@ -1097,6 +1097,7 @@ function renderInstrumentGrid(items, checkedValues = null) {
   const emptyHint = document.querySelector("#instrumentEmptyHint");
   if (emptyHint) emptyHint.hidden = studioState.availableInstruments.length > 0;
   renderSectionInspector();
+  window.syncTimelinePlayheadUi?.();
 }
 
 function addCustomInstrument(rawName) {
@@ -2163,6 +2164,7 @@ function renderArrangementSuite() {
   const emptyHint = document.querySelector("#instrumentEmptyHint");
   if (emptyHint) emptyHint.hidden = studioState.availableInstruments.length > 0;
   renderSectionInspector();
+  window.syncTimelinePlayheadUi?.();
 }
 
 async function draftPlanWithEleven() {
@@ -9786,7 +9788,14 @@ initSettingsPanel();
 initGlobalPlaybackShortcuts();
 initCaptureHistory();
 function initArrangementExtras() {
-  const previewBtn = document.querySelector("#previewSectionButton");
+  const playBtn = document.querySelector("#timelinePlayButton");
+  const playheadEl = document.querySelector("#timelinePlayhead");
+  const rulerEl = document.querySelector("#timelineRuler");
+  const timelineCanvas = document.querySelector("#timelineCanvas");
+  const timelineViewport = document.querySelector(".timeline-viewport");
+  const clockCurEl = document.querySelector("#timelinePlayheadTime");
+  const clockTotalEl = document.querySelector("#timelinePlayheadTotal");
+  const statusEl = document.querySelector("#timelinePreviewStatus");
   const bedLane = document.querySelector("#timelineBedLane");
   const addBedBtn = document.querySelector("#addBedLayerButton");
   const bedTrackBar = document.querySelector("#bedTrackBar");
@@ -9928,114 +9937,289 @@ function initArrangementExtras() {
     }
   });
 
-  // --- Play / Preview Marked Block ---
-  let blockPreviewAudio = null;
-  let blockPreviewBlobUrl = "";
-  let blockPreviewTimer = null;
-  let previewingSectionId = null;
+  // --- Universal Cached Timeline Preview + Interactive Playhead Cursor ---
+  let previewAudio = null;
+  let cachedBlobUrl = "";
+  let cachedSignature = "";
+  let playheadSec = 0;
+  let isPlaying = false;
+  let isRendering = false;
+  let rafId = null;
 
-  const setPreviewBtnState = (playing, busy = false) => {
-    if (!previewBtn) return;
-    previewBtn.disabled = busy;
-    previewBtn.classList.toggle("is-loading", busy);
-    if (busy) {
-      previewBtn.innerHTML = "<span>Rendering…</span>";
-    } else if (playing) {
-      previewBtn.innerHTML = `${ICON_PAUSE_SVG}<span>Stop preview</span>`;
-    } else {
-      previewBtn.innerHTML = `${ICON_PLAY_SVG}<span>Preview block</span>`;
-    }
-    document.querySelectorAll(".timeline-block").forEach((el) => {
-      el.classList.toggle("is-previewing", Boolean(playing && previewingSectionId && el.dataset.sectionId === previewingSectionId));
+  const formatPadClock = (sec) => {
+    const whole = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+    const m = Math.floor(whole / 60);
+    const s = whole % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  };
+
+  const computeArrangementSignature = () => {
+    const bed = studioState.bedLayerEnabled ? [...studioState.bedInstruments].sort() : [];
+    const secs = studioState.sections.map((s) => ({
+      role: s.role,
+      duration: s.duration,
+      instruments: [...(s.instruments || [])].sort(),
+      styles: [...(s.positiveStyles || [])].sort(),
+    }));
+    return JSON.stringify({
+      secs,
+      bed,
+      instruments: selectedInstruments().sort(),
+      tempo: studioState.localAnalysis?.tempo || 100,
+      dynamics: studioState.localAnalysis?.dynamics || "balanced",
+      brightness: studioState.localAnalysis?.brightness || "balanced",
+      theme: (studio.theme?.value || "").trim().slice(0, 120),
     });
   };
 
+  const getTimelineBlockMetrics = () => {
+    const blocks = [...document.querySelectorAll("#timelineTrack .timeline-block")];
+    let timeCursor = 0;
+    return studioState.sections.map((section, idx) => {
+      const el = blocks[idx];
+      const left = el ? el.offsetLeft : 0;
+      const width = el ? el.offsetWidth : Math.max(74, Math.round(section.duration * (studioState.timelinePxPerSec || PX_PER_SECOND)));
+      const start = timeCursor;
+      const end = start + section.duration;
+      timeCursor = end;
+      return { id: section.id, start, end, duration: section.duration, left, width };
+    });
+  };
+
+  const timeToTimelineX = (sec) => {
+    const metrics = getTimelineBlockMetrics();
+    if (!metrics.length) return 0;
+    const clamped = Math.max(0, sec);
+    for (const m of metrics) {
+      if (clamped <= m.end) {
+        const ratio = m.duration > 0 ? (clamped - m.start) / m.duration : 0;
+        return m.left + ratio * m.width;
+      }
+    }
+    const last = metrics[metrics.length - 1];
+    return last.left + last.width;
+  };
+
+  const timelineXToTime = (x) => {
+    const metrics = getTimelineBlockMetrics();
+    if (!metrics.length) return 0;
+    const clampedX = Math.max(0, x);
+    for (const m of metrics) {
+      if (clampedX <= m.left + m.width) {
+        const ratio = m.width > 0 ? Math.max(0, Math.min(1, (clampedX - m.left) / m.width)) : 0;
+        return m.start + ratio * m.duration;
+      }
+    }
+    return metrics[metrics.length - 1].end;
+  };
+
+  const updatePlayheadVisuals = () => {
+    const total = totalArrangementSeconds();
+    playheadSec = Math.max(0, Math.min(playheadSec, total));
+    if (clockCurEl) clockCurEl.textContent = formatPadClock(playheadSec);
+    if (clockTotalEl) clockTotalEl.textContent = formatPadClock(total);
+    if (playheadEl) {
+      const x = timeToTimelineX(playheadSec);
+      playheadEl.style.transform = `translateX(${x.toFixed(1)}px)`;
+      playheadEl.classList.toggle("is-playing", isPlaying);
+      if (isPlaying && timelineViewport) {
+        const viewLeft = timelineViewport.scrollLeft;
+        const viewRight = viewLeft + timelineViewport.clientWidth;
+        if (x > viewRight - 40 || x < viewLeft + 16) {
+          timelineViewport.scrollLeft = Math.max(0, x - timelineViewport.clientWidth * 0.35);
+        }
+      }
+    }
+    // Highlight the block currently under the playhead while playing
+    const metrics = getTimelineBlockMetrics();
+    const activeId = isPlaying
+      ? metrics.find((m) => playheadSec >= m.start && playheadSec <= m.end)?.id || null
+      : null;
+    document.querySelectorAll("#timelineTrack .timeline-block").forEach((el) => {
+      el.classList.toggle("is-previewing", Boolean(activeId && el.dataset.sectionId === activeId));
+    });
+  };
+  window.syncTimelinePlayheadUi = updatePlayheadVisuals;
+
+  const setTransportButtonUi = () => {
+    if (!playBtn) return;
+    playBtn.disabled = isRendering;
+    playBtn.classList.toggle("is-loading", isRendering);
+    playBtn.classList.toggle("is-playing", isPlaying && !isRendering);
+    playBtn.setAttribute("aria-pressed", String(isPlaying));
+    playBtn.setAttribute("aria-label", isPlaying ? "Pause arrangement preview" : "Play arrangement preview");
+    playBtn.innerHTML = isPlaying ? ICON_PAUSE_SVG : ICON_PLAY_SVG;
+  };
+
+  const stopRafLoop = () => {
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  };
+
+  const startRafLoop = () => {
+    stopRafLoop();
+    const tick = () => {
+      if (!isPlaying || !previewAudio) return;
+      playheadSec = previewAudio.currentTime || 0;
+      updatePlayheadVisuals();
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+  };
+
+  const pauseTimelinePreview = () => {
+    isPlaying = false;
+    stopRafLoop();
+    if (previewAudio && !previewAudio.paused) {
+      previewAudio.pause();
+    }
+    setTransportButtonUi();
+    updatePlayheadVisuals();
+  };
+
   const stopBlockPreview = () => {
-    window.clearTimeout(blockPreviewTimer);
-    blockPreviewTimer = null;
-    if (blockPreviewAudio) {
-      blockPreviewAudio.pause();
-      blockPreviewAudio.removeAttribute("src");
-      blockPreviewAudio = null;
+    pauseTimelinePreview();
+    playheadSec = 0;
+    if (previewAudio) {
+      previewAudio.removeAttribute("src");
+      previewAudio = null;
     }
-    if (blockPreviewBlobUrl) {
-      URL.revokeObjectURL(blockPreviewBlobUrl);
-      blockPreviewBlobUrl = "";
+    if (cachedBlobUrl) {
+      URL.revokeObjectURL(cachedBlobUrl);
+      cachedBlobUrl = "";
     }
-    previewingSectionId = null;
-    setPreviewBtnState(false, false);
+    cachedSignature = "";
+    updatePlayheadVisuals();
   };
   window.stopBlockPreview = stopBlockPreview;
 
-  previewBtn?.addEventListener("click", async () => {
-    if (previewingSectionId) {
-      stopBlockPreview();
+  const seekPlayheadToClientX = (clientX) => {
+    if (!timelineCanvas) return;
+    const rect = timelineCanvas.getBoundingClientRect();
+    const relX = clientX - rect.left;
+    playheadSec = timelineXToTime(relX);
+    if (previewAudio && Number.isFinite(previewAudio.duration) && previewAudio.duration > 0) {
+      previewAudio.currentTime = Math.min(playheadSec, Math.max(0, previewAudio.duration - 0.05));
+    }
+    updatePlayheadVisuals();
+  };
+
+  const bindScrubTarget = (targetEl) => {
+    if (!targetEl) return;
+    targetEl.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      targetEl.setPointerCapture?.(event.pointerId);
+      seekPlayheadToClientX(event.clientX);
+      const onMove = (moveEv) => seekPlayheadToClientX(moveEv.clientX);
+      const onUp = () => {
+        targetEl.removeEventListener("pointermove", onMove);
+        targetEl.removeEventListener("pointerup", onUp);
+        targetEl.removeEventListener("pointercancel", onUp);
+      };
+      targetEl.addEventListener("pointermove", onMove);
+      targetEl.addEventListener("pointerup", onUp);
+      targetEl.addEventListener("pointercancel", onUp);
+    });
+  };
+  bindScrubTarget(rulerEl);
+  bindScrubTarget(playheadEl);
+
+  playBtn?.addEventListener("click", async () => {
+    if (isRendering) return;
+    if (isPlaying) {
+      pauseTimelinePreview();
       return;
     }
-    const section = studioState.sections.find((s) => s.id === studioState.selectedSectionId) || studioState.sections[0];
-    if (!section) return;
+    const total = totalArrangementSeconds();
+    if (playheadSec >= total - 0.25) playheadSec = 0;
 
-    // Compute section start/end timestamps in the arrangement
-    let startSec = 0;
-    for (const s of studioState.sections) {
-      if (s.id === section.id) break;
-      startSec += s.duration;
-    }
-    const endSec = startSec + section.duration;
+    const sig = computeArrangementSignature();
+    const needsRegen = !cachedBlobUrl || cachedSignature !== sig;
 
-    // 1. If a rendered track is already loaded and covers this block's range, play that exact slice
-    const renderedSrc = studio.generatedAudio?.src || "";
-    if (renderedSrc && Number.isFinite(studio.generatedAudio?.duration) && studio.generatedAudio.duration >= startSec + 1) {
-      previewingSectionId = section.id;
-      blockPreviewAudio = new Audio(renderedSrc);
-      blockPreviewAudio.currentTime = startSec;
-      setPreviewBtnState(true, false);
-      blockPreviewAudio.addEventListener("ended", stopBlockPreview, { once: true });
-      const sliceMs = Math.max(1000, Math.min(section.duration, studio.generatedAudio.duration - startSec) * 1000);
-      blockPreviewTimer = window.setTimeout(stopBlockPreview, sliceMs);
-      try {
-        await blockPreviewAudio.play();
-      } catch {
-        stopBlockPreview();
+    if (needsRegen) {
+      if (!window.RynellRenderer?.render) {
+        studioToast("Local audio preview engine is unavailable.");
+        return;
       }
-      return;
+      isRendering = true;
+      setTransportButtonUi();
+      if (statusEl) statusEl.textContent = "Rendering arrangement preview…";
+      try {
+        await new Promise((r) => window.setTimeout(r, 20));
+        const bedList = studioState.bedLayerEnabled ? studioState.bedInstruments : [];
+        const mergedInstruments = [...new Set([...selectedInstruments(), ...bedList])];
+        const mergedSections = studioState.sections.map((s) => ({
+          ...s,
+          instruments: [...new Set([...(s.instruments || []), ...bedList])],
+        }));
+        const analysis = studioState.localAnalysis;
+        const result = await window.RynellRenderer.render({
+          duration: total || 60,
+          tempo: analysis?.tempo || 100,
+          dynamics: analysis?.dynamics || "balanced",
+          brightness: analysis?.brightness || "balanced",
+          instruments: mergedInstruments,
+          sections: mergedSections,
+          theme: studio.theme?.value?.trim() || "",
+          sourceName: studioState.sourceName || "",
+        });
+        if (cachedBlobUrl) URL.revokeObjectURL(cachedBlobUrl);
+        cachedBlobUrl = URL.createObjectURL(result.blob);
+        cachedSignature = sig;
+        if (previewAudio) {
+          previewAudio.pause();
+          previewAudio.removeAttribute("src");
+        }
+        previewAudio = new Audio(cachedBlobUrl);
+        previewAudio.addEventListener("ended", () => {
+          isPlaying = false;
+          stopRafLoop();
+          playheadSec = 0;
+          setTransportButtonUi();
+          updatePlayheadVisuals();
+        });
+        if (statusEl) statusEl.textContent = "Preview cached · plays instantly until you change the arrangement";
+      } catch (error) {
+        isRendering = false;
+        setTransportButtonUi();
+        if (statusEl) statusEl.textContent = "Could not render arrangement preview.";
+        studioToast(error.message || "Could not render preview.");
+        return;
+      } finally {
+        isRendering = false;
+      }
+    } else if (!previewAudio && cachedBlobUrl) {
+      previewAudio = new Audio(cachedBlobUrl);
+      previewAudio.addEventListener("ended", () => {
+        isPlaying = false;
+        stopRafLoop();
+        playheadSec = 0;
+        setTransportButtonUi();
+        updatePlayheadVisuals();
+      });
     }
 
-    // 2. Otherwise synthesize an instant local sketch preview of just this block (+ full-track bed layer)
-    if (!window.RynellRenderer?.render) {
-      studioToast("Local audio preview engine is unavailable.");
-      return;
-    }
-    setPreviewBtnState(false, true);
+    if (!previewAudio) return;
     try {
-      const previewDur = Math.max(4, Math.min(section.duration, 16));
-      const bedList = studioState.bedLayerEnabled ? studioState.bedInstruments : [];
-      const blockInstruments = [...new Set([...(section.instruments || []), ...bedList])];
-      const effectiveInst = blockInstruments.length ? blockInstruments : selectedInstruments();
-      const analysis = studioState.localAnalysis;
-      const result = await window.RynellRenderer.render({
-        duration: previewDur,
-        tempo: analysis?.tempo || 100,
-        dynamics: analysis?.dynamics || "balanced",
-        brightness: analysis?.brightness || "balanced",
-        instruments: effectiveInst,
-        sections: [{ ...section, duration: previewDur, instruments: effectiveInst }],
-        theme: studio.theme?.value?.trim() || section.name,
-        sourceName: studioState.sourceName || section.name,
-      });
-      previewingSectionId = section.id;
-      blockPreviewBlobUrl = URL.createObjectURL(result.blob);
-      blockPreviewAudio = new Audio(blockPreviewBlobUrl);
-      blockPreviewAudio.addEventListener("ended", stopBlockPreview, { once: true });
-      setPreviewBtnState(true, false);
-      await blockPreviewAudio.play();
-    } catch (error) {
-      stopBlockPreview();
-      studioToast(error.message || "Could not preview block.");
+      previewAudio.currentTime = Math.min(playheadSec, Math.max(0, (previewAudio.duration || total) - 0.1));
+    } catch {
+      // Ignore seek error before metadata ready
+    }
+    try {
+      await previewAudio.play();
+      isPlaying = true;
+      setTransportButtonUi();
+      startRafLoop();
+    } catch {
+      pauseTimelinePreview();
     }
   });
 
   renderBedLayerUi();
+  updatePlayheadVisuals();
 }
 
 initComposeStarterPanel();
