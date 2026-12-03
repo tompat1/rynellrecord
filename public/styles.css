@@ -3792,7 +3792,9 @@ button.is-loading::before {
 .now-playing-stage:fullscreen,
 .now-playing-stage:-webkit-full-screen {
   width: 100vw;
-  height: 100vh;
+  /* `100vh` can retain the pre-fullscreen viewport on mobile Safari/Chrome.
+     Use the dynamic viewport so the footer controls stay inside the stage. */
+  height: 100dvh;
 }
 .stage-shell {
   --beat: 0;
@@ -3976,6 +3978,7 @@ button.is-loading::before {
   gap: 18px;
   padding: 8px 24px;
   min-height: 0;
+  overflow: hidden;
 }
 .stage-artwork-frame {
   position: relative;
@@ -4129,11 +4132,16 @@ button.is-loading::before {
 }
 .stage-ctrl-btn,
 .stage-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: 42px;
   padding: 8px 18px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 700;
+  line-height: 1;
   cursor: pointer;
   transition: background var(--duration-fast), transform var(--duration-fast);
 }
@@ -4168,6 +4176,14 @@ button.is-loading::before {
 @media (max-width: 420px) {
   .stage-lyrics-btn { width: 38px; padding: 0; justify-content: center; }
   .stage-lyrics-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Keep the transport footer anchored when fullscreen has very little vertical space. */
+@media (max-height: 520px) {
+  .stage-hud-top { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 6px; }
+  .stage-center { gap: 8px; padding-block: 4px; }
+  .stage-waveform-wrap { height: clamp(64px, 18dvh, 104px); }
+  .stage-hud-bottom { gap: 8px; padding-top: 6px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 }
 
 /* Footer & Toast */
