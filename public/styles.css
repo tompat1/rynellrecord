@@ -4059,12 +4059,56 @@ button.is-loading::before {
   font: 11px var(--font-mono);
 }
 .stage-lyrics-copy {
+  position: relative;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-align: center;
   color: var(--recorder-cream);
   font: 600 clamp(20px, 2.5vw, 32px)/1.5 var(--font-editorial);
   text-wrap: balance;
+}
+.stage-lyrics-line {
+  position: relative;
+  opacity: 0.42;
+  transition: color 180ms ease, opacity 180ms ease, transform 180ms ease;
+}
+.stage-lyrics-line.is-past { opacity: 0.28; }
+.stage-lyrics-line.is-active {
+  opacity: 1;
+  color: var(--recorder-cream);
+  transform: translateY(-1px);
+}
+.stage-lyrics-word {
+  transition: color 120ms ease, text-shadow 120ms ease;
+}
+.stage-lyrics-word.is-active {
+  color: var(--recorder-orange);
+  text-shadow: 0 0 18px rgba(255, 116, 46, 0.48);
+}
+.stage-lyrics-ball {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--recorder-orange);
+  border: 2px solid var(--recorder-cream);
+  box-shadow: 0 0 16px rgba(255, 116, 46, 0.72);
+  transform: translate(-20px, -20px);
+  transition: transform 120ms var(--ease), opacity 120ms ease;
+  animation: stageLyricsBallBounce 520ms ease-in-out infinite;
+}
+@keyframes stageLyricsBallBounce {
+  0%, 100% { margin-top: 0; }
+  50% { margin-top: -5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-lyrics-line,
+  .stage-lyrics-word,
+  .stage-lyrics-ball { transition: none; animation: none; }
 }
 .stage-shell.is-lyrics-visible .stage-artwork-frame,
 .stage-shell.is-lyrics-visible .stage-waveform-wrap {

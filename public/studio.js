@@ -6974,6 +6974,10 @@ function initNowPlayingStage() {
   let lastBeatTime = 0;
   let lyricsVisible = false;
   let renderedLyricsKey = "";
+  let lyricsSourceCopy = "";
+  let lyricsCueModel = null;
+  let lastActiveLyricsLine = -1;
+  let lastActiveLyricsWord = -1;
   const rings = [];
   const splashes = [];
 
@@ -7231,12 +7235,114 @@ function initNowPlayingStage() {
     };
   };
 
+  const buildLyricsCueModel = (copy, duration) => {
+    const lines = String(copy || "")
+      .split(/\r?\n/)
+      .map((text) => text.trim())
+      .filter(Boolean);
+    const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 60;
+    const lineData = lines.map((text) => ({
+      text,
+      words: text.match(/\S+/g) || [text],
+    }));
+    const totalWeight = Math.max(1, lineData.reduce((sum, line) => sum + line.words.length, 0));
+    let cursor = 0;
+    const cues = lineData.map((line, lineIndex) => {
+      const lineDuration = safeDuration * (line.words.length / totalWeight);
+      const wordDuration = lineDuration / Math.max(1, line.words.length);
+      const start = cursor;
+      const words = line.words.map((word, wordIndex) => ({
+        text: word,
+        start: start + wordIndex * wordDuration,
+        end: start + (wordIndex + 1) * wordDuration,
+      }));
+      cursor += lineDuration;
+      return { text: line.text, start, end: cursor, words, lineIndex };
+    });
+
+    lyricsCopy.replaceChildren();
+    const lineNodes = [];
+    const wordNodes = [];
+    for (const cue of cues) {
+      const lineNode = document.createElement("div");
+      lineNode.className = "stage-lyrics-line";
+      lineNode.dataset.lineIdx = String(cue.lineIndex);
+      for (const [wordIndex, word] of cue.words.entries()) {
+        const wordNode = document.createElement("span");
+        wordNode.className = "stage-lyrics-word";
+        wordNode.dataset.wordIdx = String(wordIndex);
+        wordNode.textContent = word.text;
+        lineNode.append(wordNode);
+        if (wordIndex < cue.words.length - 1) lineNode.append(document.createTextNode(" "));
+        wordNodes.push(wordNode);
+      }
+      lyricsCopy.append(lineNode);
+      lineNodes.push(lineNode);
+    }
+    const ball = document.createElement("span");
+    ball.className = "stage-lyrics-ball";
+    ball.setAttribute("aria-hidden", "true");
+    lyricsCopy.append(ball);
+    return { copy, duration: safeDuration, cues, lineNodes, wordNodes, ball };
+  };
+
+  const syncLyricsToPlayback = (player) => {
+    if (!lyricsVisible || !lyricsSourceCopy || !player) return;
+    const duration = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 60;
+    if (!lyricsCueModel || lyricsCueModel.duration !== duration) {
+      lyricsCueModel = buildLyricsCueModel(lyricsSourceCopy, duration);
+      lastActiveLyricsLine = -1;
+      lastActiveLyricsWord = -1;
+    }
+    const time = Math.max(0, Math.min(duration, Number(player.currentTime) || 0));
+    const activeCue = lyricsCueModel.cues.find((cue, index) => (
+      time >= cue.start && (time < cue.end || index === lyricsCueModel.cues.length - 1)
+    ));
+    const activeLine = activeCue?.lineIndex ?? -1;
+    const activeWord = activeCue
+      ? activeCue.words.findIndex((word, index) => time >= word.start && (time < word.end || index === activeCue.words.length - 1))
+      : -1;
+
+    lyricsCueModel.lineNodes.forEach((node, index) => {
+      const isActive = index === activeLine;
+      node.classList.toggle("is-active", isActive);
+      node.classList.toggle("is-past", activeLine >= 0 && index < activeLine);
+      node.toggleAttribute("aria-current", isActive);
+    });
+    lyricsCueModel.wordNodes.forEach((node) => node.classList.remove("is-active"));
+    const activeWordNode = activeCue && activeWord >= 0
+      ? lyricsCueModel.lineNodes[activeLine]?.querySelectorAll(".stage-lyrics-word")[activeWord]
+      : null;
+    activeWordNode?.classList.add("is-active");
+
+    if (activeLine >= 0 && activeLine !== lastActiveLyricsLine) {
+      lyricsCueModel.lineNodes[activeLine]?.scrollIntoView({
+        block: "center",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
+      lastActiveLyricsLine = activeLine;
+    }
+    if (lyricsCueModel.ball && activeWordNode) {
+      const copyRect = lyricsCopy.getBoundingClientRect();
+      const wordRect = activeWordNode.getBoundingClientRect();
+      lyricsCueModel.ball.style.opacity = "1";
+      lyricsCueModel.ball.style.transform = `translate(${(wordRect.left - copyRect.left + wordRect.width / 2 - 7).toFixed(1)}px, ${(wordRect.top - copyRect.top - 10).toFixed(1)}px)`;
+    } else if (lyricsCueModel.ball) {
+      lyricsCueModel.ball.style.opacity = "0";
+    }
+    lastActiveLyricsWord = activeWord;
+  };
+
   const syncLyrics = (row) => {
     if (!lyricsCopy || !lyricsPanel || !lyricsBtn) return;
     const { copy, language } = lyricsForRow(row);
     const trackKey = `${trackKeyForRow(row)}\n${copy}\n${language}`;
     if (renderedLyricsKey !== trackKey) {
       renderedLyricsKey = trackKey;
+      lyricsSourceCopy = copy;
+      lyricsCueModel = null;
+      lastActiveLyricsLine = -1;
+      lastActiveLyricsWord = -1;
       lyricsCopy.textContent = copy || "No lyrics are available for this track.";
       if (lyricsLanguage) {
         lyricsLanguage.textContent = copy && language ? `· ${language}` : "";
@@ -7397,6 +7503,7 @@ function initNowPlayingStage() {
       if (timeCurrentEl) timeCurrentEl.textContent = formatSec(player.currentTime);
       if (timeTotalEl) timeTotalEl.textContent = formatSec(player.duration);
     }
+    syncLyricsToPlayback(player);
 
     const { bars, beat, energy } = analyzeAudioAtTime(now);
     shell?.style.setProperty("--beat", beat.toFixed(3));
