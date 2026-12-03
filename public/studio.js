@@ -4533,6 +4533,9 @@ async function generateCloudTrack(provider = "elevenlabs") {
   );
   setGenerationState("busy", `${meta.name} is arranging your composition and rendering audio…`);
   studio.generate.textContent = meta.busy;
+  const previewCompositionPlan = isEleven && !useDirectTimelinePlan
+    ? window.getTimelinePreviewCompositionPlan?.()
+    : null;
   const headers = {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -4553,7 +4556,7 @@ async function generateCloudTrack(provider = "elevenlabs") {
       durationMs: (totalArrangementSeconds() || Number(studio.duration.value)) * 1000,
       forceInstrumental: studio.vocalMode.value === "instrumental",
       compositionPlan: useDirectTimelinePlan ? buildTimelineCompositionPlan() : null,
-      sourceCompositionPlan: isEleven ? studioState.compositionPlan : null,
+      sourceCompositionPlan: isEleven ? (previewCompositionPlan || studioState.compositionPlan) : null,
     }),
   });
   if (!response.ok) {
@@ -10490,8 +10493,10 @@ function initArrangementExtras() {
   let previewAudio = null;
   let cachedBlobUrl = "";
   let cachedSignature = "";
+  let cachedProvider = "";
   let cachedSliceStart = 0;
   let cachedSliceEnd = 0;
+  let activePreviewRecord = null;
   let activeAudioOffset = 0; // Timeline second corresponding to previewAudio.currentTime = 0
   let realTrackSrcSeen = "";
   let realTrackBaselineSig = "";
@@ -10499,6 +10504,111 @@ function initArrangementExtras() {
   let isPlaying = false;
   let isRendering = false;
   let rafId = null;
+
+  // Keep AI previews available across edits and page reloads. Audio blobs live in
+  // IndexedDB (localStorage is too small for rendered media); the arrangement
+  // signature makes a preview reusable only when its source state is identical.
+  const PREVIEW_HISTORY_DB = "rynell_arrangement_preview_history";
+  const PREVIEW_HISTORY_STORE = "renders";
+  const PREVIEW_HISTORY_LIMIT = 40;
+  let previewHistory = [];
+  let previewHistoryReady = Promise.resolve();
+
+  const openPreviewHistoryDb = () => new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const request = window.indexedDB.open(PREVIEW_HISTORY_DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(PREVIEW_HISTORY_STORE)) {
+        db.createObjectStore(PREVIEW_HISTORY_STORE, { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open preview history"));
+  });
+
+  const loadPreviewHistory = async () => {
+    try {
+      const db = await openPreviewHistoryDb();
+      const items = await new Promise((resolve, reject) => {
+        const tx = db.transaction(PREVIEW_HISTORY_STORE, "readonly");
+        const request = tx.objectStore(PREVIEW_HISTORY_STORE).getAll();
+        request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+        request.onerror = () => reject(request.error);
+      });
+      db.close();
+      previewHistory = items
+        .filter((entry) => entry && entry.signature && entry.provider)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    } catch {
+      previewHistory = [];
+    }
+  };
+
+  const previewHistoryId = (provider, signature, startSec, endSec) =>
+    `${provider}|${Number(startSec).toFixed(3)}|${Number(endSec).toFixed(3)}|${signature}`;
+
+  const savePreviewHistory = async (record) => {
+    previewHistory = [record, ...previewHistory.filter((item) => item.id !== record.id)]
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    try {
+      const db = await openPreviewHistoryDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(PREVIEW_HISTORY_STORE, "readwrite");
+        tx.objectStore(PREVIEW_HISTORY_STORE).put(record);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      const stale = previewHistory.slice(PREVIEW_HISTORY_LIMIT);
+      previewHistory = previewHistory.slice(0, PREVIEW_HISTORY_LIMIT);
+      if (stale.length) {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(PREVIEW_HISTORY_STORE, "readwrite");
+          stale.forEach((item) => tx.objectStore(PREVIEW_HISTORY_STORE).delete(item.id));
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+      db.close();
+    } catch {
+      // Playback should continue even when private mode blocks IndexedDB.
+    }
+  };
+
+  const releaseCachedPreviewUrl = () => {
+    if (cachedBlobUrl && cachedBlobUrl.startsWith("blob:")) URL.revokeObjectURL(cachedBlobUrl);
+    cachedBlobUrl = "";
+  };
+
+  const activateCachedPreview = (record) => {
+    releaseCachedPreviewUrl();
+    cachedBlobUrl = record?.audioBlob && typeof record.audioBlob.size === "number"
+      ? URL.createObjectURL(record.audioBlob)
+      : String(record?.sourceUrl || "");
+    cachedSignature = record?.signature || "";
+    cachedProvider = record?.provider || "";
+    cachedSliceStart = Number(record?.sliceStart) || 0;
+    cachedSliceEnd = Number(record?.sliceEnd) || 0;
+    activePreviewRecord = record || null;
+    activeAudioOffset = cachedSliceStart;
+    return cachedBlobUrl;
+  };
+
+  const findSavedPreview = async (signature, provider, timeSec) => {
+    await previewHistoryReady;
+    return previewHistory.find((record) => (
+      record.signature === signature
+      && record.provider === provider
+      && Number(timeSec) >= Number(record.sliceStart) - 0.1
+      && Number(timeSec) < Number(record.sliceEnd) - 0.4
+      && (record.audioBlob || record.sourceUrl)
+    )) || null;
+  };
+
+  previewHistoryReady = loadPreviewHistory();
 
   const updatePreviewRangeOverlay = (mode, startSec = 0, endSec = 0) => {
     if (!previewRangeEl) return;
@@ -10537,6 +10647,7 @@ function initArrangementExtras() {
       duration: s.duration,
       instruments: [...(s.instruments || [])].sort(),
       styles: [...(s.positiveStyles || [])].sort(),
+      lyrics: (s.lyrics || "").trim(),
     }));
     return JSON.stringify({
       secs,
@@ -10552,6 +10663,12 @@ function initArrangementExtras() {
       vocalistGender: studio.vocalistGender?.value || "any",
       vocalDirections: studioState.sections.map((section) => normalizeVocalDirection(section.vocalDirection || {})),
     });
+  };
+  window.getTimelinePreviewCompositionPlan = () => {
+    const signature = computeArrangementSignature();
+    return activePreviewRecord?.signature === signature
+      ? activePreviewRecord.compositionPlan || null
+      : null;
   };
 
   const getTimelineBlockMetrics = () => {
@@ -10695,11 +10812,10 @@ function initArrangementExtras() {
       previewAudio.removeAttribute("src");
       previewAudio = null;
     }
-    if (cachedBlobUrl) {
-      URL.revokeObjectURL(cachedBlobUrl);
-      cachedBlobUrl = "";
-    }
+    releaseCachedPreviewUrl();
     cachedSignature = "";
+    cachedProvider = "";
+    activePreviewRecord = null;
     if (!preserveRealTrackBaseline) {
       realTrackSrcSeen = "";
       realTrackBaselineSig = "";
@@ -10798,8 +10914,12 @@ function initArrangementExtras() {
     if (playheadSec >= total - 0.25) playheadSec = 0;
 
     const sig = computeArrangementSignature();
+    const provider = typeof selectedRenderer === "function" ? selectedRenderer() : "elevenlabs";
     const realRenderedSrc = studio.generatedAudio?.getAttribute("src") || "";
     const hasRealTrack = Boolean(realRenderedSrc && realRenderedSrc !== "#" && !studio.generatedTake?.hidden);
+    const savedPreview = !hasRealTrack && provider !== "local"
+      ? await findSavedPreview(sig, provider, playheadSec).catch(() => null)
+      : null;
     if (hasRealTrack && realTrackSrcSeen !== realRenderedSrc) {
       realTrackSrcSeen = realRenderedSrc;
       realTrackBaselineSig = sig;
@@ -10827,6 +10947,7 @@ function initArrangementExtras() {
     } else if (
       cachedBlobUrl
       && cachedSignature === sig
+      && cachedProvider === provider
       && cachedSliceEnd > cachedSliceStart
       && playheadSec >= cachedSliceStart - 0.1
       && playheadSec < cachedSliceEnd - 0.4
@@ -10845,10 +10966,29 @@ function initArrangementExtras() {
         });
       }
       if (statusEl) statusEl.textContent = `Playing cached 25s AI preview (${formatPadClock(cachedSliceStart)}–${formatPadClock(cachedSliceEnd)})`;
+    } else if (savedPreview) {
+      // Reopen a matching preview from IndexedDB after a reload or after another
+      // slice was rendered. This avoids another paid render for the same state.
+      if (!activateCachedPreview(savedPreview)) return;
+      if (previewAudio) {
+        previewAudio.pause();
+        previewAudio.removeAttribute("src");
+      }
+      previewAudio = new Audio(cachedBlobUrl);
+      previewAudio.addEventListener("ended", () => {
+        isPlaying = false;
+        stopRafLoop();
+        playheadSec = cachedSliceStart;
+        setTransportButtonUi();
+        updatePlayheadVisuals(true);
+      });
+      updatePreviewRangeOverlay("ready", cachedSliceStart, cachedSliceEnd);
+      if (statusEl) {
+        statusEl.textContent = `Playing saved 25s AI preview (${formatPadClock(cachedSliceStart)}–${formatPadClock(cachedSliceEnd)}) · ${previewHistory.length} saved`;
+      }
     } else {
       // 3. Arrangement was edited (or cursor moved outside cached slice):
       //    If Admin + cloud renderer available -> auto-render a 25s full-quality AI preview ahead of cursor with glowing range!
-      const provider = typeof selectedRenderer === "function" ? selectedRenderer() : "elevenlabs";
       const canCloudPreview = Boolean(
         studioState.currentUser?.role === "admin"
         && provider !== "local"
@@ -10869,7 +11009,10 @@ function initArrangementExtras() {
         try {
           const res = await fetch("/api/generate", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({
               provider,
               prompt: buildSlicePrompt(sliceStart, sliceEnd),
@@ -10885,21 +11028,31 @@ function initArrangementExtras() {
           if (!res.ok) throw new Error(payload.error || `AI preview failed (${res.status})`);
 
           let nextUrl = "";
+          let audioBlob = null;
           if (payload.audioBase64) {
-            const blob = base64ToBlob(payload.audioBase64, payload.mimeType || "audio/mpeg");
-            nextUrl = URL.createObjectURL(blob);
+            audioBlob = base64ToBlob(payload.audioBase64, payload.mimeType || "audio/mpeg");
           } else if (payload.mediaUrl) {
             nextUrl = payload.mediaUrl;
           } else {
             throw new Error("No audio returned for 25s AI preview.");
           }
 
-          if (cachedBlobUrl && cachedBlobUrl.startsWith("blob:")) URL.revokeObjectURL(cachedBlobUrl);
-          cachedBlobUrl = nextUrl;
-          cachedSignature = sig;
-          cachedSliceStart = sliceStart;
-          cachedSliceEnd = sliceEnd;
-          activeAudioOffset = sliceStart;
+          const previewRecord = {
+            id: previewHistoryId(provider, sig, sliceStart, sliceEnd),
+            provider,
+            signature: sig,
+            sliceStart,
+            sliceEnd,
+            createdAt: Date.now(),
+            prompt: buildSlicePrompt(sliceStart, sliceEnd),
+            compositionPlan: payload.compositionPlan || null,
+            lyrics: payload.lyrics || "",
+            mimeType: payload.mimeType || "audio/mpeg",
+            audioBlob,
+            sourceUrl: audioBlob ? "" : nextUrl,
+          };
+          await savePreviewHistory(previewRecord);
+          activateCachedPreview(previewRecord);
 
           if (previewAudio) {
             previewAudio.pause();
@@ -10914,7 +11067,7 @@ function initArrangementExtras() {
             updatePlayheadVisuals(true);
           });
           updatePreviewRangeOverlay("ready", sliceStart, sliceEnd);
-          if (statusEl) statusEl.textContent = `✦ 25s AI preview ready (${formatPadClock(sliceStart)}–${formatPadClock(sliceEnd)}) · cached until next edit`;
+          if (statusEl) statusEl.textContent = `✦ 25s AI preview ready (${formatPadClock(sliceStart)}–${formatPadClock(sliceEnd)}) · saved to preview history (${previewHistory.length})`;
         } catch (error) {
           isRendering = false;
           setTransportButtonUi();
@@ -10927,11 +11080,12 @@ function initArrangementExtras() {
         }
       } else {
         // Fallback for non-admin or Rynell Local: fast 12 kHz browser synth sketch
+        activePreviewRecord = null;
         activeAudioOffset = 0;
         cachedSliceStart = 0;
         cachedSliceEnd = 0;
         updatePreviewRangeOverlay(null);
-        const needsRegen = !cachedBlobUrl || cachedSignature !== sig;
+        const needsRegen = !cachedBlobUrl || cachedSignature !== sig || cachedProvider !== "local";
         if (needsRegen) {
           if (!window.RynellRenderer?.render) {
             studioToast("Local audio preview engine is unavailable.");
@@ -10963,6 +11117,7 @@ function initArrangementExtras() {
             if (cachedBlobUrl && cachedBlobUrl.startsWith("blob:")) URL.revokeObjectURL(cachedBlobUrl);
             cachedBlobUrl = URL.createObjectURL(result.blob);
             cachedSignature = sig;
+            cachedProvider = "local";
             if (previewAudio) {
               previewAudio.pause();
               previewAudio.removeAttribute("src");
