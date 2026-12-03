@@ -11464,6 +11464,23 @@ function initLyricsVocalsStudio() {
   };
   window.syncVocalPillsUi = syncVocalPillsUi;
 
+  const syncDirectionFromSelectedPills = () => {
+    const sec = activeSection();
+    if (!sec) return null;
+    const current = ensureSectionVocal(sec);
+    const selected = {
+      gender: genderPills.find((btn) => btn.classList.contains("is-active"))?.dataset.vocalGender,
+      tone: tonePills.find((btn) => btn.classList.contains("is-active"))?.dataset.vocalTone,
+      manner: mannerPills.find((btn) => btn.classList.contains("is-active"))?.dataset.vocalManner,
+    };
+    const next = normalizeVocalDirection({
+      ...current,
+      ...Object.fromEntries(Object.entries(selected).filter(([, value]) => value)),
+    });
+    sec.vocalDirection = next;
+    return next;
+  };
+
   sceneGenderPills.forEach((btn) => {
     btn.addEventListener("click", () => {
       applySceneVocalDirection({ gender: btn.dataset.vocalGender || DEFAULT_VOCAL_DIRECTION.gender });
@@ -11623,23 +11640,25 @@ function initLyricsVocalsStudio() {
     }
     personasListEl.replaceChildren(
       ...savedPersonas.map((p) => {
+        const direction = normalizeVocalDirection(p);
         const chip = document.createElement("span");
         chip.className = "vocal-persona-chip";
         const applyBtn = document.createElement("button");
         applyBtn.type = "button";
-        applyBtn.textContent = `✦ ${p.name} (${p.gender} · ${p.tone} · ${p.manner})`;
+        applyBtn.textContent = `✦ ${p.name} (${direction.gender} · ${direction.tone} · ${direction.manner})`;
         applyBtn.title = "Apply this singer persona to the current block";
         applyBtn.addEventListener("click", () => {
           const sec = activeSection();
           if (!sec) return;
+          const direction = normalizeVocalDirection(p);
           sec.vocalDirection = {
-            gender: p.gender || "any",
-            tone: p.tone || "balanced",
-            manner: p.manner || "calm",
+            gender: direction.gender,
+            tone: direction.tone,
+            manner: direction.manner,
             personaName: p.name,
           };
-          if (studio.vocalistGender && p.gender && p.gender !== "any") {
-            studio.vocalistGender.value = p.gender;
+          if (studio.vocalistGender) {
+            studio.vocalistGender.value = direction.gender;
           }
           syncVocalPillsUi();
           updatePromptPreview();
@@ -11674,21 +11693,22 @@ function initLyricsVocalsStudio() {
       return;
     }
     const sec = activeSection();
-    const v = ensureSectionVocal(sec);
+    const v = syncDirectionFromSelectedPills() || ensureSectionVocal(sec);
+    const direction = normalizeVocalDirection(v);
     savePersonaBtn.disabled = true;
     try {
       let created = {
         id: `local-${Date.now()}`,
         name,
-        gender: v.gender,
-        tone: v.tone,
-        manner: v.manner,
+        gender: direction.gender,
+        tone: direction.tone,
+        manner: direction.manner,
       };
       try {
         const res = await fetch("/api/personas", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, gender: v.gender, tone: v.tone, manner: v.manner }),
+          body: JSON.stringify({ name, gender: direction.gender, tone: direction.tone, manner: direction.manner }),
         });
         const payload = await res.json().catch(() => ({}));
         if (res.ok && payload.persona) created = payload.persona;
@@ -11701,7 +11721,7 @@ function initLyricsVocalsStudio() {
       if (personaNameInput) personaNameInput.value = "";
       renderPersonasList();
       updatePromptPreview();
-      studioToast(`Saved singer persona "${created.name}" (${created.gender} · ${created.tone} · ${created.manner}).`);
+      studioToast(`Saved singer persona "${created.name}" (${direction.gender} · ${direction.tone} · ${direction.manner}).`);
     } finally {
       savePersonaBtn.disabled = false;
     }
