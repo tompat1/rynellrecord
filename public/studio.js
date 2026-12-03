@@ -1247,17 +1247,16 @@ function setSelectLanguageValue(lang) {
   studio.language.value = clean;
 }
 
-function setLyricsLanguage(lang, { refresh = true } = {}) {
-  const clean = String(lang || "").trim();
-  if (!clean) return;
-  studioState.lyricsDraftedLanguage = clean;
-  setSelectLanguageValue(clean);
-  if (refresh) updatePromptPreview();
+function recordLyricsLanguage(lyrics, language = "") {
+  window.clearTimeout(studioState.lyricsDetectionTimer);
+  studioState.lyricsDetectionRequest += 1;
+  studioState.lyricsDraftedLanguage = language;
+  studioState.lastDetectedLyricsText = lyrics;
 }
 
 async function detectLyricsLanguage({ force = false } = {}) {
   const lyrics = (studio.lyrics?.value || "").trim();
-  if (lyrics.length < 20) return;
+  if (!lyrics || studio.vocalMode.value === "instrumental") return;
   if (!force && lyrics === studioState.lastDetectedLyricsText) return;
   const requestId = studioState.lyricsDetectionRequest + 1;
   studioState.lyricsDetectionRequest = requestId;
@@ -1265,15 +1264,13 @@ async function detectLyricsLanguage({ force = false } = {}) {
     const response = await fetch("/api/compose/detect-lyrics-language", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        lyrics,
-        fallbackLanguage: studioState.lyricsDraftedLanguage || studio.language?.value || "English",
-      }),
+      body: JSON.stringify({ lyrics: lyrics.slice(0, 12000) }),
+      signal: AbortSignal.timeout(10000),
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok || requestId !== studioState.lyricsDetectionRequest || !payload.language) return;
-    studioState.lastDetectedLyricsText = lyrics;
-    setLyricsLanguage(payload.language);
+    if (!response.ok || requestId !== studioState.lyricsDetectionRequest || studio.lyrics.value.trim() !== lyrics) return;
+    recordLyricsLanguage(lyrics, typeof payload.language === "string" ? payload.language : "");
+    updatePromptPreview();
   } catch {
     // Language detection enriches the editor but should never interrupt lyric editing.
   }
@@ -1281,6 +1278,8 @@ async function detectLyricsLanguage({ force = false } = {}) {
 
 function scheduleLyricsLanguageDetection({ force = false } = {}) {
   window.clearTimeout(studioState.lyricsDetectionTimer);
+  studioState.lyricsDetectionRequest += 1;
+  if (studio.lyrics.value.trim() !== studioState.lastDetectedLyricsText) studioState.lyricsDraftedLanguage = "";
   studioState.lyricsDetectionTimer = window.setTimeout(() => {
     detectLyricsLanguage({ force });
   }, 850);
@@ -1875,7 +1874,7 @@ function importPlanToArrangement(plan) {
     const duration = Math.max(3, Math.min(120, Math.round((Number(chunk.duration_ms) || 15000) / 1000)));
     if (running + duration > MAX_SONG_SECONDS) return;
     running += duration;
-    const rawText = typeof chunk.text === "string"
+    const rawText = typeof chunk.text === "string" && chunk.text.trim()
       ? chunk.text.trim()
       : Array.isArray(chunk.lines)
         ? chunk.lines.join("\n").trim()
@@ -2350,8 +2349,8 @@ async function draftPlanWithEleven() {
       if (payload.lyrics && studio.vocalMode.value !== "instrumental") {
         studio.lyrics.value = payload.lyrics;
         studio.lyricsField.hidden = false;
-        setLyricsLanguage(payload.detectedLanguage || payload.language || targetLang, { refresh: false });
-        studioState.lastDetectedLyricsText = payload.lyrics.trim();
+        recordLyricsLanguage("");
+        scheduleLyricsLanguageDetection();
       }
       updatePromptPreview();
       studioToast("ElevenLabs drafted the timeline blocks. Drag, resize, or edit any section before rendering.");
@@ -2376,6 +2375,7 @@ function updatePromptPreview() {
   const voiceMode = studio.vocalMode.value;
   const isInstrumental = voiceMode === "instrumental";
   const lang = studio.language.value || "English";
+  const lyricsLang = studioState.lyricsDraftedLanguage;
   studio.vocalistGender.disabled = isInstrumental;
   studio.language.disabled = isInstrumental;
   document.querySelectorAll(".scene-vocal-direction .vocal-pill").forEach((button) => {
@@ -2383,24 +2383,26 @@ function updatePromptPreview() {
   });
   studio.lyricsField.hidden = isInstrumental;
   if (voiceMode === "provided") {
-    studio.lyricsModeBadge.textContent = `Your lyrics · ${lang}`;
+    studio.lyricsModeBadge.textContent = lyricsLang ? `Your lyrics · ${lyricsLang}` : "Your lyrics";
     studio.lyrics.placeholder = `Write ${lang} verses and chorus here…`;
     studio.lyricsNote.textContent = `These exact ${lang} lyrics are included in the composition brief.`;
     if (studio.redraftLyricsLanguageButton) studio.redraftLyricsLanguageButton.hidden = true;
   } else if (voiceMode === "generated") {
     const hasLyrics = Boolean(studio.lyrics.value.trim());
-    const langChanged = hasLyrics && studioState.lyricsDraftedLanguage && studioState.lyricsDraftedLanguage !== lang;
-    studio.lyricsModeBadge.textContent = langChanged
-      ? `Drafted in ${studioState.lyricsDraftedLanguage} → switch to ${lang}`
-      : `Generated from theme · ${lang}`;
+    const langChanged = hasLyrics && lyricsLang && lyricsLang !== lang;
+    studio.lyricsModeBadge.textContent = hasLyrics && lyricsLang
+      ? `Lyrics in ${lyricsLang}`
+      : "Generated from theme";
     studio.lyrics.placeholder = `Click “Draft in ${lang} →” (or “Draft with ElevenLabs” below) to preview ${lang} lyrics, or render directly.`;
     studio.lyricsNote.textContent = langChanged
-      ? `Language changed to ${lang}. Existing lyrics stay until you click “Redraft in ${lang} →” (or “Draft with ElevenLabs” below).`
+      ? `These lyrics are in ${lyricsLang}. Redraft in ${lang} to match your selected language.`
       : hasLyrics
-        ? `Lyrics drafted in ${lang}. Edit them directly or click “Redraft in ${lang} →” to regenerate.`
+        ? `Edit these lyrics directly or redraft in ${lang}.`
         : `Changing Language updates the composition brief. Click “Draft in ${lang} →” (or “Draft with ElevenLabs” below) to write ${lang} lyrics now, or render directly.`;
     if (studio.redraftLyricsLanguageButton) {
-      studio.redraftLyricsLanguageButton.textContent = hasLyrics ? `Redraft in ${lang} →` : `Draft in ${lang} →`;
+      if (!studio.redraftLyricsLanguageButton.classList.contains("is-loading")) {
+        studio.redraftLyricsLanguageButton.textContent = hasLyrics ? `Redraft in ${lang} →` : `Draft in ${lang} →`;
+      }
       studio.redraftLyricsLanguageButton.hidden = false;
     }
   }
@@ -4333,8 +4335,7 @@ async function loadSavedProject(projectId) {
     studio.vocalistGender.value = project.vocalistGender || "female";
     setSelectLanguageValue(project.lyricLanguage || "English");
     studio.lyrics.value = project.lyrics || "";
-    studioState.lyricsDraftedLanguage = project.lyrics?.trim() ? (project.lyricLanguage || "English") : "";
-    studioState.lastDetectedLyricsText = "";
+    recordLyricsLanguage("");
 
     studioState.localAnalysis = project.localAnalysis || null;
     studioState.compositionPlan = project.compositionPlan || null;
@@ -4451,8 +4452,7 @@ function resetNewProject() {
   studio.vocalMode.value = "generated";
   studio.vocalistGender.value = "female";
   setSelectLanguageValue("English");
-  studioState.lyricsDraftedLanguage = "";
-  studioState.lastDetectedLyricsText = "";
+  recordLyricsLanguage("");
   studioState.defaultVocalDirection = { ...DEFAULT_VOCAL_DIRECTION };
   window.syncSceneVocalPillsUi?.();
   studio.generatedTake.hidden = true;
@@ -4580,8 +4580,8 @@ async function generateCloudTrack(provider = "elevenlabs") {
     if (returnedLyrics && studio.vocalMode.value !== "instrumental") {
       studio.lyrics.value = returnedLyrics;
       studio.lyricsField.hidden = false;
-      setLyricsLanguage(payload.detectedLanguage || payload.lyricLanguage || studio.language.value || "English", { refresh: false });
-      studioState.lastDetectedLyricsText = returnedLyrics;
+      recordLyricsLanguage("");
+      await detectLyricsLanguage();
     }
   } else {
     audio = await response.blob();
@@ -6044,10 +6044,17 @@ studio.buildArrangementButton.addEventListener("click", () => {
   updatePromptPreview();
 });
 studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);
-async function redraftLyricsInLanguage({ previousLanguage = "" } = {}) {
+let activeLyricsRedraft;
+async function redraftLyricsInLanguage() {
   const targetLang = studio.language?.value || "English";
+  activeLyricsRedraft?.abort();
+  const request = new AbortController();
+  activeLyricsRedraft = request;
+  const projectId = studioState.currentProjectId;
+  const lyrics = studio.lyrics.value.trim();
+  const theme = studio.theme.value.trim();
+  const sections = studioState.sections.map(({ id, name, role }) => ({ id, name, role }));
   const btn = studio.redraftLyricsLanguageButton;
-  const origText = btn?.textContent || `Redraft in ${targetLang} →`;
   if (btn) {
     btn.disabled = true;
     btn.classList.add("is-loading");
@@ -6057,22 +6064,31 @@ async function redraftLyricsInLanguage({ previousLanguage = "" } = {}) {
     const res = await fetch("/api/compose/redraft-lyrics", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        language: targetLang,
-        theme: (studio.theme?.value || "").trim(),
-        existingLyrics: (studio.lyrics?.value || "").trim(),
-        sections: studioState.sections.map((s) => ({ id: s.id, name: s.name, role: s.role })),
-      }),
+      body: JSON.stringify({ language: targetLang, theme, existingLyrics: lyrics, sections }),
+      signal: request.signal,
     });
     const payload = await res.json().catch(() => ({}));
+    if (request.signal.aborted
+      || studioState.currentProjectId !== projectId
+      || studio.vocalMode.value !== "generated"
+      || studio.language.value !== targetLang
+      || studio.lyrics.value.trim() !== lyrics
+      || studio.theme.value.trim() !== theme
+      || studioState.sections.length !== sections.length
+      || sections.some(({ id, name, role }, index) => {
+        const current = studioState.sections[index];
+        return current.id !== id || current.name !== name || current.role !== role;
+      })) return;
+
     if (!res.ok || !payload.lyrics) {
       throw new Error(payload.error || `Could not draft ${targetLang} lyrics (${res.status})`);
     }
+    if (payload.detectedLanguage?.toLowerCase() !== targetLang.toLowerCase()) {
+      throw new Error("The new draft language could not be verified. Your lyrics are unchanged.");
+    }
     studio.lyrics.value = payload.lyrics;
     studio.lyricsField.hidden = false;
-    const detectedLanguage = payload.detectedLanguage || payload.language || targetLang;
-    setLyricsLanguage(detectedLanguage, { refresh: false });
-    studioState.lastDetectedLyricsText = payload.lyrics.trim();
+    recordLyricsLanguage(payload.lyrics.trim(), payload.detectedLanguage);
     if (payload.sectionLyrics && typeof payload.sectionLyrics === "object") {
       studioState.sections.forEach((sec) => {
         if (payload.sectionLyrics[sec.id]) {
@@ -6083,38 +6099,33 @@ async function redraftLyricsInLanguage({ previousLanguage = "" } = {}) {
       });
       renderArrangementSuite();
     }
-    updatePromptPreview();
-    const mismatchNote = detectedLanguage !== targetLang ? ` The draft was detected as ${detectedLanguage}.` : "";
-    studioToast(`Drafted fresh ${targetLang} lyrics (${payload.sectionCount || 1} sections).${mismatchNote}`);
+    studioToast(`Drafted lyrics in ${targetLang}.`);
   } catch (error) {
-    if (previousLanguage) setLyricsLanguage(previousLanguage, { refresh: false });
-    studioToast(error.message || `Could not draft ${targetLang} lyrics.`);
+    if (!request.signal.aborted) studioToast(error.message || `Could not draft ${targetLang} lyrics.`);
   } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.classList.remove("is-loading");
-      btn.textContent = origText;
+    if (activeLyricsRedraft === request) {
+      activeLyricsRedraft = null;
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove("is-loading");
+      }
+      updatePromptPreview();
     }
-    updatePromptPreview();
   }
 }
 
-studio.redraftLyricsLanguageButton?.addEventListener("click", () => {
-  redraftLyricsInLanguage({ previousLanguage: studioState.lyricsDraftedLanguage });
-});
+studio.redraftLyricsLanguageButton?.addEventListener("click", redraftLyricsInLanguage);
 studio.language?.addEventListener("change", () => {
   if (studio.vocalMode.value === "generated" && studio.lyrics.value.trim()) {
-    const lang = studio.language.value || "English";
-    const previousLanguage = studioState.lyricsDraftedLanguage || "English";
-    studioToast(`Redrafting the lyrics in ${lang} so the scene and lyrics stay connected.`);
-    redraftLyricsInLanguage({ previousLanguage });
-  } else if (studio.lyrics.value.trim()) {
-    scheduleLyricsLanguageDetection({ force: true });
+    redraftLyricsInLanguage();
+  } else {
+    activeLyricsRedraft?.abort();
   }
 });
 studio.lyrics?.addEventListener("input", () => {
   syncArrangementLyricsFromBox();
   scheduleLyricsLanguageDetection();
+  updatePromptPreview();
 });
 studio.addBlockButtons.forEach((button) => {
   button.addEventListener("click", () => appendSectionBlock(button.dataset.addRole));
