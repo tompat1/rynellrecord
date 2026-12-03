@@ -1558,7 +1558,7 @@
 
               <div class="settings-shortcuts-hint">
                 <span class="micro-label">Keyboard shortcuts</span>
-                <p><kbd>Space</kbd> Play / Pause · <kbd>←</kbd> <kbd>→</kbd> Prev / Next (in Stage) · <kbd>F</kbd> Fullscreen</p>
+                <p><kbd>Space</kbd> Play / Pause · <kbd>←</kbd> <kbd>→</kbd> Prev / Next (in Stage) · <kbd>L</kbd> Lyrics · <kbd>F</kbd> Fullscreen</p>
               </div>
             </section>
 
@@ -2110,6 +2110,10 @@
               </div>
             </div>
             <div class="stage-top-actions">
+              <button class="stage-icon-btn stage-lyrics-btn" id="stageLyricsButton" type="button" aria-label="Show lyrics" aria-controls="stageLyricsPanel" aria-pressed="false" title="Show lyrics (L)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12M6 9h12M6 13h8M6 17h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span>Lyrics</span>
+              </button>
               <button class="stage-icon-btn" id="stageFullscreenButton" type="button" aria-label="Toggle fullscreen" title="Fullscreen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
@@ -2125,6 +2129,13 @@
               <span class="micro-label" id="stageTrackCounter">NOW PLAYING · 01 / 06</span>
               <h2 id="stageTrackTitle">The Fiddle’s Last Bow</h2>
             </div>
+            <section class="stage-lyrics-panel" id="stageLyricsPanel" aria-labelledby="stageLyricsHeading" tabindex="0" hidden>
+              <div class="stage-lyrics-heading">
+                <span class="micro-label" id="stageLyricsHeading">Lyrics</span>
+                <span class="stage-lyrics-language" id="stageLyricsLanguage"></span>
+              </div>
+              <div class="stage-lyrics-copy" id="stageLyricsCopy">No lyrics are available for this track.</div>
+            </section>
             <div class="stage-waveform-wrap">
               <canvas id="stageWaveformCanvas" width="960" height="180" aria-label="Live beat-synced Recorder waveform"></canvas>
             </div>

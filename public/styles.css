@@ -3954,6 +3954,19 @@ button.is-loading::before {
   border-color: var(--recorder-orange);
   color: var(--recorder-espresso);
 }
+.stage-lyrics-btn {
+  width: auto;
+  padding: 0 13px;
+  display: inline-flex;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.stage-lyrics-btn[aria-pressed="true"] {
+  background: var(--recorder-orange);
+  border-color: var(--recorder-orange);
+  color: var(--recorder-espresso);
+}
 
 .stage-center {
   display: flex;
@@ -4014,6 +4027,50 @@ button.is-loading::before {
   font: 700 clamp(22px, 3.6vw, 38px)/1.12 var(--font-editorial);
   color: var(--recorder-cream);
   text-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+}
+
+.stage-lyrics-panel {
+  width: min(760px, 92vw);
+  max-height: min(52dvh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(22px, 4vw, 42px);
+  border: 1px solid rgba(245, 235, 220, 0.18);
+  border-radius: 18px;
+  background: rgba(20, 14, 11, 0.82);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(18px);
+  scrollbar-color: rgba(245, 235, 220, 0.38) transparent;
+}
+.stage-lyrics-panel[hidden] { display: none; }
+.stage-lyrics-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.stage-lyrics-heading .micro-label { color: var(--recorder-orange); }
+.stage-lyrics-language {
+  color: var(--on-studio-muted);
+  font: 11px var(--font-mono);
+}
+.stage-lyrics-copy {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: center;
+  color: var(--recorder-cream);
+  font: 600 clamp(20px, 2.5vw, 32px)/1.5 var(--font-editorial);
+  text-wrap: balance;
+}
+.stage-shell.is-lyrics-visible .stage-artwork-frame,
+.stage-shell.is-lyrics-visible .stage-waveform-wrap {
+  display: none;
+}
+.stage-shell.is-lyrics-visible .stage-center,
+.now-playing-stage[data-stage-mode="cinema"] .stage-shell.is-lyrics-visible .stage-center {
+  justify-content: center;
+  padding-bottom: 8px;
 }
 
 .stage-waveform-wrap {
@@ -4103,7 +4160,14 @@ button.is-loading::before {
   .stage-center { gap: 12px; padding: 6px 14px; }
   .stage-artwork-frame { width: min(290px, 36dvh, 74vw); }
   .stage-waveform-wrap { height: 116px; padding: 8px 10px; }
+  .stage-lyrics-panel { max-height: 46dvh; padding: 20px 16px; }
+  .stage-lyrics-copy { font-size: clamp(18px, 5vw, 25px); line-height: 1.45; }
   .stage-hud-bottom { padding: 8px 14px max(18px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 420px) {
+  .stage-lyrics-btn { width: 38px; padding: 0; justify-content: center; }
+  .stage-lyrics-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* Footer & Toast */

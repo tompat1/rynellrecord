@@ -3834,6 +3834,9 @@ function renderSavedLibrary() {
     item.className = "track-row is-saved";
     item.dataset.src = track.url;
     item.dataset.ownerId = track.userId || "";
+    item.dataset.projectId = track.projectId || "";
+    item.stageLyrics = track.lyrics || "";
+    item.stageLyricLanguage = track.lyricLanguage || "";
     item.classList.toggle("is-edit-locked", !canEditTrackRow(item));
     const num = document.createElement("span");
     num.className = "track-number";
@@ -6926,6 +6929,10 @@ function initNowPlayingStage() {
   const openBtn = document.querySelector("#openStageButton");
   const closeBtn = document.querySelector("#closeStageButton");
   const fullscreenBtn = document.querySelector("#stageFullscreenButton");
+  const lyricsBtn = document.querySelector("#stageLyricsButton");
+  const lyricsPanel = document.querySelector("#stageLyricsPanel");
+  const lyricsCopy = document.querySelector("#stageLyricsCopy");
+  const lyricsLanguage = document.querySelector("#stageLyricsLanguage");
   const shell = document.querySelector("#stageShell");
   const backdrop = document.querySelector("#stageBackdrop");
   const artworkImg = document.querySelector("#stageArtworkImg");
@@ -6954,6 +6961,8 @@ function initNowPlayingStage() {
   let smoothBeat = 0;
   let rollingBass = 0.08;
   let lastBeatTime = 0;
+  let lyricsVisible = false;
+  let renderedLyricsKey = "";
   const rings = [];
   const splashes = [];
 
@@ -7196,6 +7205,48 @@ function initNowPlayingStage() {
     btn.addEventListener("click", () => setMode(btn.dataset.stageModeChoice));
   }
 
+  const lyricsForRow = (row) => {
+    const sameOpenProject = Boolean(
+      row?.dataset.projectId
+      && studioState.currentProjectId
+      && row.dataset.projectId === studioState.currentProjectId
+    );
+    const liveLyrics = sameOpenProject ? (studio.lyrics?.value || "").trim() : "";
+    return {
+      copy: liveLyrics || String(row?.stageLyrics || "").trim(),
+      language: sameOpenProject
+        ? (studioState.lyricsDraftedLanguage || studio.language?.value || "")
+        : String(row?.stageLyricLanguage || "").trim(),
+    };
+  };
+
+  const syncLyrics = (row) => {
+    if (!lyricsCopy || !lyricsPanel || !lyricsBtn) return;
+    const { copy, language } = lyricsForRow(row);
+    const trackKey = `${trackKeyForRow(row)}\n${copy}\n${language}`;
+    if (renderedLyricsKey !== trackKey) {
+      renderedLyricsKey = trackKey;
+      lyricsCopy.textContent = copy || "No lyrics are available for this track.";
+      if (lyricsLanguage) {
+        lyricsLanguage.textContent = copy && language ? `· ${language}` : "";
+      }
+      lyricsPanel.scrollTop = 0;
+    }
+  };
+
+  const setLyricsVisible = (visible) => {
+    lyricsVisible = Boolean(visible);
+    shell?.classList.toggle("is-lyrics-visible", lyricsVisible);
+    if (lyricsPanel) lyricsPanel.hidden = !lyricsVisible;
+    if (lyricsBtn) {
+      lyricsBtn.setAttribute("aria-pressed", String(lyricsVisible));
+      lyricsBtn.setAttribute("aria-label", lyricsVisible ? "Hide lyrics" : "Show lyrics");
+      lyricsBtn.title = `${lyricsVisible ? "Hide" : "Show"} lyrics (L)`;
+    }
+    if (lyricsVisible) syncLyrics(studioState.activeLibraryRow || libraryTrackRows()[0]);
+    revealHud();
+  };
+
   const syncMeta = () => {
     const player = studio.libraryMasterPlayer;
     const row = studioState.activeLibraryRow || libraryTrackRows()[0];
@@ -7217,6 +7268,7 @@ function initNowPlayingStage() {
     }
     if (playBtn) playBtn.innerHTML = isPlaying ? `${ICON_PAUSE_SVG} Pause` : `${ICON_PLAY_SVG} Play`;
     shell?.classList.toggle("is-paused", !isPlaying);
+    syncLyrics(row);
 
     if (!dialog.hidden && row?.dataset.src && !decodedTrackCache.has(row.dataset.src)) {
       decodeLibraryTrack(row.dataset.src);
@@ -7529,6 +7581,7 @@ function initNowPlayingStage() {
   document.addEventListener("fullscreenchange", syncFullscreenButton);
   document.addEventListener("webkitfullscreenchange", syncFullscreenButton);
   fullscreenBtn?.addEventListener("click", toggleStageFullscreen);
+  lyricsBtn?.addEventListener("click", () => setLyricsVisible(!lyricsVisible));
 
   prevBtn?.addEventListener("click", () => stepLibraryTrack(-1));
   restartBtn?.addEventListener("click", () => window.restartCurrentLibraryTrack?.());
@@ -7549,6 +7602,7 @@ function initNowPlayingStage() {
 
   window.addEventListener("keydown", (event) => {
     if (dialog.hidden) return;
+    if ((event.key === " " || event.key === "Enter") && event.target instanceof HTMLButtonElement) return;
     if (event.key === "Escape" && !getFullscreenElement()) {
       event.preventDefault();
       closeStage();
@@ -7569,6 +7623,8 @@ function initNowPlayingStage() {
       setMode("halo");
     } else if (event.key === "f" || event.key === "F") {
       toggleStageFullscreen();
+    } else if (event.key === "l" || event.key === "L") {
+      setLyricsVisible(!lyricsVisible);
     }
   });
 }

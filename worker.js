@@ -1668,7 +1668,13 @@ export default {
       if (!env.DB) return jsonResponse({ tracks: [] });
       await ensureAuthTables(env.DB);
       const { results } = await env.DB.prepare(
-        "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at FROM library_tracks ORDER BY created_at DESC LIMIT 200"
+        `SELECT lt.id, lt.title, lt.filename, lt.mime_type, lt.size_bytes, lt.duration_sec,
+          lt.source_kind, lt.media_id, lt.thumb_media_id, lt.project_id, lt.user_id, lt.created_at,
+          p.lyrics, p.lyric_language
+        FROM library_tracks lt
+        LEFT JOIN projects p ON p.id = lt.project_id
+        ORDER BY lt.created_at DESC
+        LIMIT 200`
       ).all();
       return jsonResponse({
         tracks: (results || []).map((row) => ({
@@ -1683,6 +1689,8 @@ export default {
           thumbMediaId: row.thumb_media_id || null,
           thumbUrl: row.thumb_media_id ? `/api/media/${row.thumb_media_id}` : null,
           projectId: row.project_id,
+          lyrics: row.lyrics || "",
+          lyricLanguage: row.lyric_language || "",
           userId: row.user_id || null,
           url: `/api/media/${row.media_id}`,
           downloadUrl: `/api/media/${row.media_id}?download=1`,
