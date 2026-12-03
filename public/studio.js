@@ -4418,6 +4418,10 @@ async function loadSavedProject(projectId) {
     } else {
       studio.generatedTake.hidden = true;
     }
+    // Treat a persisted render as belonging to the project state just loaded.
+    // Later lyric or vocal edits will then force a fresh 25s preview instead of
+    // reusing this older full-track audio.
+    window.markTimelineRealTrackBaseline?.();
 
     studio.deleteProjectButton.disabled = false;
     studio.dbStatus.textContent = "Saved";
@@ -6099,6 +6103,9 @@ async function redraftLyricsInLanguage() {
       });
       renderArrangementSuite();
     }
+    // The existing rendered audio belongs to the previous lyric/vocal state.
+    // Clear the cached 25s slice so the next Preview click renders this draft.
+    window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
     studioToast(`Drafted lyrics in ${targetLang}.`);
   } catch (error) {
     if (!request.signal.aborted) studioToast(error.message || `Could not draft ${targetLang} lyrics.`);
@@ -6125,6 +6132,7 @@ studio.language?.addEventListener("change", () => {
 studio.lyrics?.addEventListener("input", () => {
   syncArrangementLyricsFromBox();
   scheduleLyricsLanguageDetection();
+  window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
   updatePromptPreview();
 });
 studio.addBlockButtons.forEach((button) => {
@@ -10538,6 +10546,11 @@ function initArrangementExtras() {
       dynamics: studioState.localAnalysis?.dynamics || "balanced",
       brightness: studioState.localAnalysis?.brightness || "balanced",
       theme: (studio.theme?.value || "").trim().slice(0, 120),
+      lyrics: (studio.lyrics?.value || "").trim(),
+      lyricLanguage: studioState.lyricsDraftedLanguage || studio.language?.value || "English",
+      vocalMode: studio.vocalMode?.value || "instrumental",
+      vocalistGender: studio.vocalistGender?.value || "any",
+      vocalDirections: studioState.sections.map((section) => normalizeVocalDirection(section.vocalDirection || {})),
     });
   };
 
@@ -10672,7 +10685,7 @@ function initArrangementExtras() {
     updatePlayheadVisuals(true);
   };
 
-  const stopBlockPreview = () => {
+  const stopBlockPreview = ({ preserveRealTrackBaseline = false } = {}) => {
     pauseTimelinePreview();
     playheadSec = 0;
     activeAudioOffset = 0;
@@ -10687,8 +10700,10 @@ function initArrangementExtras() {
       cachedBlobUrl = "";
     }
     cachedSignature = "";
-    realTrackSrcSeen = "";
-    realTrackBaselineSig = "";
+    if (!preserveRealTrackBaseline) {
+      realTrackSrcSeen = "";
+      realTrackBaselineSig = "";
+    }
     updatePreviewRangeOverlay(null);
     updatePlayheadVisuals(true);
   };
@@ -10728,7 +10743,7 @@ function initArrangementExtras() {
       .map((o) => (o.section.lyrics || "").trim())
       .filter(Boolean)
       .join("\n");
-    const lang = studio.language?.value || "English";
+    const lang = studioState.lyricsDraftedLanguage || studio.language?.value || "English";
     const voiceMode = studio.vocalMode?.value || "instrumental";
     const singer = typeof vocalistPhrase === "function" ? vocalistPhrase() : "expressive vocals";
     const theme = (studio.theme?.value || "").trim() || "an atmospheric original studio track";
@@ -10861,7 +10876,7 @@ function initArrangementExtras() {
               durationMs: Math.round((sliceEnd - sliceStart) * 1000),
               vocalMode: studio.vocalMode?.value || "instrumental",
               vocalistGender: studio.vocalistGender?.value || "any",
-              lyricLanguage: studio.language?.value || "English",
+              lyricLanguage: studioState.lyricsDraftedLanguage || studio.language?.value || "English",
               lyrics: (studio.lyrics?.value || "").trim(),
               forceInstrumental: studio.vocalMode?.value === "instrumental",
             }),
@@ -11420,6 +11435,7 @@ function initLyricsVocalsStudio() {
     }
     syncSceneVocalPillsUi();
     syncVocalPillsUi();
+    window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
     window.syncTimelinePlayheadUi?.();
     updatePromptPreview();
   };
@@ -11511,6 +11527,7 @@ function initLyricsVocalsStudio() {
         studio.vocalistGender.value = v.gender;
       }
       syncVocalPillsUi();
+      window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
       updatePromptPreview();
     });
   });
@@ -11523,6 +11540,7 @@ function initLyricsVocalsStudio() {
       v.tone = btn.dataset.vocalTone || "balanced";
       v.personaName = "";
       syncVocalPillsUi();
+      window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
       updatePromptPreview();
     });
   });
@@ -11535,6 +11553,7 @@ function initLyricsVocalsStudio() {
       v.manner = btn.dataset.vocalManner || "calm";
       v.personaName = "";
       syncVocalPillsUi();
+      window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
       updatePromptPreview();
     });
   });
@@ -11661,6 +11680,7 @@ function initLyricsVocalsStudio() {
             studio.vocalistGender.value = direction.gender;
           }
           syncVocalPillsUi();
+          window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
           updatePromptPreview();
           window.syncTimelinePlayheadUi?.();
           studioToast(`Applied singer persona "${p.name}".`);
