@@ -1592,8 +1592,157 @@ function initSettingsPanel() {
     studioToast("Studio settings reset to defaults.");
   });
 
+  const projectsListEl = document.querySelector("#settingsProjectsList");
+  const projectsCountEl = document.querySelector("#settingsProjectsCount");
+
+  const loadSettingsProjects = async () => {
+    if (!projectsListEl) return;
+    if (!studioState.dbAvailable) {
+      if (projectsCountEl) projectsCountEl.textContent = "0";
+      projectsListEl.innerHTML = '<p class="settings-projects-empty">Connect D1 storage to manage saved projects.</p>';
+      return;
+    }
+    try {
+      const res = await fetch("/api/projects");
+      if (!res.ok) throw new Error("Could not load projects.");
+      const payload = await res.json().catch(() => ({}));
+      const projects = Array.isArray(payload.projects) ? payload.projects : [];
+      if (projectsCountEl) projectsCountEl.textContent = String(projects.length);
+      if (!projects.length) {
+        projectsListEl.innerHTML = '<p class="settings-projects-empty">No saved projects yet.</p>';
+        return;
+      }
+
+      projectsListEl.replaceChildren(...projects.map((proj) => {
+        const isCurrent = proj.id === studioState.currentProjectId;
+        const row = document.createElement("div");
+        row.className = `settings-project-row${isCurrent ? " is-current" : ""}`;
+
+        const info = document.createElement("div");
+        info.className = "settings-project-info";
+        const titleEl = document.createElement("strong");
+        titleEl.className = "settings-project-title";
+        titleEl.textContent = proj.title || "Untitled project";
+        const metaEl = document.createElement("span");
+        metaEl.className = "settings-project-meta";
+        const dateStr = proj.updatedAt
+          ? new Date(proj.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+          : "";
+        metaEl.textContent = [
+          formatSongLength(proj.durationSec || 60),
+          `${proj.sectionCount || 0} blocks`,
+          dateStr,
+          isCurrent ? "active" : "",
+        ].filter(Boolean).join(" · ");
+        info.append(titleEl, metaEl);
+
+        const actions = document.createElement("div");
+        actions.className = "settings-project-actions";
+
+        const openProjBtn = document.createElement("button");
+        openProjBtn.type = "button";
+        openProjBtn.className = "field-action-button";
+        openProjBtn.textContent = "Open";
+        openProjBtn.addEventListener("click", async () => {
+          closeSettings();
+          await loadSavedProject(proj.id);
+          window.recorderSwitchMode?.("compose");
+        });
+
+        const renameBtn = document.createElement("button");
+        renameBtn.type = "button";
+        renameBtn.className = "field-action-button";
+        renameBtn.textContent = "Rename";
+        renameBtn.addEventListener("click", () => {
+          if (info.querySelector(".settings-project-rename-input")) return;
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "settings-project-rename-input";
+          input.value = proj.title || "";
+          input.maxLength = 120;
+          titleEl.hidden = true;
+          info.prepend(input);
+          input.focus();
+          input.select();
+
+          let done = false;
+          const finish = async (commit) => {
+            if (done) return;
+            done = true;
+            const nextTitle = input.value.trim();
+            input.remove();
+            titleEl.hidden = false;
+            if (!commit || !nextTitle || nextTitle === proj.title) return;
+            try {
+              const r = await fetch(`/api/projects/${encodeURIComponent(proj.id)}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: nextTitle }),
+              });
+              const data = await r.json().catch(() => ({}));
+              if (!r.ok) throw new Error(data.error || `Rename returned ${r.status}`);
+              proj.title = data.title || nextTitle;
+              titleEl.textContent = proj.title;
+              if (proj.id === studioState.currentProjectId && studio.projectTitleInput) {
+                studio.projectTitleInput.value = proj.title;
+                syncSidebarProjectTitle();
+              }
+              await refreshSavedProjects();
+              studioToast(`Renamed project to "${proj.title}".`);
+            } catch (err) {
+              studioToast(err.message || "Could not rename project.");
+            }
+          };
+
+          input.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              finish(true);
+            } else if (ev.key === "Escape") {
+              ev.preventDefault();
+              finish(false);
+            }
+          });
+          input.addEventListener("blur", () => finish(true));
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "field-action-button is-danger";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async () => {
+          if (!window.confirm(`Delete project "${proj.title || "Untitled project"}"?`)) return;
+          delBtn.disabled = true;
+          try {
+            const r = await fetch(`/api/projects/${encodeURIComponent(proj.id)}`, { method: "DELETE" });
+            if (!r.ok) throw new Error(`Delete returned ${r.status}`);
+            if (proj.id === studioState.currentProjectId) {
+              studioState.currentProjectId = null;
+              if (studio.deleteProjectButton) studio.deleteProjectButton.disabled = true;
+              syncSidebarProjectTitle();
+            }
+            await refreshSavedProjects();
+            await loadSettingsProjects();
+            studioToast(`Deleted project "${proj.title || "Untitled project"}".`);
+          } catch (err) {
+            delBtn.disabled = false;
+            studioToast(err.message || "Could not delete project.");
+          }
+        });
+
+        actions.append(openProjBtn, renameBtn, delBtn);
+        row.append(info, actions);
+        return row;
+      }));
+    } catch {
+      projectsListEl.innerHTML = '<p class="settings-projects-empty">Could not load saved projects.</p>';
+    }
+  };
+  window.refreshSettingsProjectsList = loadSettingsProjects;
+
   openBtn.addEventListener("click", () => {
     syncUi();
+    loadSettingsProjects();
     if (!dialog.open) dialog.showModal();
   });
   const closeSettings = () => {

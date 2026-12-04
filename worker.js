@@ -2602,6 +2602,18 @@ export default {
         if (!row) return jsonResponse({ error: "Project not found." }, 404);
         return jsonResponse(serializeProjectRow(row));
       }
+      if (request.method === "PATCH") {
+        const input = await request.json().catch(() => ({}));
+        const nextTitle = String(input.title || "").trim().slice(0, 120);
+        if (!nextTitle) return jsonResponse({ error: "Project title is required." }, 400);
+        const existing = await env.DB.prepare("SELECT id FROM projects WHERE id = ?").bind(projectId).first();
+        if (!existing) return jsonResponse({ error: "Project not found." }, 404);
+        const now = new Date().toISOString();
+        await env.DB.prepare("UPDATE projects SET title = ?, updated_at = ? WHERE id = ?")
+          .bind(nextTitle, now, projectId)
+          .run();
+        return jsonResponse({ id: projectId, title: nextTitle, updatedAt: now });
+      }
       if (request.method === "DELETE") {
         await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(projectId).run();
         return jsonResponse({ deleted: true, id: projectId });
