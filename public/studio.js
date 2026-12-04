@@ -1296,13 +1296,22 @@ function scheduleLyricsLanguageDetection({ force = false } = {}) {
   }, 850);
 }
 
+function formatEmphasizedLyricsForEngine(rawText) {
+  const input = String(rawText || "");
+  let hasEmphasis = false;
+  const text = input.replace(/\*\*([^*\n]+)\*\*/g, (_, inner) => {
+    hasEmphasis = true;
+    const upper = inner.trim().toUpperCase();
+    return /[!?.]$/.test(upper) ? upper : `${upper}!`;
+  });
+  return { text, hasEmphasis };
+}
+
 function syncArrangementLyricsFromBox({ distributeUnmatched = true } = {}) {
   const raw = (studio.lyrics?.value || "").trim();
   if (!studioState.sections.length) return 0;
 
-  const cleanLyricText = (txt) => String(txt || "")
-    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-    .trim();
+  const cleanLyricText = (txt) => String(txt || "").trim();
 
   const vocalSections = studioState.sections.filter(
     (s) => s.role !== "intro" && s.role !== "outro" && s.role !== "solo" && s.role !== "breath",
@@ -2270,7 +2279,8 @@ function buildTimelineCompositionPlan() {
         || section.role === "breath"
         || section.role === "intro"
         || section.role === "outro";
-      const lyricBody = isSectionInstrumental ? "" : section.lyrics.trim();
+      const rawLyricBody = isSectionInstrumental ? "" : section.lyrics.trim();
+      const { text: lyricBody, hasEmphasis } = formatEmphasizedLyricsForEngine(rawLyricBody);
       const prevSec = idx > 0 ? studioState.sections[idx - 1] : null;
       const nextSec = idx < studioState.sections.length - 1 ? studioState.sections[idx + 1] : null;
       const hasVocal = (sec) => Boolean(
@@ -2287,6 +2297,7 @@ function buildTimelineCompositionPlan() {
         styles.add(`${lang} ${singer}`);
         styles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
         styles.add("unhurried vocal phrasing with clear natural breathing room");
+        if (hasEmphasis) styles.add("louder emphatic vocal punch and belted accent on capitalized phrases");
         if (hasVocal(prevSec)) styles.add("2-second instrumental pause before vocals enter");
         if (hasVocal(nextSec)) styles.add("clean vocal tail-off with 2-second instrumental breath before next section");
       } else if (section.role === "breath") {
@@ -7985,7 +7996,7 @@ function initNowPlayingStage() {
 
         const sungLines = String(sec?.lyrics || "")
           .split(/\r?\n/)
-          .map((t) => t.trim())
+          .map((t) => t.replace(/\*\*([^*\n]+)\*\*/g, "$1").trim())
           .filter((t) => t && !isBracketHeading(t));
 
         if (!sungLines.length) continue;
@@ -11798,7 +11809,9 @@ function initArrangementExtras() {
         const lines = (section.lyrics || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
         const fraction = Math.max(0.2, Math.min(1, segDur / Math.max(1, m.duration || section.duration || segDur)));
         const takeCount = Math.max(1, Math.round(lines.length * fraction));
-        text = `[${section.name}]\n${lines.slice(0, takeCount).join("\n")}`;
+        const { text: formattedSlice, hasEmphasis } = formatEmphasizedLyricsForEngine(lines.slice(0, takeCount).join("\n"));
+        if (hasEmphasis) styles.add("louder emphatic vocal punch and belted accent on capitalized phrases");
+        text = `[${section.name}]\n${formattedSlice}`;
       } else if (section.role === "solo") {
         text = `{${section.name}}`;
       }
