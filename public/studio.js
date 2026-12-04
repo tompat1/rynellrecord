@@ -6373,6 +6373,13 @@ studio.saveGeneratedToLibrary.addEventListener("click", async () => {
     return;
   }
   const origLabel = studio.saveGeneratedToLibrary.textContent;
+  const existingLocal = studioState.latestMediaId
+    ? studioState.savedLibraryTracks.find((t) => t.mediaId === studioState.latestMediaId)
+    : null;
+  if (existingLocal) {
+    studioToast(`"${existingLocal.title}" is already saved in your library.`);
+    return;
+  }
   studio.saveGeneratedToLibrary.disabled = true;
   studio.saveGeneratedToLibrary.classList.add("is-loading");
   studio.saveGeneratedToLibrary.textContent = "Saving…";
@@ -6402,7 +6409,11 @@ studio.saveGeneratedToLibrary.addEventListener("click", async () => {
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload.error || `Save returned ${res.status}`);
     await refreshSavedLibrary();
-    studioToast(`Saved "${payload.title}" to your persistent library.`);
+    studioToast(
+      payload.duplicate
+        ? `"${payload.title}" is already saved in your library.`
+        : `Saved "${payload.title}" to your persistent library.`,
+    );
   } catch (error) {
     studioToast(`Could not save track to library: ${error.message}`);
   } finally {

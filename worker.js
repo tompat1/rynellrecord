@@ -2233,9 +2233,14 @@ export default {
           const file = form.get("file");
           if (!(file instanceof File)) return jsonResponse({ error: "An audio file is required." }, 400);
           const bytes = new Uint8Array(await file.arrayBuffer());
+          const candidateTitle = String(form.get("title") || file.name.replace(/\.[^.]+$/, "")).trim().slice(0, 140) || file.name;
           const existing = await env.DB.prepare(
-            "SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at FROM library_tracks WHERE lower(filename) = lower(?) AND size_bytes = ? LIMIT 1"
-          ).bind(file.name, bytes.byteLength).first();
+            `SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at
+             FROM library_tracks
+             WHERE (lower(filename) = lower(?) AND size_bytes = ?)
+                OR (lower(title) = lower(?) AND size_bytes = ?)
+             LIMIT 1`
+          ).bind(file.name, bytes.byteLength, candidateTitle, bytes.byteLength).first();
           if (existing) {
             return jsonResponse({
               id: existing.id,
@@ -2257,7 +2262,7 @@ export default {
             }, 200);
           }
           media = await storeMediaBytes(env.DB, bytes, file.name, file.type || "audio/mpeg");
-          title = String(form.get("title") || file.name.replace(/\.[^.]+$/, "")).trim().slice(0, 140) || file.name;
+          title = candidateTitle;
           sourceKind = String(form.get("sourceKind") || "uploaded").slice(0, 32);
           durationSec = Number(form.get("durationSec")) || null;
           projectId = form.get("projectId") ? String(form.get("projectId")) : null;
@@ -2268,13 +2273,40 @@ export default {
             "SELECT id, filename, mime_type, size_bytes, created_at FROM media_files WHERE id = ?"
           ).bind(input.mediaId).first();
           if (!meta) return jsonResponse({ error: "Referenced media file was not found." }, 404);
+          title = String(input.title || meta.filename.replace(/\.[^.]+$/, "")).trim().slice(0, 140);
+          const existing = await env.DB.prepare(
+            `SELECT id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at
+             FROM library_tracks
+             WHERE media_id = ?
+                OR (lower(title) = lower(?) AND size_bytes = ?)
+             LIMIT 1`
+          ).bind(meta.id, title, meta.size_bytes).first();
+          if (existing) {
+            return jsonResponse({
+              id: existing.id,
+              title: existing.title,
+              filename: existing.filename,
+              mimeType: existing.mime_type,
+              sizeBytes: existing.size_bytes,
+              durationSec: existing.duration_sec,
+              sourceKind: existing.source_kind,
+              mediaId: existing.media_id,
+              thumbMediaId: existing.thumb_media_id || null,
+              thumbUrl: existing.thumb_media_id ? `/api/media/${existing.thumb_media_id}` : null,
+              projectId: existing.project_id,
+              userId: existing.user_id || null,
+              url: `/api/media/${existing.media_id}`,
+              downloadUrl: `/api/media/${existing.media_id}?download=1`,
+              createdAt: existing.created_at,
+              duplicate: true,
+            }, 200);
+          }
           media = {
             id: meta.id,
             filename: meta.filename,
             mimeType: meta.mime_type,
             sizeBytes: meta.size_bytes,
           };
-          title = String(input.title || meta.filename.replace(/\.[^.]+$/, "")).trim().slice(0, 140);
           sourceKind = String(input.sourceKind || "generated").slice(0, 32);
           durationSec = Number(input.durationSec) || null;
           projectId = input.projectId ? String(input.projectId) : null;
