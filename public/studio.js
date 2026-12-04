@@ -1296,6 +1296,63 @@ function scheduleLyricsLanguageDetection({ force = false } = {}) {
   }, 850);
 }
 
+const LYRIC_DIRECTIVE_STYLES = {
+  midtempo: [
+    "steady midtempo groove and unhurried midtempo vocal pacing",
+    "relaxed midtempo 95-108 BPM feel",
+  ],
+  allband: [
+    "full-band gang vocals with everyone singing together in unison chorus",
+    "anthemic group chant vocals",
+  ],
+  duet: [
+    "male and female vocal duet singing together in rich harmony",
+    "intertwined two-voice vocal duet",
+  ],
+  shout: [
+    "loud raw shouted and screamed vocal delivery",
+    "fierce aggressive belting and high-intensity scream",
+  ],
+};
+
+const LYRIC_DIRECTIVE_TOKEN_RE = /(?<!\*)\*(midtempo|allband|duet|shout|\/)\*(?!\*)/gi;
+
+function stripLyricDirectivesForDisplay(rawText) {
+  return String(rawText || "")
+    .replace(LYRIC_DIRECTIVE_TOKEN_RE, "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+function parseLyricDirectiveSegments(rawText) {
+  const input = String(rawText || "");
+  const segments = [];
+  let activeDirective = null;
+  let lastIndex = 0;
+  const pushText = (chunk) => {
+    const cleaned = chunk.trim();
+    if (!cleaned) return;
+    const prev = segments[segments.length - 1];
+    if (prev && prev.directive === activeDirective) {
+      prev.text = `${prev.text}\n${cleaned}`;
+    } else {
+      segments.push({ directive: activeDirective, text: cleaned });
+    }
+  };
+
+  LYRIC_DIRECTIVE_TOKEN_RE.lastIndex = 0;
+  let match;
+  while ((match = LYRIC_DIRECTIVE_TOKEN_RE.exec(input)) !== null) {
+    pushText(input.slice(lastIndex, match.index));
+    const token = match[1].toLowerCase();
+    activeDirective = token === "/" ? null : token;
+    lastIndex = match.index + match[0].length;
+  }
+  pushText(input.slice(lastIndex));
+  return segments;
+}
+
 function formatEmphasizedLyricsForEngine(rawText) {
   const input = String(rawText || "");
   let hasEmphasis = false;
@@ -2205,7 +2262,7 @@ function buildSurgicalInpaintingPlan() {
   if (!hasSourceAudio || !baseline.length || !studioState.sections.length) return null;
 
   const fullPlan = buildTimelineCompositionPlan();
-  if (!fullPlan?.chunks?.length || fullPlan.chunks.length !== studioState.sections.length) return null;
+  if (!fullPlan?.chunks?.length) return null;
 
   const baselineById = new Map(baseline.map((item) => [item.id, item]));
   const songRefId = studioState.latestSongId || "__HYDRATE__";
@@ -2230,7 +2287,7 @@ function buildSurgicalInpaintingPlan() {
       }
     } else {
       editedCount += 1;
-      chunks.push(fullPlan.chunks[idx]);
+      chunks.push(...buildChunksForSection(section, idx, Math.max(0, 30 - chunks.length - (studioState.sections.length - idx))));
     }
   });
 
@@ -2247,7 +2304,7 @@ function buildSurgicalInpaintingPlan() {
   };
 }
 
-function buildTimelineCompositionPlan() {
+function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurationSec = null) {
   const analysis = studioState.localAnalysis;
   const profile = studioState.studyProfile;
   const isInstrumental = studio.vocalMode.value === "instrumental";
@@ -2263,68 +2320,136 @@ function buildTimelineCompositionPlan() {
     ? studioState.bedInstruments
     : [];
 
-  return {
-    chunks: studioState.sections.map((section, idx) => {
-      const styles = new Set();
-      if (tempoTag && section.role !== "slower") styles.add(tempoTag);
-      globalCues.forEach((cue) => styles.add(cue));
-      fxCues.forEach((cue) => styles.add(cue));
-      carryCues.forEach((cue) => styles.add(cue));
-      bedCues.forEach((inst) => styles.add(inst));
-      section.instruments.forEach((instrument) => styles.add(instrument));
-      if (section.carryForward) styles.add(section.carryForward);
+  const totalSec = Math.max(3, Number(overrideDurationSec || section.duration) || 12);
+  const totalMs = Math.round(totalSec * 1000);
+  const baseStyles = new Set();
+  if (tempoTag && section.role !== "slower") baseStyles.add(tempoTag);
+  globalCues.forEach((cue) => baseStyles.add(cue));
+  fxCues.forEach((cue) => baseStyles.add(cue));
+  carryCues.forEach((cue) => baseStyles.add(cue));
+  bedCues.forEach((inst) => baseStyles.add(inst));
+  section.instruments.forEach((instrument) => baseStyles.add(instrument));
+  if (section.carryForward) baseStyles.add(section.carryForward);
 
-      const isSectionInstrumental = isInstrumental
-        || section.role === "solo"
-        || section.role === "breath"
-        || section.role === "intro"
-        || section.role === "outro";
-      const rawLyricBody = isSectionInstrumental ? "" : section.lyrics.trim();
-      const { text: lyricBody, hasEmphasis } = formatEmphasizedLyricsForEngine(rawLyricBody);
-      const prevSec = idx > 0 ? studioState.sections[idx - 1] : null;
-      const nextSec = idx < studioState.sections.length - 1 ? studioState.sections[idx + 1] : null;
-      const hasVocal = (sec) => Boolean(
-        sec
-        && !isInstrumental
-        && sec.role !== "solo"
-        && sec.role !== "breath"
-        && sec.role !== "intro"
-        && sec.role !== "outro"
-        && (sec.lyrics || "").trim()
-      );
+  const isSectionInstrumental = isInstrumental
+    || section.role === "solo"
+    || section.role === "breath"
+    || section.role === "intro"
+    || section.role === "outro";
+  const rawLyricBody = isSectionInstrumental ? "" : (section.lyrics || "").trim();
+  const prevSec = idx > 0 ? studioState.sections[idx - 1] : null;
+  const nextSec = idx < studioState.sections.length - 1 ? studioState.sections[idx + 1] : null;
+  const hasVocal = (sec) => Boolean(
+    sec
+    && !isInstrumental
+    && sec.role !== "solo"
+    && sec.role !== "breath"
+    && sec.role !== "intro"
+    && sec.role !== "outro"
+    && (sec.lyrics || "").trim()
+  );
 
-      if (!isSectionInstrumental) {
-        styles.add(`${lang} ${singer}`);
-        styles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
-        styles.add("unhurried vocal phrasing with clear natural breathing room");
-        if (hasEmphasis) styles.add("louder emphatic vocal punch and belted accent on capitalized phrases");
-        if (hasVocal(prevSec)) styles.add("2-second instrumental pause before vocals enter");
-        if (hasVocal(nextSec)) styles.add("clean vocal tail-off with 2-second instrumental breath before next section");
-      } else if (section.role === "breath") {
-        styles.add("strictly instrumental");
-      }
-      section.positiveStyles.forEach((tag) => styles.add(tag));
+  if (!isSectionInstrumental) {
+    baseStyles.add(`${lang} ${singer}`);
+    baseStyles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
+    baseStyles.add("unhurried vocal phrasing with clear natural breathing room");
+    if (hasVocal(prevSec)) baseStyles.add("2-second instrumental pause before vocals enter");
+    if (hasVocal(nextSec)) baseStyles.add("clean vocal tail-off with 2-second instrumental breath before next section");
+  } else if (section.role === "breath") {
+    baseStyles.add("strictly instrumental");
+  }
+  section.positiveStyles.forEach((tag) => baseStyles.add(tag));
 
-      const negative = new Set(section.negativeStyles);
-      if (isSectionInstrumental) {
-        negative.add("vocals");
-        if (section.role === "breath") {
-          negative.add("singing");
-          negative.add("spoken word");
+  const negative = new Set(section.negativeStyles);
+  if (isSectionInstrumental) {
+    negative.add("vocals");
+    if (section.role === "breath") {
+      negative.add("singing");
+      negative.add("spoken word");
+    }
+  }
+
+  const segments = rawLyricBody ? parseLyricDirectiveSegments(rawLyricBody) : [];
+  const hasDirectives = segments.some((seg) => Boolean(seg.directive));
+
+  // If multiple directive segments fit cleanly (>= 3s each) and we have chunk budget, split into real sub-chunks!
+  const canSplitSubChunks = !isSectionInstrumental
+    && hasDirectives
+    && segments.length > 1
+    && segments.length - 1 <= extraChunkBudget
+    && totalMs >= segments.length * 3500;
+
+  if (canSplitSubChunks) {
+    const weights = segments.map((seg) => Math.max(8, seg.text.replace(/\s+/g, "").length));
+    const weightSum = weights.reduce((a, b) => a + b, 0);
+    let remainingMs = totalMs;
+    return segments.map((seg, segIdx) => {
+      const segStyles = new Set(baseStyles);
+      const { text: formatted, hasEmphasis } = formatEmphasizedLyricsForEngine(seg.text);
+      let finalLines = formatted;
+      if (seg.directive && LYRIC_DIRECTIVE_STYLES[seg.directive]) {
+        LYRIC_DIRECTIVE_STYLES[seg.directive].forEach((tag) => segStyles.add(tag));
+        if (seg.directive === "shout") {
+          finalLines = finalLines.toUpperCase();
+        }
+        if (seg.directive === "midtempo" && tempoTag) {
+          segStyles.delete(tempoTag);
         }
       }
+      if (hasEmphasis) segStyles.add("louder emphatic vocal punch and belted accent on capitalized phrases");
 
-      const text = lyricBody ? `[${section.name}]\n${lyricBody}` : (section.role === "solo" ? `{${section.name}}` : "");
+      const leftAfter = (segments.length - segIdx - 1) * 3000;
+      const rawShare = segIdx === segments.length - 1
+        ? remainingMs
+        : Math.round(totalMs * (weights[segIdx] / weightSum));
+      const durMs = Math.max(3000, Math.min(remainingMs - leftAfter, rawShare));
+      remainingMs -= durMs;
 
+      const label = segIdx === 0 ? `[${section.name}]\n` : "";
       return {
-        text,
-        duration_ms: section.duration * 1000,
-        positive_styles: [...styles].slice(0, 50),
+        text: `${label}${finalLines}`,
+        duration_ms: durMs,
+        positive_styles: [...segStyles].slice(0, 50),
         negative_styles: [...negative].slice(0, 50),
         context_adherence: "high",
       };
-    }),
-  };
+    });
+  }
+
+  // Single-chunk path (handles single directive or short blocks gracefully)
+  const styles = new Set(baseStyles);
+  let lyricBody = "";
+  if (segments.length) {
+    const formattedParts = segments.map((seg) => {
+      const { text: formatted, hasEmphasis } = formatEmphasizedLyricsForEngine(seg.text);
+      if (hasEmphasis) styles.add("louder emphatic vocal punch and belted accent on capitalized phrases");
+      if (seg.directive && LYRIC_DIRECTIVE_STYLES[seg.directive]) {
+        LYRIC_DIRECTIVE_STYLES[seg.directive].forEach((tag) => styles.add(tag));
+        if (seg.directive === "shout") return formatted.toUpperCase();
+      }
+      return formatted;
+    });
+    lyricBody = formattedParts.join("\n");
+  }
+  const text = lyricBody ? `[${section.name}]\n${lyricBody}` : (section.role === "solo" ? `{${section.name}}` : "");
+
+  return [{
+    text,
+    duration_ms: totalMs,
+    positive_styles: [...styles].slice(0, 50),
+    negative_styles: [...negative].slice(0, 50),
+    context_adherence: "high",
+  }];
+}
+
+function buildTimelineCompositionPlan() {
+  const chunks = [];
+  studioState.sections.forEach((section, idx) => {
+    const remainingSections = studioState.sections.length - idx - 1;
+    const extraBudget = Math.max(0, 30 - chunks.length - remainingSections - 1);
+    chunks.push(...buildChunksForSection(section, idx, extraBudget));
+  });
+  return { chunks: chunks.slice(0, 30) };
 }
 
 function syncLyricsBoxFromArrangement() {

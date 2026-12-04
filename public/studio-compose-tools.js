@@ -1078,8 +1078,19 @@ function initArrangementExtras() {
         const lines = (section.lyrics || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
         const fraction = Math.max(0.2, Math.min(1, segDur / Math.max(1, m.duration || section.duration || segDur)));
         const takeCount = Math.max(1, Math.round(lines.length * fraction));
-        const { text: formattedSlice, hasEmphasis } = formatEmphasizedLyricsForEngine(lines.slice(0, takeCount).join("\n"));
-        if (hasEmphasis) styles.add("louder emphatic vocal punch and belted accent on capitalized phrases");
+        const rawSlice = lines.slice(0, takeCount).join("\n");
+        const segs = typeof parseLyricDirectiveSegments === "function"
+          ? parseLyricDirectiveSegments(rawSlice)
+          : [{ directive: null, text: rawSlice }];
+        const formattedSlice = segs.map((seg) => {
+          const { text: fmt, hasEmphasis } = formatEmphasizedLyricsForEngine(seg.text);
+          if (hasEmphasis) styles.add("louder emphatic vocal punch and belted accent on capitalized phrases");
+          if (seg.directive && typeof LYRIC_DIRECTIVE_STYLES === "object" && LYRIC_DIRECTIVE_STYLES[seg.directive]) {
+            LYRIC_DIRECTIVE_STYLES[seg.directive].forEach((tag) => styles.add(tag));
+            if (seg.directive === "shout") return fmt.toUpperCase();
+          }
+          return fmt;
+        }).join("\n");
         text = `[${section.name}]\n${formattedSlice}`;
       } else if (section.role === "solo") {
         text = `{${section.name}}`;
@@ -2184,7 +2195,10 @@ function initLyricsVocalsStudio() {
       metrics.find((m) => m.id === targetSec.id)
       || { start: 0, end: targetSec.duration || 10, duration: targetSec.duration || 10 };
     const rawLyrics = (targetSec.lyrics || "").trim();
-    const lines = rawLyrics.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const lines = rawLyrics
+      .split(/\r?\n/)
+      .map((l) => (typeof stripLyricDirectivesForDisplay === "function" ? stripLyricDirectivesForDisplay(l) : l.trim()))
+      .filter(Boolean);
 
     if (teleprompterLabel) {
       const vDesc = window.describeSectionVocal?.(targetSec);

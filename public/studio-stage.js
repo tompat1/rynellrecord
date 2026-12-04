@@ -389,7 +389,9 @@ function initNowPlayingStage() {
 
         const sungLines = String(sec?.lyrics || "")
           .split(/\r?\n/)
-          .map((t) => t.replace(/\*\*([^*\n]+)\*\*/g, "$1").trim())
+          .map((t) => (typeof stripLyricDirectivesForDisplay === "function"
+            ? stripLyricDirectivesForDisplay(t)
+            : t.replace(/\*\*([^*\n]+)\*\*/g, "$1").trim()))
           .filter((t) => t && !isBracketHeading(t));
 
         if (!sungLines.length) continue;
