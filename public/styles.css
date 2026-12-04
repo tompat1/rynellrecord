@@ -7033,6 +7033,76 @@ body.is-drag-deleting * {
   color: var(--accent);
 }
 
+/* Inline Lyric Directives Tooltip */
+.lyric-cues-help {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  outline: none;
+}
+.lyric-cues-trigger {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 116, 46, 0.35);
+  background: rgba(255, 116, 46, 0.08);
+  color: var(--accent);
+  font: 600 10.5px/1.4 var(--font-mono);
+  cursor: help;
+  user-select: none;
+  transition: background var(--duration-fast), border-color var(--duration-fast);
+}
+.lyric-cues-help:hover .lyric-cues-trigger,
+.lyric-cues-help:focus-within .lyric-cues-trigger {
+  background: rgba(255, 116, 46, 0.16);
+  border-color: var(--accent);
+}
+.lyric-cues-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  z-index: 80;
+  width: min(330px, 84vw);
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px;
+  align-items: baseline;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms ease;
+}
+.lyric-cues-help:hover .lyric-cues-popover,
+.lyric-cues-help:focus-within .lyric-cues-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.lyric-cues-popover strong {
+  grid-column: 1 / -1;
+  font: 700 11.5px var(--font-ui);
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+.lyric-cues-popover code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 116, 46, 0.14);
+  color: var(--accent);
+  font: 600 11px var(--font-mono);
+  white-space: nowrap;
+}
+.lyric-cues-popover span {
+  font: 400 11.5px/1.35 var(--font-ui);
+  color: var(--muted);
+}
+
 /* Studio Engine Branding Pillars */
 .engine-pillars {
   display: grid;
