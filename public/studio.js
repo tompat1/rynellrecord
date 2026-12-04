@@ -10247,6 +10247,7 @@ function initAccountAuth() {
     const isAdmin = user?.role === "admin";
     openBtn.classList.toggle("is-signed-in", signedIn);
     openBtn.classList.toggle("is-admin", isAdmin);
+    if (isAdmin) window.refreshRenderCredits?.();
     if (statusDot) statusDot.hidden = !signedIn;
     openBtn.title = signedIn
       ? `${user.name} (${isAdmin ? "Admin" : "Member"})`
@@ -11950,9 +11951,6 @@ function initArrangementExtras() {
       targetEl.addEventListener("pointermove", onMove);
       targetEl.addEventListener("pointerup", onUp);
       targetEl.addEventListener("pointercancel", onUp);
-    });
-  };
-  bindScrubTarget(rulerEl);
   bindScrubTarget(playheadEl);
 
   playBtn?.addEventListener("click", async () => {
@@ -13433,7 +13431,21 @@ function initRenderCreditsPanel() {
   let lastCreditsData = null;
 
   const renderEstimate = () => {
+    const isAdmin = studioState.currentUser?.role === "admin";
     if (!lastCreditsData?.available) {
+      if (isAdmin && lastCreditsData?.error) {
+        panel.hidden = false;
+        panel.classList.remove("is-low");
+        if (tierEl) tierEl.textContent = "ElevenLabs Credits";
+        if (countEl) countEl.textContent = "Balance unavailable";
+        if (subEl) subEl.textContent = lastCreditsData.error.includes("user_read")
+          ? "Enable user_read permission on your ElevenLabs API key to view live credits"
+          : String(lastCreditsData.error).slice(0, 110);
+        if (minEl) minEl.textContent = "—";
+        if (rendersEl) rendersEl.textContent = "est. render audio";
+        if (fillEl) fillEl.style.width = "0%";
+        return;
+      }
       panel.hidden = true;
       return;
     }
