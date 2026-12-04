@@ -1325,7 +1325,7 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
 
   // 1. Starting point: What should carry forward
   window.setComposeStarterVisible?.(false);
-  studio.preserve.value = profile.preserveMode;
+  setSelectedPreserveModes(profile.preserveMode);
 
   // 2. Dynamic Main instruments & effects from Study
   renderInstrumentGrid(profile.instruments, profile.checkedValues);
@@ -1442,7 +1442,11 @@ function renderAnalysis(analysis, plan = null) {
       ? ` Whisper detected ${studioState.transcription.language || "sung"} vocals: “${studioState.transcription.text.slice(0, 120)}${studioState.transcription.text.length > 120 ? "…" : ""}”`
       : "";
     studio.interpreted.textContent = `The cloud listening pass describes a ${planDetails.styles.slice(0, 6).join(", ")} direction.${structure}${lyricNote}`;
-    studio.recipe.textContent = `Keep ${studio.preserve.options[studio.preserve.selectedIndex].text.toLowerCase()}, establish the selected instruments early, and build a clearly new motif rather than reproducing the source recording.`;
+    const activeLabels = [...document.querySelectorAll("#preserveModePills .carry-pill.is-active strong")]
+      .map((el) => el.textContent.trim().toLowerCase())
+      .filter(Boolean);
+    const keepText = activeLabels.length ? activeLabels.join(", ") : "atmosphere & character";
+    studio.recipe.textContent = `Keep ${keepText}, establish the selected instruments early, and build a clearly new motif rather than reproducing the source recording.`;
   } else if (studioState.transcription?.hasVocals) {
     studio.interpreted.textContent = `Whisper detected ${studioState.transcription.language || "sung"} vocals: “${studioState.transcription.text.slice(0, 140)}${studioState.transcription.text.length > 140 ? "…" : ""}”. Signal suggests a ${analysis.energy}, ${analysis.brightness}-toned performance.`;
     studio.recipe.textContent = `Begin near ${analysis.tempo || "the source"} BPM, keep the ${analysis.brightness} tonal balance and ${analysis.dynamics} dynamic contour, and build a fresh motif in ${studioState.transcription.language || "English"}.`;
@@ -1813,11 +1817,16 @@ function buildCompositionPrompt() {
       }).join(" -> ")}.`
     : "";
 
+  const preserveList = getSelectedPreserveModes();
+  const preserveSummary = preserveList.length > 1
+    ? `${preserveList.slice(0, -1).join(", ")}, and ${preserveList[preserveList.length - 1]}`
+    : (preserveList[0] || "the atmosphere, pacing, and instrumental character");
+
   return [
     `Create a wholly original ${genreLabel} composition extending the analyzed fragment, centered on this scene: ${theme}.`,
     sourceEvidence,
     planEvidence,
-    `Carry forward ${studio.preserve.value}, building a clearly new motif rather than copying the source recording.`,
+    `Carry forward ${preserveSummary}, building a clearly new motif rather than copying the source recording.`,
     `Feature ${instruments.length ? instruments.join(", ") : `a cohesive ${genreLabel} arrangement`}.`,
     bedInstruction,
     sectionArc,
@@ -1961,7 +1970,7 @@ function createSection(role, overrides = {}) {
     name: overrides.name || defaultName,
     role,
     duration: Math.max(3, Math.min(120, Math.round(overrides.duration || preset.duration))),
-    carryForward: overrides.carryForward || preset.carryForward || studio.preserve.value,
+    carryForward: overrides.carryForward || preset.carryForward || getSelectedPreserveModes()[0],
     instruments: Array.isArray(overrides.instruments) ? [...overrides.instruments] : blockInstruments,
     positiveStyles: Array.isArray(overrides.positiveStyles) ? [...overrides.positiveStyles] : [...preset.positiveStyles],
     negativeStyles: Array.isArray(overrides.negativeStyles) ? [...overrides.negativeStyles] : [...preset.negativeStyles],
@@ -2101,6 +2110,7 @@ function buildTimelineCompositionPlan() {
     .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
     .slice(0, 4);
   const fxCues = (studioState.fxFingerprint?.fxTags || []).slice(0, 5);
+  const carryCues = getSelectedPreserveModes();
   const bedCues = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments)
     ? studioState.bedInstruments
     : [];
@@ -2111,6 +2121,7 @@ function buildTimelineCompositionPlan() {
       if (tempoTag && section.role !== "slower") styles.add(tempoTag);
       globalCues.forEach((cue) => styles.add(cue));
       fxCues.forEach((cue) => styles.add(cue));
+      carryCues.forEach((cue) => styles.add(cue));
       bedCues.forEach((inst) => styles.add(inst));
       section.instruments.forEach((instrument) => styles.add(instrument));
       if (section.carryForward) styles.add(section.carryForward);
@@ -4522,7 +4533,7 @@ async function loadSavedProject(projectId) {
     window.stopBlockPreview?.();
     window.setComposeStarterVisible?.(false);
     studio.projectTitleInput.value = project.title || "";
-    studio.preserve.value = project.preserveMode || studio.preserve.options[0].value;
+    setSelectedPreserveModes(project.preserveMode || "the atmosphere, pacing, and instrumental character");
     studio.theme.value = project.theme || "";
     studio.vocalMode.value = project.vocalMode || "generated";
     studio.vocalistGender.value = project.vocalistGender || "female";
@@ -12816,7 +12827,76 @@ function initStemExtractorAndAudioRef() {
   });
 }
 
+function getSelectedPreserveModes() {
+  const pills = [...document.querySelectorAll("#preserveModePills [data-preserve-value]")];
+  const active = pills
+    .filter((btn) => btn.classList.contains("is-active"))
+    .map((btn) => btn.dataset.preserveValue)
+    .filter(Boolean);
+  if (active.length) return active;
+  const fallback = String(studio.preserve?.value || "").split("||").map((s) => s.trim()).filter(Boolean);
+  return fallback.length ? fallback : ["the atmosphere, pacing, and instrumental character"];
+}
+
+function setSelectedPreserveModes(rawValue) {
+  const pills = [...document.querySelectorAll("#preserveModePills [data-preserve-value]")];
+  const allBtn = document.querySelector("#preserveModeAllBtn");
+  const values = Array.isArray(rawValue)
+    ? rawValue
+    : String(rawValue || "").split("||").map((s) => s.trim()).filter(Boolean);
+  const selected = new Set(values.length ? values : ["the atmosphere, pacing, and instrumental character"]);
+  pills.forEach((btn) => {
+    const on = selected.has(btn.dataset.preserveValue);
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+  const finalList = pills
+    .filter((btn) => btn.classList.contains("is-active"))
+    .map((btn) => btn.dataset.preserveValue);
+  if (studio.preserve) {
+    studio.preserve.value = (finalList.length ? finalList : ["the atmosphere, pacing, and instrumental character"]).join("||");
+  }
+  if (allBtn) {
+    const allOn = pills.length > 0 && finalList.length === pills.length;
+    allBtn.textContent = allOn ? "All 4 active" : "Select all 4";
+  }
+}
+
+function initCarryForwardPills() {
+  const pills = [...document.querySelectorAll("#preserveModePills [data-preserve-value]")];
+  const allBtn = document.querySelector("#preserveModeAllBtn");
+  if (!pills.length) return;
+
+  pills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const current = new Set(getSelectedPreserveModes());
+      const val = btn.dataset.preserveValue;
+      if (current.has(val)) {
+        if (current.size <= 1) return; // keep at least one active
+        current.delete(val);
+      } else {
+        current.add(val);
+      }
+      setSelectedPreserveModes([...current]);
+      updatePromptPreview();
+    });
+  });
+
+  allBtn?.addEventListener("click", () => {
+    const current = getSelectedPreserveModes();
+    if (current.length === pills.length) {
+      setSelectedPreserveModes([pills[0].dataset.preserveValue]);
+    } else {
+      setSelectedPreserveModes(pills.map((p) => p.dataset.preserveValue));
+    }
+    updatePromptPreview();
+  });
+
+  setSelectedPreserveModes(studio.preserve?.value);
+}
+
 initComposeStarterPanel();
+initCarryForwardPills();
 initArrangementExtras();
 initLyricsVocalsStudio();
 initSynthVault();

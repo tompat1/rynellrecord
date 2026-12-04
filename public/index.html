@@ -812,15 +812,31 @@
                     <h3>The starting point</h3>
                     <span class="study-carry-badge" id="studyCarryBadge" hidden></span>
                   </div>
-                  <label class="field-label" for="preserveMode">
-                    <span>What should carry forward?</span>
-                    <select id="preserveMode">
-                      <option value="the atmosphere, pacing, and instrumental character">Atmosphere &amp; character</option>
-                      <option value="the melodic contour as a transformed new motif">Main melodic contour</option>
-                      <option value="the rhythmic pulse and phrase lengths">Rhythm &amp; phrasing</option>
-                      <option value="the arrangement arc and dynamic shape">Arrangement &amp; dynamics</option>
-                    </select>
-                  </label>
+                  <div class="carry-forward-field">
+                    <div class="carry-forward-head">
+                      <span class="field-label-text">What should carry forward?</span>
+                      <button type="button" class="carry-all-btn" id="preserveModeAllBtn" title="Toggle all four traits">Select all 4</button>
+                    </div>
+                    <input type="hidden" id="preserveMode" value="the atmosphere, pacing, and instrumental character" />
+                    <div class="carry-pill-grid" id="preserveModePills" role="group" aria-label="What should carry forward (multi-select)">
+                      <button type="button" class="carry-pill is-active" data-preserve-value="the atmosphere, pacing, and instrumental character" aria-pressed="true">
+                        <strong>Atmosphere &amp; character</strong>
+                        <span>Mood, reverb space &amp; tonal color</span>
+                      </button>
+                      <button type="button" class="carry-pill" data-preserve-value="the melodic contour as a transformed new motif" aria-pressed="false">
+                        <strong>Melodic contour</strong>
+                        <span>Echo the hook’s rising &amp; falling shape</span>
+                      </button>
+                      <button type="button" class="carry-pill" data-preserve-value="the rhythmic pulse and phrase lengths" aria-pressed="false">
+                        <strong>Rhythm &amp; phrasing</strong>
+                        <span>Keep the drum groove &amp; bar cadence</span>
+                      </button>
+                      <button type="button" class="carry-pill" data-preserve-value="the arrangement arc and dynamic shape" aria-pressed="false">
+                        <strong>Arrangement &amp; dynamics</strong>
+                        <span>Mirror builds, drops &amp; energy swells</span>
+                      </button>
+                    </div>
+                  </div>
 
                   <div class="audio-ref-match-box" id="audioRefMatchBox" hidden>
                     <div class="audio-ref-match-head">
