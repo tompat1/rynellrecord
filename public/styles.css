@@ -7218,9 +7218,19 @@ body.is-drag-deleting * {
   text-overflow: ellipsis;
 }
 
-/* Merged Full-Width Scene + Lyrics Panel & Bottom Color-Coded Composition Brief */
-.compose-starting-card {
-  width: 100%;
+/* Merged Full-Width Vocals + Lyrics Panel & Bottom Color-Coded Composition Brief */
+.compose-scene-card {
+  display: flex;
+  flex-direction: column;
+}
+.compose-scene-card .field-box {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.compose-scene-card #trackTheme {
+  flex: 1 1 auto;
+  min-height: 200px;
 }
 .scene-lyrics-panel {
   width: 100%;
@@ -7240,6 +7250,14 @@ body.is-drag-deleting * {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+}
+.vocals-pane .scene-vocal-pill-grid {
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.vocals-pane .scene-vocal-direction {
+  min-width: 0;
+  overflow: hidden;
 }
 .lyrics-pane.lyrics-box {
   margin: 0;

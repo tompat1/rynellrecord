@@ -808,7 +808,8 @@
             </section>
 
             <form id="compositionForm" aria-labelledby="composition-title">
-              <div class="compose-card compose-starting-card">
+              <div class="compose-grid">
+                <div class="compose-card">
                   <div class="compose-card-head">
                     <h3>The starting point</h3>
                     <span class="study-carry-badge" id="studyCarryBadge" hidden></span>
@@ -899,26 +900,31 @@
                       <button class="duration-preset" type="button" data-duration="600" aria-pressed="false">10:00</button>
                     </div>
                   </div>
+                </div>
+
+                <div class="compose-card compose-scene-card">
+                  <h3>Give it a scene.</h3>
+                  <div class="field-box">
+                    <div class="field-head">
+                      <label for="trackTheme">Main theme or scene</label>
+                      <div class="field-actions">
+                        <button class="field-action-button" id="suggestSceneButton" type="button" title="Generate a fresh scene idea from the analyzed clip">Suggest idea</button>
+                        <span class="copy-control">
+                          <button class="field-action-button" id="copyThemeButton" type="button" command="--copy" commandfor="trackTheme">Copy</button>
+                          <span class="copy-tip" role="status"></span>
+                        </span>
+                        <button class="field-action-button" id="saveThemeButton" type="button">Save</button>
+                      </div>
+                    </div>
+                    <textarea id="trackTheme" rows="10" placeholder="Describe the scene, mood, or story this track should open into…"></textarea>
+                  </div>
+                </div>
               </div>
 
-              <section class="compose-card scene-lyrics-panel" aria-label="Scene, voice, and lyrics">
+              <section class="compose-card scene-lyrics-panel" aria-label="Vocals and lyrics">
                 <div class="scene-lyrics-split">
-                  <div class="scene-pane">
-                    <h3>Give it a scene.</h3>
-                    <div class="field-box">
-                      <div class="field-head">
-                        <label for="trackTheme">Main theme or scene</label>
-                        <div class="field-actions">
-                          <button class="field-action-button" id="suggestSceneButton" type="button" title="Generate a fresh scene idea from the analyzed clip">Suggest idea</button>
-                          <span class="copy-control">
-                            <button class="field-action-button" id="copyThemeButton" type="button" command="--copy" commandfor="trackTheme">Copy</button>
-                            <span class="copy-tip" role="status"></span>
-                          </span>
-                          <button class="field-action-button" id="saveThemeButton" type="button">Save</button>
-                        </div>
-                      </div>
-                      <textarea id="trackTheme" rows="4" placeholder="Describe the scene, mood, or story this track should open into…"></textarea>
-                    </div>
+                  <div class="scene-pane vocals-pane">
+                    <h3>Vocals</h3>
 
                   <div class="field-trio">
                     <label class="field-label" for="vocalMode">
