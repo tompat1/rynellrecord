@@ -2507,6 +2507,14 @@ select:disabled {
 }
 .lyrics-box[hidden] { display: none; }
 .lyrics-title-group { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#lyricsBoxLabel {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
 .lyrics-mode-badge {
   padding: 3px 8px;
   border-radius: 6px;
