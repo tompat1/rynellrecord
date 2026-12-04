@@ -6981,6 +6981,17 @@ body.is-drag-deleting * {
 .render-credits-panel.is-low .render-credits-est strong {
   color: #e04637;
 }
+.field-action-button.is-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+.field-action-button.is-quiet:hover {
+  border-color: var(--line);
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--ink);
+}
 
 /* Studio Engine Branding Pillars */
 .engine-pillars {

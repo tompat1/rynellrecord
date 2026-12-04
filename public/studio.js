@@ -1296,29 +1296,80 @@ function scheduleLyricsLanguageDetection({ force = false } = {}) {
   }, 850);
 }
 
-function syncArrangementLyricsFromBox() {
-  const raw = studio.lyrics?.value || "";
+function syncArrangementLyricsFromBox({ distributeUnmatched = true } = {}) {
+  const raw = (studio.lyrics?.value || "").trim();
+  if (!studioState.sections.length) return 0;
+
+  const cleanLyricText = (txt) => String(txt || "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .trim();
+
+  const vocalSections = studioState.sections.filter(
+    (s) => s.role !== "intro" && s.role !== "outro" && s.role !== "solo" && s.role !== "breath",
+  );
+  const targetPool = vocalSections.length ? vocalSections : studioState.sections;
+
   const headingPattern = /^\[([^\]]+)\]\s*$/gm;
   const headings = [...raw.matchAll(headingPattern)];
-  if (!headings.length) {
-    if (studioState.sections.length === 1) {
-      studioState.sections[0].lyrics = raw.trim();
+  let updatedCount = 0;
+
+  if (headings.length) {
+    const unmatchedBodies = [];
+    const matchedIds = new Set();
+    headings.forEach((match, index) => {
+      const name = match[1].trim().toLowerCase();
+      const bodyStart = (match.index || 0) + match[0].length;
+      const bodyEnd = headings[index + 1]?.index ?? raw.length;
+      const body = cleanLyricText(raw.slice(bodyStart, bodyEnd));
+      const section = studioState.sections.find((item) => item.name.trim().toLowerCase() === name);
+      if (section) {
+        section.lyrics = body;
+        matchedIds.add(section.id);
+        updatedCount += 1;
+      } else if (body) {
+        unmatchedBodies.push(body);
+      }
+    });
+
+    if (distributeUnmatched && unmatchedBodies.length) {
+      const openPool = targetPool.filter((s) => !matchedIds.has(s.id));
+      const pool = openPool.length ? openPool : targetPool;
+      unmatchedBodies.forEach((body, i) => {
+        const dest = pool[Math.min(i, pool.length - 1)];
+        if (!dest) return;
+        dest.lyrics = i >= pool.length && dest.lyrics ? `${dest.lyrics}\n\n${body}` : body;
+        updatedCount += 1;
+      });
     }
-    return;
+  } else if (distributeUnmatched) {
+    const stanzas = raw
+      .split(/\r?\n\s*\r?\n/)
+      .map((s) => cleanLyricText(s))
+      .filter(Boolean);
+    if (!stanzas.length) {
+      targetPool.forEach((s) => { s.lyrics = ""; });
+    } else {
+      targetPool.forEach((s, idx) => {
+        if (idx < stanzas.length) {
+          s.lyrics = stanzas[idx];
+          updatedCount += 1;
+        } else {
+          s.lyrics = "";
+        }
+      });
+      if (stanzas.length > targetPool.length) {
+        const last = targetPool[targetPool.length - 1];
+        last.lyrics = `${last.lyrics}\n\n${stanzas.slice(targetPool.length).join("\n\n")}`;
+      }
+    }
   }
-  headings.forEach((match, index) => {
-    const name = match[1].trim().toLowerCase();
-    const section = studioState.sections.find((item) => item.name.trim().toLowerCase() === name);
-    if (!section) return;
-    const bodyStart = (match.index || 0) + match[0].length;
-    const bodyEnd = headings[index + 1]?.index ?? raw.length;
-    section.lyrics = raw.slice(bodyStart, bodyEnd).trim();
-  });
+
   const selected = getSelectedSection();
   if (selected && studio.sectionLyricsInput && document.activeElement !== studio.sectionLyricsInput) {
     studio.sectionLyricsInput.value = selected.lyrics;
   }
   window.syncTimelinePlayheadUi?.();
+  return updatedCount;
 }
 
 function applyStudyToCompose({ force = false, silent = false } = {}) {
@@ -6560,7 +6611,23 @@ studio.buildArrangementButton.addEventListener("click", () => {
   }
   updatePromptPreview();
 });
-studio.draftPlanButton.addEventListener("click", draftPlanWithEleven);
+studio.draftPlanButton?.addEventListener("click", draftPlanWithEleven);
+document.querySelector("#applyLyricsToBlocksButton")?.addEventListener("click", () => {
+  const raw = (studio.lyrics?.value || "").trim();
+  if (!raw) {
+    studioToast("Write or paste lyrics in the box first.");
+    return;
+  }
+  if (studio.vocalMode && studio.vocalMode.value === "instrumental") {
+    studio.vocalMode.value = "provided";
+    syncLyricsField();
+  }
+  const count = syncArrangementLyricsFromBox({ distributeUnmatched: true });
+  renderArrangementSuite();
+  window.syncLyricsTeleprompter?.();
+  updatePromptPreview();
+  studioToast(`Applied lyrics to ${count} vocal block${count === 1 ? "" : "s"} on the timeline.`);
+});
 let activeLyricsRedraft;
 async function redraftLyricsInLanguage() {
   const targetLang = studio.language?.value || "English";
