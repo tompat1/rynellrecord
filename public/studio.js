@@ -225,6 +225,10 @@ const studioState = {
     personaName: "",
   },
   lastAppliedStudyKey: "",
+  referenceSongId: "",
+  referenceMatchStrength: "high",
+  fxFingerprint: null,
+  extractedStems: [],
 };
 
 const PX_PER_SECOND = 5.5;
@@ -1497,6 +1501,163 @@ function audioSelectionToWav() {
   return new Blob([data], { type: "audio/wav" });
 }
 
+function measureDeepFxMetrics(audioBuffer, startSec = 0, endSec = null) {
+  if (!audioBuffer) return null;
+  const sr = audioBuffer.sampleRate || 44100;
+  const totalDur = audioBuffer.duration || 0;
+  const s0 = Math.max(0, Math.min(startSec, totalDur));
+  const s1 = endSec && endSec > s0 ? Math.min(endSec, totalDur) : Math.min(totalDur, s0 + 30);
+  const startIdx = Math.floor(s0 * sr);
+  const endIdx = Math.min(audioBuffer.length, Math.floor(s1 * sr));
+  const len = Math.max(1, endIdx - startIdx);
+  const ch0 = audioBuffer.getChannelData(0);
+  const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : null;
+
+  const aSub = Math.exp((-2 * Math.PI * 120) / sr);
+  const aMid = Math.exp((-2 * Math.PI * 3200) / sr);
+  let lpSub = 0;
+  let lpMid = 0;
+  let eSub = 0;
+  let eMid = 0;
+  let eHigh = 0;
+  let midSq = 0;
+  let sideSq = 0;
+  let sumSq = 0;
+  let peak = 0;
+
+  const maxSamples = Math.min(len, Math.floor(sr * 12));
+  const stride = Math.max(1, Math.floor(len / maxSamples));
+  let count = 0;
+  for (let i = 0; i < len; i += stride) {
+    const idx = startIdx + i;
+    const l = ch0[idx] || 0;
+    const r = ch1 ? (ch1[idx] || 0) : l;
+    const m = (l + r) * 0.5;
+    const s = (l - r) * 0.5;
+    midSq += m * m;
+    sideSq += s * s;
+    sumSq += m * m;
+    const am = Math.abs(m);
+    if (am > peak) peak = am;
+
+    lpSub = aSub * lpSub + (1 - aSub) * m;
+    lpMid = aMid * lpMid + (1 - aMid) * m;
+    const subVal = lpSub;
+    const midVal = lpMid - lpSub;
+    const highVal = m - lpMid;
+    eSub += subVal * subVal;
+    eMid += midVal * midVal;
+    eHigh += highVal * highVal;
+    count += 1;
+  }
+
+  const rms = Math.sqrt(sumSq / Math.max(1, count)) || 0.0001;
+  const transientPunch = peak / rms;
+  const stereoWidth = ch1 ? Math.min(1, Math.sqrt(sideSq / Math.max(1e-9, midSq))) : 0;
+  const totalBand = eSub + eMid + eHigh + 1e-12;
+  const subRatio = eSub / totalBand;
+  const midRatio = eMid / totalBand;
+  const highRatio = eHigh / totalBand;
+
+  const frameSize = Math.max(256, Math.floor(sr * 0.045));
+  const frameCount = Math.min(260, Math.floor(len / frameSize));
+  const frameRms = [];
+  let satSamples = 0;
+  let satTotal = 0;
+  const satThreshold = Math.max(0.15, peak * 0.62);
+  for (let f = 0; f < frameCount; f += 1) {
+    const fStart = startIdx + f * frameSize;
+    let fSq = 0;
+    for (let k = 0; k < frameSize; k += 4) {
+      const v = ch0[fStart + k] || 0;
+      fSq += v * v;
+      if (Math.abs(v) >= satThreshold) satSamples += 1;
+      satTotal += 1;
+    }
+    frameRms.push(Math.sqrt(fSq / Math.max(1, frameSize / 4)));
+  }
+
+  let reverbTail = 0.35;
+  let pumpDepth = 0.15;
+  if (frameRms.length >= 10) {
+    const sorted = [...frameRms].sort((a, b) => a - b);
+    const p25 = sorted[Math.floor(sorted.length * 0.25)] || 0;
+    const p80 = sorted[Math.floor(sorted.length * 0.8)] || 0.0001;
+    reverbTail = Math.max(0, Math.min(1, p25 / Math.max(0.0001, p80)));
+    let diffSum = 0;
+    let meanRms = 0;
+    for (let i = 0; i < frameRms.length; i += 1) {
+      meanRms += frameRms[i];
+      if (i > 0) diffSum += Math.abs(frameRms[i] - frameRms[i - 1]);
+    }
+    meanRms /= frameRms.length;
+    pumpDepth = Math.max(0, Math.min(1, (diffSum / Math.max(1, frameRms.length - 1)) / Math.max(0.0001, meanRms)));
+  }
+
+  const saturation = Math.max(0, Math.min(1, (satSamples / Math.max(1, satTotal)) * 4.5));
+  return {
+    subRatio,
+    midRatio,
+    highRatio,
+    stereoWidth,
+    reverbTail,
+    saturation,
+    transientPunch,
+    pumpDepth,
+  };
+}
+
+function renderFxFingerprintUi() {
+  const card = document.querySelector("#fxFingerprintCard");
+  const metricsEl = document.querySelector("#fxFingerprintMetrics");
+  const summaryEl = document.querySelector("#fxFingerprintSummary");
+  const tagsEl = document.querySelector("#fxFingerprintTags");
+  const refBox = document.querySelector("#audioRefMatchBox");
+  const refStatus = document.querySelector("#audioRefMatchStatus");
+  const composeFxRow = document.querySelector("#composeFxTagsPreview");
+
+  const fp = studioState.fxFingerprint;
+  const hasSongRef = Boolean(studioState.referenceSongId);
+  const fxTags = Array.isArray(fp?.fxTags) ? fp.fxTags : [];
+
+  if (card) {
+    card.hidden = !fxTags.length;
+    if (fxTags.length) {
+      const m = fp.metrics || {};
+      if (metricsEl) {
+        metricsEl.textContent = `Width ${m.stereoWidth ?? 0}% · Reverb tail ${m.reverbTail ?? 0}% · Grit ${m.saturation ?? 0}% · Punch ${m.transientPunch ?? 0}`;
+      }
+      if (summaryEl) summaryEl.textContent = fp.summary || "";
+      if (tagsEl) {
+        tagsEl.replaceChildren(...fxTags.map((tag) => {
+          const span = document.createElement("span");
+          span.className = "style-tag";
+          span.textContent = tag;
+          return span;
+        }));
+      }
+    }
+  }
+
+  if (refBox) {
+    refBox.hidden = !hasSongRef && !fxTags.length;
+    if (refStatus) {
+      refStatus.textContent = hasSongRef
+        ? `Clip audio DNA linked · ${fxTags.length} FX locked`
+        : `${fxTags.length} Deep FX tags locked into every section`;
+    }
+  }
+  if (composeFxRow) {
+    composeFxRow.hidden = !fxTags.length;
+    composeFxRow.replaceChildren(...fxTags.slice(0, 6).map((tag) => {
+      const span = document.createElement("span");
+      span.className = "audio-ref-fx-chip";
+      span.textContent = `✦ ${tag}`;
+      return span;
+    }));
+  }
+}
+
 async function enrichAnalysisWithAi() {
   if (!studioState.aiAvailable && !studioState.workersAiAvailable) {
     studio.analyze.disabled = false;
@@ -1509,23 +1670,48 @@ async function enrichAnalysisWithAi() {
   studio.analyze.textContent = "Cloud listening…";
   setBusyProgressCard(studio.studyProgressCard, {
     active: true,
-    title: "Cloud listening & lyric detection…",
-    detail: "Detecting instruments, effects, tempo, vocal language (Whisper), and section structure…",
+    title: "Cloud listening, FX fingerprint & lyric detection…",
+    detail: "Linking audio reference DNA, extracting reverb/stereo/FX textures, tempo, and Whisper vocals…",
   });
   try {
-    const response = await fetch("/api/analyze", {
+    const deepMetrics = measureDeepFxMetrics(
+      studioState.audioBuffer,
+      studioState.selectionStart,
+      studioState.selectionEnd,
+    );
+    const analyzePromise = fetch("/api/analyze", {
       method: "POST",
       headers: {
         "Content-Type": "audio/wav",
         "X-Audio-Filename": encodeURIComponent(studioState.sourceName || "reference.wav"),
       },
       body: audioSelectionToWav(),
+    }).then(async (response) => {
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || `Analysis returned ${response.status}`);
+      return payload;
     });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || `Analysis returned ${response.status}`);
+
+    const fxPromise = deepMetrics
+      ? fetch("/api/compose/fx-fingerprint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: studioState.sourceName || "audio clip",
+          tempo: studioState.localAnalysis?.tempo || 0,
+          ...deepMetrics,
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null)
+      : Promise.resolve(null);
+
+    const [payload, fxFingerprint] = await Promise.all([analyzePromise, fxPromise]);
     return {
+      songId: payload.song_id || "",
       compositionPlan: payload.composition_plan || null,
       transcription: payload.transcription || null,
+      fxFingerprint: fxFingerprint || null,
     };
   } catch (error) {
     studioToast(`Local analysis is complete, but cloud listening could not enrich it: ${error.message}`);
@@ -1557,9 +1743,12 @@ async function analyzeSelection() {
     renderAnalysis(analysis);
     const enriched = await enrichAnalysisWithAi();
     if (enriched) {
+      studioState.referenceSongId = enriched.songId || "";
       studioState.compositionPlan = enriched.compositionPlan || null;
       studioState.transcription = enriched.transcription || null;
+      studioState.fxFingerprint = enriched.fxFingerprint || null;
       renderAnalysis(analysis, studioState.compositionPlan);
+      renderFxFingerprintUi();
     }
     applyStudyToCompose({ force: true, silent: true });
     studio.sheet.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1914,12 +2103,18 @@ function buildTimelineCompositionPlan() {
   const globalCues = (profile?.analyzedTags || [])
     .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
     .slice(0, 4);
+  const fxCues = (studioState.fxFingerprint?.fxTags || []).slice(0, 5);
+  const bedCues = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments)
+    ? studioState.bedInstruments
+    : [];
 
   return {
     chunks: studioState.sections.map((section) => {
       const styles = new Set();
       if (tempoTag && section.role !== "slower") styles.add(tempoTag);
       globalCues.forEach((cue) => styles.add(cue));
+      fxCues.forEach((cue) => styles.add(cue));
+      bedCues.forEach((inst) => styles.add(inst));
       section.instruments.forEach((instrument) => styles.add(instrument));
       if (section.carryForward) styles.add(section.carryForward);
       if (!isInstrumental && section.role !== "solo" && section.role !== "intro" && section.role !== "outro") {
@@ -4558,6 +4753,10 @@ async function generateCloudTrack(provider = "elevenlabs") {
       forceInstrumental: studio.vocalMode.value === "instrumental",
       compositionPlan: useDirectTimelinePlan ? buildTimelineCompositionPlan() : null,
       sourceCompositionPlan: isEleven ? (previewCompositionPlan || studioState.compositionPlan) : null,
+      referenceSongId: isEleven && studioState.referenceSongId ? studioState.referenceSongId : undefined,
+      referenceMatchStrength: isEleven ? (studioState.referenceMatchStrength || "high") : "off",
+      referenceStartMs: 0,
+      referenceEndMs: Math.max(3000, Math.min(30000, Math.round(((studioState.selectionEnd || 30) - (studioState.selectionStart || 0)) * 1000))),
     }),
   });
   if (!response.ok) {
@@ -4581,6 +4780,11 @@ async function generateCloudTrack(provider = "elevenlabs") {
     }
     if ((payload.mimeType || "").includes("wav")) ext = "wav";
     mediaId = payload.mediaId || null;
+    if (payload.referenceFallbackNote) {
+      studioToast(payload.referenceFallbackNote);
+    } else if (payload.audioReferenceUsed) {
+      studioToast("Rendered with live Audio Reference conditioning + Deep FX Fingerprint.");
+    }
     if (isEleven && payload.compositionPlan && !useDirectTimelinePlan) {
       importPlanToArrangement(payload.compositionPlan);
     }
@@ -11856,6 +12060,7 @@ function initInstrumentScanner() {
       }
     }
   };
+  window.runInstrumentScanBuffer = runInstrumentScan;
 
   studyBtn?.addEventListener("click", async () => {
     if (!studioState.audioBuffer) {
@@ -12331,11 +12536,186 @@ function initLyricsVocalsStudio() {
   syncVocalPillsUi();
 }
 
+function initStemExtractorAndAudioRef() {
+  const extractBtn = document.querySelector("#extractStemsButton");
+  const stemsCard = document.querySelector("#stemsDrawerCard");
+  const stemsList = document.querySelector("#stemsList");
+  const refPills = [...document.querySelectorAll("#audioRefStrengthPills [data-ref-strength]")];
+
+  const syncRefPillsUi = () => {
+    const val = studioState.referenceMatchStrength || "high";
+    refPills.forEach((btn) => {
+      const on = btn.dataset.refStrength === val;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  };
+  refPills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      studioState.referenceMatchStrength = btn.dataset.refStrength || "high";
+      syncRefPillsUi();
+      updatePromptPreview();
+    });
+  });
+  syncRefPillsUi();
+
+  if (extractBtn && studio.analyze) {
+    const syncDisabled = () => {
+      extractBtn.disabled = Boolean(studio.analyze.disabled);
+    };
+    syncDisabled();
+    const obs = new MutationObserver(syncDisabled);
+    obs.observe(studio.analyze, { attributes: true, attributeFilter: ["disabled"] });
+  }
+
+  let activeStemAudio = null;
+  let playingStemKey = "";
+  const stopStemAudio = () => {
+    if (activeStemAudio) {
+      try {
+        activeStemAudio.pause();
+        activeStemAudio.src = "";
+      } catch {}
+      activeStemAudio = null;
+    }
+    if (playingStemKey) {
+      playingStemKey = "";
+      renderStemsUi();
+    }
+  };
+
+  const renderStemsUi = () => {
+    if (!stemsCard || !stemsList) return;
+    const stems = studioState.extractedStems || [];
+    stemsCard.hidden = !stems.length;
+    if (!stems.length) return;
+    stemsList.replaceChildren(...stems.map((stem) => {
+      const isPlaying = playingStemKey === stem.key;
+      const row = document.createElement("div");
+      row.className = "stem-row";
+
+      const left = document.createElement("div");
+      left.className = "stem-row-left";
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = `synth-vault-play is-studio-cached${isPlaying ? " is-playing" : ""}`;
+      playBtn.innerHTML = isPlaying ? ICON_PAUSE_SVG : ICON_PLAY_SVG;
+      playBtn.setAttribute("aria-label", isPlaying ? `Stop ${stem.label}` : `Play ${stem.label}`);
+      playBtn.addEventListener("click", async () => {
+        if (playingStemKey === stem.key) {
+          stopStemAudio();
+          return;
+        }
+        stopStemAudio();
+        const audio = new Audio(stem.url);
+        audio.volume = 1;
+        audio.muted = false;
+        audio.playsInline = true;
+        activeStemAudio = audio;
+        playingStemKey = stem.key;
+        renderStemsUi();
+        const cleanup = () => {
+          if (activeStemAudio === audio) stopStemAudio();
+        };
+        audio.addEventListener("ended", cleanup, { once: true });
+        audio.addEventListener("error", cleanup, { once: true });
+        try {
+          await audio.play();
+        } catch {
+          cleanup();
+        }
+      });
+
+      const title = document.createElement("span");
+      title.className = "stem-row-title";
+      title.textContent = stem.label;
+      left.append(playBtn, title);
+
+      const actions = document.createElement("div");
+      actions.className = "stem-row-actions";
+
+      const scanBtn = document.createElement("button");
+      scanBtn.type = "button";
+      scanBtn.className = "stem-mini-btn";
+      scanBtn.textContent = "✦ Scan";
+      scanBtn.title = `Scan isolated "${stem.label}" stem as an instrument/FX base for Compose`;
+      scanBtn.addEventListener("click", async () => {
+        if (!window.runInstrumentScanBuffer) return;
+        scanBtn.disabled = true;
+        scanBtn.textContent = "…";
+        try {
+          const res = await fetch(stem.url);
+          if (!res.ok) throw new Error("Could not load stem audio.");
+          const buf = await res.arrayBuffer();
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const decoded = await ctx.decodeAudioData(buf);
+          ctx.close().catch(() => {});
+          await window.runInstrumentScanBuffer(decoded, `${stem.label} stem`, 0, decoded.duration, scanBtn, true);
+        } catch (err) {
+          studioToast(err.message || "Could not scan isolated stem.");
+        } finally {
+          scanBtn.disabled = false;
+          scanBtn.textContent = "✦ Scan";
+        }
+      });
+
+      const dl = document.createElement("a");
+      dl.className = "stem-mini-btn";
+      dl.href = stem.downloadUrl;
+      dl.download = stem.filename || `${stem.key}.mp3`;
+      dl.textContent = "↓";
+      dl.title = `Download ${stem.label} stem`;
+
+      actions.append(scanBtn, dl);
+      row.append(left, actions);
+      return row;
+    }));
+  };
+
+  extractBtn?.addEventListener("click", async () => {
+    if (!studioState.audioBuffer) return;
+    stopStemAudio();
+    const origText = extractBtn.textContent;
+    extractBtn.disabled = true;
+    extractBtn.textContent = "Extracting 6 stems…";
+    setBusyProgressCard(studio.studyProgressCard, {
+      active: true,
+      title: "Separating 6 real stems…",
+      detail: "Isolating Synths & Sound FX, Bass, Drums, Vocals, Guitar, and Piano via ElevenLabs…",
+    });
+    try {
+      const res = await fetch("/api/stems/extract", {
+        method: "POST",
+        headers: {
+          "Content-Type": "audio/wav",
+          "X-Audio-Filename": encodeURIComponent(studioState.sourceName || "clip.wav"),
+        },
+        body: audioSelectionToWav(),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(payload.stems) || !payload.stems.length) {
+        throw new Error(payload.error || "Could not extract stems from this clip.");
+      }
+      studioState.extractedStems = payload.stems;
+      renderStemsUi();
+      stemsCard?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      studioToast(`Extracted ${payload.stems.length} real stems — audition or scan Synths & FX straight into Compose.`);
+    } catch (error) {
+      studioToast(error.message || "Stem extraction failed.");
+    } finally {
+      extractBtn.disabled = Boolean(studio.analyze?.disabled);
+      extractBtn.textContent = origText;
+      setBusyProgressCard(studio.studyProgressCard, { active: false });
+    }
+  });
+}
+
 initComposeStarterPanel();
 initArrangementExtras();
 initLyricsVocalsStudio();
 initSynthVault();
 initInstrumentScanner();
+initStemExtractorAndAudioRef();
 initLightCms();
 initAccountAuth();
 document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);

@@ -109,6 +109,56 @@ function createStoreZip(files) {
   return concatBytes([...localParts, ...centralParts, end]);
 }
 
+async function extractZipEntries(zipBytes) {
+  const bytes = zipBytes instanceof Uint8Array ? zipBytes : new Uint8Array(zipBytes);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, bytes.length - 65557);
+  for (let i = bytes.length - 22; i >= minOffset; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error("Invalid ZIP archive returned from stem separation.");
+  const entryCount = view.getUint16(eocdOffset + 10, true);
+  let cdOffset = view.getUint32(eocdOffset + 16, true);
+  const decoder = new TextDecoder();
+  const entries = [];
+
+  for (let i = 0; i < entryCount; i += 1) {
+    if (cdOffset + 46 > bytes.length || view.getUint32(cdOffset, true) !== 0x02014b50) break;
+    const method = view.getUint16(cdOffset + 10, true);
+    const compSize = view.getUint32(cdOffset + 20, true);
+    const nameLen = view.getUint16(cdOffset + 28, true);
+    const extraLen = view.getUint16(cdOffset + 30, true);
+    const commentLen = view.getUint16(cdOffset + 32, true);
+    const localHeaderOffset = view.getUint32(cdOffset + 42, true);
+    const name = decoder.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+
+    if (!name || name.endsWith("/") || name.startsWith("__MACOSX/")) continue;
+    if (localHeaderOffset + 30 > bytes.length || view.getUint32(localHeaderOffset, true) !== 0x04034b50) continue;
+    const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const compBytes = bytes.subarray(dataStart, dataStart + compSize);
+
+    let data;
+    if (method === 0) {
+      data = compBytes.slice();
+    } else if (method === 8) {
+      const ds = new DecompressionStream("deflate-raw");
+      const stream = new Blob([compBytes]).stream().pipeThrough(ds);
+      data = new Uint8Array(await new Response(stream).arrayBuffer());
+    } else {
+      continue;
+    }
+    entries.push({ name, data });
+  }
+  return entries;
+}
+
 function bytesToBase64(bytes) {
   let binary = "";
   const step = 0x8000;
@@ -1672,6 +1722,173 @@ export default {
       }
     }
 
+    // --- Deep FX & Production Fingerprint Extraction (Works on every clip) ---
+    if (pathname === "/api/compose/fx-fingerprint" && request.method === "POST") {
+      try {
+        const input = await request.json().catch(() => ({}));
+        const filename = String(input.filename || "audio clip").trim().slice(0, 100);
+        const tempo = Number(input.tempo) || 0;
+        const subRatio = Number(input.subRatio) || 0;
+        const midRatio = Number(input.midRatio) || 0;
+        const highRatio = Number(input.highRatio) || 0;
+        const stereoWidth = Number(input.stereoWidth) || 0;
+        const reverbTail = Number(input.reverbTail) || 0;
+        const saturation = Number(input.saturation) || 0;
+        const transientPunch = Number(input.transientPunch) || 0;
+        const pumpDepth = Number(input.pumpDepth) || 0;
+        const existingStyles = Array.isArray(input.existingStyles)
+          ? input.existingStyles.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 12)
+          : [];
+
+        const deterministicTags = [];
+        if (reverbTail >= 0.62) deterministicTags.push("cavernous dark hall reverb tails");
+        else if (reverbTail >= 0.42) deterministicTags.push("lush atmospheric plate reverb decay");
+        else deterministicTags.push("tight dry close-mic studio room");
+
+        if (stereoWidth >= 0.42) deterministicTags.push("ultra-wide stereo spatial imaging");
+        else if (stereoWidth >= 0.22) deterministicTags.push("wide layered stereo spread");
+        else deterministicTags.push("focused punchy mono-centered core");
+
+        if (saturation >= 0.35) deterministicTags.push("gritty analog tape saturation and harmonic overdrive");
+        else if (saturation >= 0.16) deterministicTags.push("warm analog console saturation");
+
+        if (transientPunch >= 5.8) deterministicTags.push("sharp crisp percussive transients");
+        else if (transientPunch >= 3.8) deterministicTags.push("defined rhythmic drum snap");
+        else deterministicTags.push("smooth compressed legato envelope");
+
+        if (pumpDepth >= 0.32) deterministicTags.push("deep rhythmic sidechain pumping");
+        if (subRatio >= 0.38) deterministicTags.push("seismic sub-bass low-end weight");
+        if (highRatio >= 0.28) deterministicTags.push("shimmering airy high-frequency sheen");
+        else if (highRatio < 0.12) deterministicTags.push("dark lo-fi filtered high-end roll-off");
+
+        let fxTags = [...deterministicTags];
+        let summary = `Extracted ${fxTags.length} production & FX signatures (${Math.round(stereoWidth * 100)}% width · ${Math.round(reverbTail * 100)}% tail · ${Math.round(saturation * 100)}% grit).`;
+
+        if (env.AI) {
+          try {
+            const raw = await runWorkersText(env, {
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    'You are a mastering and sound-design engineer. Given exact acoustic measurements of a reference audio clip, return ONLY valid JSON: {"fxTags": ["6 to 8 short, concrete studio FX & production tags covering reverb space, delay tails, saturation/grit, stereo width, drum transient texture, and mix color"], "summary": "1 concise sentence describing the exact sonic & FX fingerprint"}. Never mention artist names or copyrighted song titles.',
+                },
+                {
+                  role: "user",
+                  content: `Clip "${filename}"${tempo ? ` (${tempo} BPM)` : ""}. Measurements: sub=${Math.round(subRatio * 100)}%, mid=${Math.round(midRatio * 100)}%, high=${Math.round(highRatio * 100)}%, stereoWidth=${Math.round(stereoWidth * 100)}%, reverbTail=${Math.round(reverbTail * 100)}%, analogGrit=${Math.round(saturation * 100)}%, transientPunch=${transientPunch.toFixed(1)}, sidechainPump=${Math.round(pumpDepth * 100)}%. Existing cues: ${existingStyles.join(", ") || "none"}. Baseline FX: ${deterministicTags.join(", ")}.`,
+                },
+              ],
+              maxTokens: 240,
+            });
+            const match = raw.match(/\{[\s\S]*\}/);
+            if (match) {
+              const parsed = JSON.parse(match[0]);
+              const aiTags = Array.isArray(parsed.fxTags)
+                ? parsed.fxTags.map((t) => String(t || "").trim()).filter((t) => t.length >= 3 && t.length <= 72).slice(0, 8)
+                : [];
+              if (aiTags.length >= 3) {
+                fxTags = aiTags;
+                if (typeof parsed.summary === "string" && parsed.summary.trim()) {
+                  summary = parsed.summary.trim().slice(0, 220);
+                }
+              }
+            }
+          } catch {
+            // Keep deterministic acoustic FX tags
+          }
+        }
+
+        return jsonResponse({
+          fxTags,
+          summary,
+          metrics: {
+            stereoWidth: Math.round(stereoWidth * 100),
+            reverbTail: Math.round(reverbTail * 100),
+            saturation: Math.round(saturation * 100),
+            transientPunch: Number(transientPunch.toFixed(1)),
+            pumpDepth: Math.round(pumpDepth * 100),
+          },
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not extract FX fingerprint." }, 502);
+      }
+    }
+
+    // --- Real 6-Stem Extraction (ElevenLabs /v1/music/stem-separation → six_stems_v1) ---
+    if (pathname === "/api/stems/extract" && request.method === "POST") {
+      const authUser = await getSessionUser(request, env);
+      if (!authUser) return jsonResponse({ error: "Sign in as Admin to extract isolated stems." }, 401);
+      if (authUser.role !== "admin") return jsonResponse({ error: "Only the Admin account can run stem separation." }, 403);
+      if (!env.ELEVENLABS_API_KEY) return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured." }, 503);
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+
+      try {
+        const audio = await request.arrayBuffer();
+        if (!audio.byteLength) return jsonResponse({ error: "No audio clip was received for stem extraction." }, 400);
+        if (audio.byteLength > MAX_UPLOAD_BYTES) return jsonResponse({ error: "Audio clip exceeds maximum size for stem separation." }, 413);
+
+        const rawName = decodeURIComponent(request.headers.get("x-audio-filename") || "clip.wav").replace(/[^a-z0-9._-]+/gi, "-");
+        const form = new FormData();
+        form.append("file", new Blob([audio], { type: request.headers.get("content-type") || "audio/wav" }), rawName || "clip.wav");
+        form.append("stem_variation_id", "six_stems_v1");
+        form.append("output_format", "mp3_44100_128");
+
+        const upstream = await fetch(`${ELEVENLABS_ORIGIN}/music/stem-separation`, {
+          method: "POST",
+          headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
+          body: form,
+        });
+        if (!upstream.ok) throw new Error(await elevenLabsError(upstream));
+
+        const zipBuf = await upstream.arrayBuffer();
+        const entries = await extractZipEntries(new Uint8Array(zipBuf));
+        if (!entries.length) throw new Error("Stem separation returned an empty archive.");
+
+        const stemLabelFor = (filename) => {
+          const lower = filename.toLowerCase();
+          if (lower.includes("vocal")) return { key: "vocals", label: "Vocals" };
+          if (lower.includes("drum")) return { key: "drums", label: "Drums & Percussion" };
+          if (lower.includes("bass")) return { key: "bass", label: "Bass & Sub" };
+          if (lower.includes("guitar")) return { key: "guitar", label: "Guitar" };
+          if (lower.includes("piano") || lower.includes("key")) return { key: "piano", label: "Piano & Keys" };
+          if (lower.includes("other") || lower.includes("synth") || lower.includes("fx")) return { key: "other", label: "Synths & Sound FX" };
+          const clean = filename.replace(/^.*\//, "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+          return { key: clean.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "stem", label: clean || "Stem" };
+        };
+
+        const stems = [];
+        for (const entry of entries) {
+          if (!entry.data || !entry.data.byteLength) continue;
+          const baseName = entry.name.replace(/^.*\//, "");
+          const ext = baseName.toLowerCase().endsWith(".wav") ? "wav" : "mp3";
+          const mimeType = ext === "wav" ? "audio/wav" : "audio/mpeg";
+          const { key, label } = stemLabelFor(baseName);
+          const stored = await storeMediaBytes(env.DB, entry.data, `stem-${key}-${Date.now()}.${ext}`, mimeType);
+          stems.push({
+            key,
+            label,
+            filename: baseName,
+            mediaId: stored.id,
+            url: `/api/media/${stored.id}`,
+            downloadUrl: `/api/media/${stored.id}?download=1`,
+            sizeBytes: entry.data.byteLength,
+            mimeType,
+          });
+        }
+
+        const order = ["other", "bass", "drums", "vocals", "guitar", "piano"];
+        stems.sort((a, b) => {
+          const ia = order.indexOf(a.key);
+          const ib = order.indexOf(b.key);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+
+        return jsonResponse({ stems, count: stems.length });
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Stem separation failed." }, 502);
+      }
+    }
+
     if (pathname === "/api/compose/project-name" && request.method === "POST") {
       try {
         const input = await request.json().catch(() => ({}));
@@ -2701,19 +2918,65 @@ export default {
           compositionPlan = await planResponse.json();
         }
 
-        const musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "xi-api-key": elevenKey,
-          },
-          body: JSON.stringify({
-            composition_plan: compositionPlan,
-            model_id: "music_v2_5",
-            store_for_inpainting: false,
-            sign_with_c2pa: true,
-          }),
-        });
+        const referenceSongId = typeof input.referenceSongId === "string" ? input.referenceSongId.trim().slice(0, 120) : "";
+        const refStrength = ["low", "medium", "high", "xhigh"].includes(input.referenceMatchStrength)
+          ? input.referenceMatchStrength
+          : "off";
+        const refStartMs = Math.max(0, Math.round(Number(input.referenceStartMs) || 0));
+        const refEndMs = Math.max(refStartMs + 3000, Math.min(refStartMs + 30000, Math.round(Number(input.referenceEndMs) || 30000)));
+
+        const baseMusicBody = {
+          composition_plan: compositionPlan,
+          model_id: "music_v2_5",
+          store_for_inpainting: false,
+          sign_with_c2pa: true,
+        };
+
+        let musicResponse;
+        let audioReferenceUsed = false;
+        let referenceFallbackNote = "";
+        if (referenceSongId && refStrength !== "off") {
+          const conditionedBody = {
+            ...baseMusicBody,
+            audio_reference: {
+              song_id: referenceSongId,
+              start_ms: refStartMs,
+              end_ms: refEndMs,
+              strength: refStrength,
+            },
+          };
+          musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "xi-api-key": elevenKey,
+            },
+            body: JSON.stringify(conditionedBody),
+          });
+          if (musicResponse.ok) {
+            audioReferenceUsed = true;
+          } else {
+            const refErr = await elevenLabsError(musicResponse).catch(() => "Audio reference rejected");
+            referenceFallbackNote = `Audio reference skipped (${refErr.slice(0, 120)}) — rendered using Deep FX Fingerprint & composition plan.`;
+            musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "xi-api-key": elevenKey,
+              },
+              body: JSON.stringify(baseMusicBody),
+            });
+          }
+        } else {
+          musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "xi-api-key": elevenKey,
+            },
+            body: JSON.stringify(baseMusicBody),
+          });
+        }
         if (!musicResponse.ok) throw new Error(await elevenLabsError(musicResponse));
         const audioBytes = new Uint8Array(await musicResponse.arrayBuffer());
         const mimeType = musicResponse.headers.get("content-type") || "audio/mpeg";
@@ -2733,6 +2996,8 @@ export default {
             mediaUrl: media?.url || null,
             compositionPlan,
             lyrics: extractLyricsFromPlan(compositionPlan),
+            audioReferenceUsed,
+            referenceFallbackNote,
           });
         }
 

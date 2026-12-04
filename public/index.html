@@ -422,6 +422,9 @@
                   <button class="secondary-action" id="studyScanInstrumentButton" type="button" disabled title="Scan this fragment as a synth, bass, or effect base for Compose">
                     ✦ Scan as instrument
                   </button>
+                  <button class="secondary-action" id="extractStemsButton" type="button" disabled title="Split this fragment into 6 real isolated stems: Synths & FX, Bass, Drums, Vocals, Guitar, Piano">
+                    ✦ Extract 6 stems
+                  </button>
                   <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
                     Analyze fragment →
                   </button>
@@ -463,6 +466,25 @@
                     <span class="analysis-kind">Creative direction</span>
                     <p id="creativeRecipe">Your fragment evidence carries straight into Compose.</p>
                   </article>
+                </div>
+
+                <div class="fx-fingerprint-card" id="fxFingerprintCard" hidden>
+                  <div class="fx-fingerprint-head">
+                    <span class="micro-label">✦ Deep FX &amp; Production Fingerprint</span>
+                    <span class="fx-fingerprint-metrics" id="fxFingerprintMetrics"></span>
+                  </div>
+                  <p class="fx-fingerprint-summary" id="fxFingerprintSummary"></p>
+                  <div class="style-tags" id="fxFingerprintTags"></div>
+                </div>
+
+                <div class="stems-drawer-card" id="stemsDrawerCard" hidden>
+                  <div class="stems-drawer-head">
+                    <div>
+                      <span class="micro-label">✦ 6 Isolated Stems</span>
+                      <p class="stems-drawer-note">Real separated audio from your clip — audition, download, or scan any stem (like Synths &amp; Sound FX) straight into Compose.</p>
+                    </div>
+                  </div>
+                  <div class="stems-list" id="stemsList"></div>
                 </div>
 
                 <button class="btn btn-primary" id="useInCompositionButton" type="button">Use in composition →</button>
@@ -758,6 +780,21 @@
                       <option value="the arrangement arc and dynamic shape">Arrangement &amp; dynamics</option>
                     </select>
                   </label>
+
+                  <div class="audio-ref-match-box" id="audioRefMatchBox" hidden>
+                    <div class="audio-ref-match-head">
+                      <span class="micro-label">✦ Audio Reference Conditioning</span>
+                      <span class="audio-ref-match-status" id="audioRefMatchStatus">Clip audio DNA linked</span>
+                    </div>
+                    <div class="vocal-pill-group" id="audioRefStrengthPills" role="group" aria-label="Audio reference match strength">
+                      <button type="button" class="vocal-pill" data-ref-strength="off" aria-pressed="false">Off (Text only)</button>
+                      <button type="button" class="vocal-pill" data-ref-strength="low" aria-pressed="false">Subtle</button>
+                      <button type="button" class="vocal-pill" data-ref-strength="medium" aria-pressed="false">Balanced</button>
+                      <button type="button" class="vocal-pill is-active" data-ref-strength="high" aria-pressed="true">Faithful</button>
+                      <button type="button" class="vocal-pill" data-ref-strength="xhigh" aria-pressed="false">Exact DNA</button>
+                    </div>
+                    <div class="audio-ref-fx-row" id="composeFxTagsPreview" hidden></div>
+                  </div>
 
                   <fieldset class="instrument-fieldset">
                     <legend>Main instruments &amp; effects</legend>
