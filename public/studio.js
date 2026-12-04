@@ -1074,12 +1074,9 @@ function buildStudyProfile(analysis, plan, sourceName) {
     structure,
     groove,
     genre: profile.label,
-    sourceTitle: cleanTitle,
+    sourceTitle: "",
   };
-  const scenes = profile.sceneTemplates.map((fn) => {
-    const base = fn(sceneCtx);
-    return cleanTitle ? `${base} Inspired by "${cleanTitle}".` : base;
-  });
+  const scenes = profile.sceneTemplates.map((fn) => fn(sceneCtx));
 
   const suggestedProjectTitle = cleanTitle
     ? `${cleanTitle} (Extended)`
@@ -11272,35 +11269,135 @@ function initArrangementExtras() {
     updatePlayheadVisuals(true);
   };
 
+  const computePreviewSliceBounds = (cursorSec, totalSec) => {
+    const metrics = getTimelineBlockMetrics();
+    const start = Math.max(0, Math.min(cursorSec, Math.max(0, totalSec - 3)));
+    const activeBlock = metrics.find((m) => start >= m.start - 0.05 && start < m.end - 0.05)
+      || metrics[metrics.length - 1]
+      || null;
+    if (activeBlock) {
+      const remainingInBlock = activeBlock.end - start;
+      // If the cursor is inside a block with 10s–25s left (e.g. a 20s Intro), preview strictly that block without spilling into the next block
+      if (remainingInBlock >= 10 && remainingInBlock <= 25) {
+        return { sliceStart: start, sliceEnd: Math.min(totalSec, activeBlock.end) };
+      }
+      // If the block is longer than 25s, preview 25s strictly inside it from the cursor
+      if (remainingInBlock > 25) {
+        return { sliceStart: start, sliceEnd: Math.min(totalSec, start + 25) };
+      }
+    }
+    // Otherwise (near the end of a block, <10s left), preview up to 25s forward across the transition
+    const sliceLen = Math.min(25, Math.max(8, totalSec - start));
+    return { sliceStart: start, sliceEnd: Math.min(totalSec, start + sliceLen) };
+  };
+
+  const buildSliceCompositionPlan = (sliceStart, sliceEnd) => {
+    const metrics = getTimelineBlockMetrics();
+    const analysis = studioState.localAnalysis;
+    const profile = studioState.studyProfile;
+    const isGlobalInstrumental = studio.vocalMode?.value === "instrumental";
+    const singer = typeof vocalistPhrase === "function" ? vocalistPhrase() : "expressive vocals";
+    const lang = studioState.lyricsDraftedLanguage || studio.language?.value || "English";
+    const tempoTag = analysis?.tempo ? `${analysis.tempo} BPM` : null;
+    const globalCues = (profile?.analyzedTags || [])
+      .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
+      .slice(0, 4);
+    const fxCues = (studioState.fxFingerprint?.fxTags || []).slice(0, 5);
+    const bedList = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments)
+      ? studioState.bedInstruments
+      : [];
+
+    const chunks = [];
+    metrics.forEach((m, idx) => {
+      const section = studioState.sections[idx];
+      if (!section) return;
+      const segStart = Math.max(m.start, sliceStart);
+      const segEnd = Math.min(m.end, sliceEnd);
+      const segDur = segEnd - segStart;
+      if (segDur < 2.5) return;
+
+      const isSectionInstrumental = isGlobalInstrumental
+        || section.role === "intro"
+        || section.role === "outro"
+        || section.role === "solo"
+        || !(section.lyrics || "").trim();
+
+      const styles = new Set();
+      if (tempoTag && section.role !== "slower") styles.add(tempoTag);
+      globalCues.forEach((cue) => styles.add(cue));
+      fxCues.forEach((cue) => styles.add(cue));
+      bedList.forEach((inst) => styles.add(inst));
+      (section.instruments || []).forEach((inst) => styles.add(inst));
+      if (section.carryForward) styles.add(section.carryForward);
+      if (!isSectionInstrumental) {
+        styles.add(`${lang} ${singer}`);
+        styles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
+      } else {
+        styles.add("strictly instrumental");
+      }
+      (section.positiveStyles || []).forEach((tag) => styles.add(tag));
+
+      const negative = new Set(section.negativeStyles || []);
+      if (isSectionInstrumental) {
+        negative.add("vocals");
+        negative.add("singing");
+        negative.add("spoken word");
+      }
+
+      let text = "";
+      if (!isSectionInstrumental) {
+        const lines = (section.lyrics || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const fraction = Math.max(0.2, Math.min(1, segDur / Math.max(1, m.duration || section.duration || segDur)));
+        const takeCount = Math.max(1, Math.round(lines.length * fraction));
+        text = `[${section.name}]\n${lines.slice(0, takeCount).join("\n")}`;
+      } else if (section.role === "solo") {
+        text = `{${section.name}}`;
+      }
+
+      chunks.push({
+        text,
+        duration_ms: Math.max(3000, Math.round(segDur * 1000)),
+        positive_styles: [...styles].slice(0, 50),
+        negative_styles: [...negative].slice(0, 50),
+        context_adherence: "high",
+      });
+    });
+
+    return chunks.length ? { chunks } : null;
+  };
+
   const buildSlicePrompt = (sliceStart, sliceEnd) => {
     const metrics = getTimelineBlockMetrics();
     const overlapping = metrics
-      .map((m, idx) => ({ ...m, section: studioState.sections[idx] }))
-      .filter((m) => m.section && m.end > sliceStart && m.start < sliceEnd);
+      .map((m, idx) => ({ ...m, section: studioState.sections[idx], segDur: Math.min(m.end, sliceEnd) - Math.max(m.start, sliceStart) }))
+      .filter((m) => m.section && m.segDur >= 2.5);
     const bedList = studioState.bedLayerEnabled ? studioState.bedInstruments : [];
-    const instSet = new Set([...selectedInstruments(), ...bedList]);
+    const instSet = new Set([...bedList]);
     overlapping.forEach((o) => (o.section.instruments || []).forEach((i) => instSet.add(i)));
-    const sliceLyrics = overlapping
+    if (!instSet.size) selectedInstruments().forEach((i) => instSet.add(i));
+    const vocalOverlapping = overlapping.filter(
+      (o) => o.section.role !== "intro" && o.section.role !== "outro" && o.section.role !== "solo" && (o.section.lyrics || "").trim(),
+    );
+    const sliceLyrics = vocalOverlapping
       .map((o) => (o.section.lyrics || "").trim())
       .filter(Boolean)
       .join("\n");
     const lang = studioState.lyricsDraftedLanguage || studio.language?.value || "English";
     const voiceMode = studio.vocalMode?.value || "instrumental";
+    const isSliceInstrumental = voiceMode === "instrumental" || vocalOverlapping.length === 0;
     const singer = typeof vocalistPhrase === "function" ? vocalistPhrase() : "expressive vocals";
     const theme = (studio.theme?.value || "").trim() || "an atmospheric original studio track";
     const sectionDesc = overlapping
       .map((o) => `${o.section.name} (${o.section.role}${o.section.positiveStyles?.length ? `, ${o.section.positiveStyles.join(", ")}` : ""})`)
       .join(" -> ");
-    const sliceVocalCues = overlapping
+    const sliceVocalCues = vocalOverlapping
       .map((o) => (typeof window.describeSectionVocal === "function" ? window.describeSectionVocal(o.section) : ""))
       .filter(Boolean);
-    const vocalLine = voiceMode === "instrumental"
-      ? "Make this preview fully instrumental with no vocals."
-      : sliceLyrics
-        ? `Sing in ${lang} with ${singer}${sliceVocalCues.length ? ` (${sliceVocalCues[0]})` : ""} using these lyrics:\n${sliceLyrics}`
-        : `Sing in ${lang} with ${singer}${sliceVocalCues.length ? ` (${sliceVocalCues[0]})` : ""} fitting the scene: ${theme}.`;
+    const vocalLine = isSliceInstrumental
+      ? "Make this preview strictly instrumental with no vocals or singing."
+      : `Sing in ${lang} with ${singer}${sliceVocalCues.length ? ` (${sliceVocalCues[0]})` : ""} using these lyrics:\n${sliceLyrics}`;
     return [
-      `Render a cohesive ${Math.round(sliceEnd - sliceStart)}-second studio preview focusing on: ${sectionDesc || "main section"}.`,
+      `Render a cohesive ${Math.round(sliceEnd - sliceStart)}-second studio preview starting strictly at: ${sectionDesc || "current section"}.`,
       `Scene & mood: ${theme}.`,
       instSet.size ? `Instruments & textures: ${[...instSet].join(", ")}.` : "",
       bedList.length ? `Continuous full-track foundation layer: ${bedList.join(", ")}.` : "",
@@ -11421,15 +11518,21 @@ function initArrangementExtras() {
       );
 
       if (canCloudPreview) {
-        const sliceLen = Math.min(25, Math.max(15, total));
-        const sliceStart = Math.max(0, Math.min(playheadSec, Math.max(0, total - sliceLen)));
-        const sliceEnd = Math.min(total, sliceStart + sliceLen);
+        const { sliceStart, sliceEnd } = computePreviewSliceBounds(playheadSec, total);
+        const sliceDurSec = Math.max(3, Math.round(sliceEnd - sliceStart));
+        const slicePlan = provider === "elevenlabs" ? buildSliceCompositionPlan(sliceStart, sliceEnd) : null;
+        const sliceLyricsOnly = slicePlan
+          ? slicePlan.chunks.map((c) => c.text).filter(Boolean).join("\n\n")
+          : "";
+        const sliceIsInstrumental = slicePlan
+          ? slicePlan.chunks.every((c) => !c.text)
+          : studio.vocalMode?.value === "instrumental";
         playheadSec = sliceStart;
         isRendering = true;
         setTransportButtonUi();
         updatePlayheadVisuals(true);
         updatePreviewRangeOverlay("rendering", sliceStart, sliceEnd);
-        if (statusEl) statusEl.textContent = `Rendering ${Math.round(sliceEnd - sliceStart)}s AI preview (${formatPadClock(sliceStart)}–${formatPadClock(sliceEnd)})…`;
+        if (statusEl) statusEl.textContent = `Rendering ${sliceDurSec}s AI preview (${formatPadClock(sliceStart)}–${formatPadClock(sliceEnd)})…`;
 
         try {
           const res = await fetch("/api/generate", {
@@ -11441,12 +11544,15 @@ function initArrangementExtras() {
             body: JSON.stringify({
               provider,
               prompt: buildSlicePrompt(sliceStart, sliceEnd),
+              compositionPlan: slicePlan,
               durationMs: Math.round((sliceEnd - sliceStart) * 1000),
-              vocalMode: studio.vocalMode?.value || "instrumental",
+              vocalMode: sliceIsInstrumental ? "instrumental" : (studio.vocalMode?.value || "generated"),
               vocalistGender: studio.vocalistGender?.value || "any",
               lyricLanguage: studioState.lyricsDraftedLanguage || studio.language?.value || "English",
-              lyrics: (studio.lyrics?.value || "").trim(),
-              forceInstrumental: studio.vocalMode?.value === "instrumental",
+              lyrics: sliceLyricsOnly,
+              forceInstrumental: sliceIsInstrumental,
+              referenceSongId: provider === "elevenlabs" && studioState.referenceSongId ? studioState.referenceSongId : undefined,
+              referenceMatchStrength: provider === "elevenlabs" ? (studioState.referenceMatchStrength || "high") : "off",
             }),
           });
           const payload = await res.json().catch(() => ({}));

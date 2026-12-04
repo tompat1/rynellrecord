@@ -1625,14 +1625,14 @@ export default {
           fallback = isReese
             ? {
                 label: pitchHz ? `${Math.round(pitchHz)} Hz Reese Bass` : "Scanned Reese Bass",
-                promptValue: `massive detuned Alpha Juno Reese bassline modeled on "${filename}" with ${pitchHz ? `${Math.round(pitchHz)} Hz` : "colossal"} sub weight and warm harmonic growl`,
+                promptValue: `massive detuned Alpha Juno Reese bassline with ${pitchHz ? `${Math.round(pitchHz)} Hz` : "colossal"} sub weight and warm harmonic growl`,
                 category: "bass",
                 recommendBed: true,
                 summary: `Heavy low-end dominance (${Math.round(subRatio * 100)}% sub) with rich mid harmonics — mapped to a sweeping Reese sub-bass base.`,
               }
             : {
                 label: pitchHz ? `${Math.round(pitchHz)} Hz TR-808 Sub` : "Scanned TR-808 Sub",
-                promptValue: `seismic sub-heavy Roland TR-808 808 bass modeled on "${filename}" with chest-rattling ${pitchHz ? `${Math.round(pitchHz)} Hz` : "35 Hz"} sine weight and warm saturation`,
+                promptValue: `seismic sub-heavy Roland TR-808 808 bass with chest-rattling ${pitchHz ? `${Math.round(pitchHz)} Hz` : "35 Hz"} sine weight and warm saturation`,
                 category: "bass",
                 recommendBed: true,
                 summary: `Pure seismic sub energy (${Math.round(subRatio * 100)}% sub) — mapped to a dead-center TR-808 sub-bass base.`,
@@ -1640,7 +1640,7 @@ export default {
         } else if (crest >= 6.5 && subRatio >= 0.22) {
           fallback = {
             label: "Scanned 808/909 Groove",
-            promptValue: `punchy analog Roland TR-808 and TR-909 electronic drum kit modeled on "${filename}" with tight transients and deep sub kick`,
+            promptValue: "punchy analog Roland TR-808 and TR-909 electronic drum kit with tight transients and deep sub kick",
             category: "drums",
             recommendBed: true,
             summary: `Sharp percussive transients (crest ${crest.toFixed(1)}) with strong low punch — mapped to an analog 808/909 drum base.`,
@@ -1648,7 +1648,7 @@ export default {
         } else if (highRatio >= 0.34 && crest < 4.5) {
           fallback = {
             label: "Scanned Shimmer Pad",
-            promptValue: `ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad modeled on "${filename}" with airy high-end harmonics`,
+            promptValue: "ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad with airy high-end harmonics",
             category: "pad",
             recommendBed: true,
             summary: `Airy upper spectrum (${Math.round(highRatio * 100)}% highs) and smooth sustain — mapped to a wide shimmer pad layer.`,
@@ -1656,7 +1656,7 @@ export default {
         } else if (zcr >= 0.11 && midRatio >= 0.3) {
           fallback = {
             label: "Scanned Acid / Fuzz Synth",
-            promptValue: `squelchy high-resonance Roland TB-303 acid synth and gritty overdrive texture modeled on "${filename}"`,
+            promptValue: "squelchy high-resonance Roland TB-303 acid synth and gritty overdrive texture",
             category: "synth",
             recommendBed: false,
             summary: `Biting mid-high harmonic edge — mapped to a resonant TB-303 / overdrive synth lead.`,
@@ -1664,7 +1664,7 @@ export default {
         } else if (crest < 4.2) {
           fallback = {
             label: "Scanned Juno-106 Pad",
-            promptValue: `lush warm Roland Juno-106 analog chorus pad modeled on "${filename}" with gentle tape warmth and rich mid body`,
+            promptValue: "lush warm Roland Juno-106 analog chorus pad with gentle tape warmth and rich mid body",
             category: "pad",
             recommendBed: true,
             summary: `Smooth sustained envelope with warm mid body — mapped to a Juno-106 analog pad base.`,
@@ -1672,7 +1672,7 @@ export default {
         } else {
           fallback = {
             label: "Scanned Moog / Prophet Lead",
-            promptValue: `thick analog Moog Sub 37 and Sequential Prophet-5 synth voice modeled on "${filename}" with punchy filter envelope`,
+            promptValue: "thick analog Moog Sub 37 and Sequential Prophet-5 synth voice with punchy filter envelope",
             category: "synth",
             recommendBed: false,
             summary: `Balanced melodic punch — mapped to a classic analog Moog / Prophet synth base.`,
@@ -1686,11 +1686,11 @@ export default {
                 {
                   role: "system",
                   content:
-                    "You are an expert synth sound designer. Given acoustic measurements of an audio snippet, return ONLY valid JSON with keys: \"label\" (2-4 word instrument/effect name), \"promptValue\" (10-20 word production-grade instrument/effect prompt mentioning the closest classic synth/hardware like TR-808, Reese, Moog Sub 37, TB-303, Juno-106, JP-8000 Supersaw, DX7, Prophet-5, OB-Xa Shimmer, or Big Muff Fuzz), \"category\" (one of bass, synth, pad, drums, guitar, effect), \"recommendBed\" (boolean, true if great as a continuous full-track foundation), and \"summary\" (1 short sentence).",
+                    "You are an expert synth sound designer. Given acoustic measurements of an audio snippet, return ONLY valid JSON with keys: \"label\" (2-4 word instrument/effect name), \"promptValue\" (10-20 word production-grade instrument/effect prompt mentioning the closest classic synth/hardware like TR-808, Reese, Moog Sub 37, TB-303, Juno-106, JP-8000 Supersaw, DX7, Prophet-5, OB-Xa Shimmer, or Big Muff Fuzz), \"category\" (one of bass, synth, pad, drums, guitar, effect), \"recommendBed\" (boolean, true if great as a continuous full-track foundation), and \"summary\" (1 short sentence). Never mention artist names, song titles, or filenames.",
                 },
                 {
                   role: "user",
-                  content: `Snippet: "${filename}" (${durationSec.toFixed(1)}s). Spectral balance: sub(<120Hz)=${Math.round(subRatio * 100)}%, mid=${Math.round(midRatio * 100)}%, high(>3.2kHz)=${Math.round(highRatio * 100)}%. Crest factor=${crest.toFixed(1)}, ZCR=${zcr.toFixed(3)}, fundamental=${pitchHz ? `${Math.round(pitchHz)} Hz` : "unpitched"}. Baseline match: ${fallback.label}.`,
+                  content: `Duration: ${durationSec.toFixed(1)}s. Spectral balance: sub(<120Hz)=${Math.round(subRatio * 100)}%, mid=${Math.round(midRatio * 100)}%, high(>3.2kHz)=${Math.round(highRatio * 100)}%. Crest factor=${crest.toFixed(1)}, ZCR=${zcr.toFixed(3)}, fundamental=${pitchHz ? `${Math.round(pitchHz)} Hz` : "unpitched"}. Baseline match: ${fallback.label}.`,
                 },
               ],
               maxTokens: 200,
@@ -1907,7 +1907,6 @@ export default {
               theme ? `Scene/mood: ${theme}` : "",
               instruments.length ? `Instruments: ${instruments.join(", ")}` : "",
               `Vocals: ${vocalMode}${vocalMode !== "instrumental" ? ` (${language})` : ""}`,
-              sourceName ? `Inspired by clip: ${sourceName}` : "",
               currentTitle ? `Do NOT repeat or closely copy this previous title: "${currentTitle}"` : "",
             ].filter(Boolean);
             const completion = await runWorkersText(env, {
@@ -1915,7 +1914,7 @@ export default {
                 {
                   role: "system",
                   content:
-                    "You name original music compositions for an independent studio app called Recorder. Return ONLY the song title (2 to 4 evocative words, no quotes, no explanation, no numbering, no punctuation at the end).",
+                    "You name original music compositions for an independent studio app called Recorder. Return ONLY the song title (2 to 4 evocative words, no quotes, no explanation, no numbering, no punctuation at the end). Never reference real artists or copyrighted song titles.",
                 },
                 {
                   role: "user",
