@@ -7103,6 +7103,113 @@ body.is-drag-deleting * {
   color: var(--muted);
 }
 
+/* Lyrics Directive Orange Highlight Backdrop & Autocomplete Menu */
+.lyrics-editor-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+.lyrics-highlight-backdrop {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  color: var(--ink);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  box-sizing: border-box;
+  z-index: 1;
+}
+.lyrics-editor-wrap textarea.has-directive-overlay {
+  position: relative;
+  z-index: 2;
+  background: transparent !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--ink);
+}
+.lyrics-editor-wrap textarea.has-directive-overlay::placeholder {
+  color: var(--muted);
+  -webkit-text-fill-color: var(--muted);
+}
+.lyrics-editor-wrap textarea.has-directive-overlay::selection {
+  background: rgba(255, 116, 46, 0.32);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.lyric-hl-directive {
+  color: var(--accent);
+  background: rgba(255, 116, 46, 0.16);
+  border-radius: 4px;
+  font-weight: 700;
+}
+.lyric-hl-emphasis {
+  color: var(--accent);
+  font-weight: 700;
+}
+.lyric-hl-section {
+  color: var(--teal);
+  font-weight: 600;
+}
+.lyric-autocomplete-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 90;
+  max-width: 440px;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 116, 46, 0.42);
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lyric-autocomplete-menu[hidden] {
+  display: none !important;
+}
+.lyric-ac-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast);
+}
+.lyric-ac-item:hover,
+.lyric-ac-item.is-active {
+  background: rgba(255, 116, 46, 0.16);
+}
+.lyric-ac-token {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 116, 46, 0.16);
+  color: var(--accent);
+  font: 700 11.5px var(--font-mono);
+  white-space: nowrap;
+}
+.lyric-ac-desc {
+  font: 400 12px/1.3 var(--font-ui);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Studio Engine Branding Pillars */
 .engine-pillars {
   display: grid;

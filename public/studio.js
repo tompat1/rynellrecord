@@ -1313,9 +1313,13 @@ const LYRIC_DIRECTIVE_STYLES = {
     "loud raw shouted and screamed vocal delivery",
     "fierce aggressive belting and high-intensity scream",
   ],
+  whisper: [
+    "intimate close-mic whispered vocals",
+    "soft breathy hushed whisper delivery",
+  ],
 };
 
-const LYRIC_DIRECTIVE_TOKEN_RE = /(?<!\*)\*(midtempo|allband|duet|shout|\/)\*(?!\*)/gi;
+const LYRIC_DIRECTIVE_TOKEN_RE = /(?<!\*)\*(midtempo|allband|duet|shout|whisper|\/)\*(?!\*)/gi;
 
 function stripLyricDirectivesForDisplay(rawText) {
   return String(rawText || "")

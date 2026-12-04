@@ -2723,7 +2723,215 @@ function initRenderCreditsPanel() {
   refreshRenderCredits();
 }
 
+function initLyricsDirectiveEditor() {
+  const DIRECTIVES = [
+    { token: "*midtempo*", desc: "Steady midtempo groove & vocal pacing", cursorOffset: 0 },
+    { token: "*allband*", desc: "Full-band unison / gang vocals", cursorOffset: 0 },
+    { token: "*duet*", desc: "Male & female harmony duet", cursorOffset: 0 },
+    { token: "*shout*", desc: "Loud shouted / screamed delivery", cursorOffset: 0 },
+    { token: "*whisper*", desc: "Soft intimate whispered delivery", cursorOffset: 0 },
+    { token: "*/*", desc: "Reset back to default voice", cursorOffset: 0 },
+    { token: "**words**", insert: "****", desc: "Louder belted emphasis on specific words", cursorOffset: -2 },
+  ];
+
+  const escapeForBackdrop = (str) => String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+  const highlightLyricsHtml = (raw) => {
+    const escaped = escapeForBackdrop(raw);
+    const highlighted = escaped
+      .replace(/^(\[[^\]\n]+\])/gm, '<span class="lyric-hl-section">$1</span>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<span class="lyric-hl-emphasis">**$1**</span>')
+      .replace(/(?<!\*)\*(midtempo|allband|duet|shout|whisper|\/)\*(?!\*)/gi, '<span class="lyric-hl-directive">*$1*</span>');
+    // Trailing newline keeps final empty line height identical to textarea
+    return highlighted.endsWith("\n") ? `${highlighted} ` : highlighted;
+  };
+
+  const attachEditor = (textarea) => {
+    if (!textarea || textarea.dataset.directiveEditorBound === "1") return;
+    textarea.dataset.directiveEditorBound = "1";
+
+    const wrap = document.createElement("div");
+    wrap.className = "lyrics-editor-wrap";
+    textarea.parentNode.insertBefore(wrap, textarea);
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "lyrics-highlight-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+
+    const menu = document.createElement("div");
+    menu.className = "lyric-autocomplete-menu";
+    menu.setAttribute("role", "listbox");
+    menu.hidden = true;
+
+    wrap.append(backdrop, textarea, menu);
+    textarea.classList.add("has-directive-overlay");
+
+    const syncTypography = () => {
+      const cs = window.getComputedStyle(textarea);
+      backdrop.style.font = cs.font;
+      backdrop.style.fontFamily = cs.fontFamily;
+      backdrop.style.fontSize = cs.fontSize;
+      backdrop.style.fontWeight = cs.fontWeight;
+      backdrop.style.lineHeight = cs.lineHeight;
+      backdrop.style.letterSpacing = cs.letterSpacing;
+      backdrop.style.padding = cs.padding;
+      backdrop.style.borderRadius = cs.borderRadius;
+    };
+
+    const syncBackdrop = () => {
+      backdrop.innerHTML = highlightLyricsHtml(textarea.value);
+      backdrop.scrollTop = textarea.scrollTop;
+      backdrop.scrollLeft = textarea.scrollLeft;
+    };
+
+    // Intercept programmatic textarea.value = ... so highlights always stay in sync
+    const protoDesc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    if (protoDesc?.get && protoDesc?.set) {
+      Object.defineProperty(textarea, "value", {
+        get() {
+          return protoDesc.get.call(this);
+        },
+        set(next) {
+          protoDesc.set.call(this, next);
+          syncBackdrop();
+        },
+        configurable: true,
+      });
+    }
+
+    let matches = [];
+    let activeIdx = 0;
+    let triggerStart = -1;
+
+    const closeMenu = () => {
+      menu.hidden = true;
+      matches = [];
+      triggerStart = -1;
+    };
+
+    const applyDirective = (item) => {
+      if (!item || triggerStart < 0) return;
+      const val = textarea.value;
+      const caret = textarea.selectionStart ?? val.length;
+      const insertText = item.insert || item.token;
+      const before = val.slice(0, triggerStart);
+      const after = val.slice(caret);
+      const needsSpace = !item.insert && after && !/^[\s\n]/.test(after) ? " " : "";
+      textarea.value = `${before}${insertText}${needsSpace}${after}`;
+      const nextPos = triggerStart + insertText.length + (item.cursorOffset || 0) + needsSpace.length;
+      textarea.focus();
+      textarea.setSelectionRange(nextPos, nextPos);
+      closeMenu();
+      syncBackdrop();
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    const renderMenu = () => {
+      if (!matches.length) {
+        closeMenu();
+        return;
+      }
+      menu.replaceChildren(...matches.map((item, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `lyric-ac-item${idx === activeIdx ? " is-active" : ""}`;
+        btn.setAttribute("role", "option");
+        btn.setAttribute("aria-selected", String(idx === activeIdx));
+        const tok = document.createElement("span");
+        tok.className = "lyric-ac-token";
+        tok.textContent = item.token;
+        const desc = document.createElement("span");
+        desc.className = "lyric-ac-desc";
+        desc.textContent = item.desc;
+        btn.append(tok, desc);
+        btn.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          applyDirective(item);
+        });
+        return btn;
+      }));
+      menu.hidden = false;
+    };
+
+    const checkAutocomplete = () => {
+      const caret = textarea.selectionStart ?? 0;
+      const selEnd = textarea.selectionEnd ?? caret;
+      if (selEnd !== caret) {
+        closeMenu();
+        return;
+      }
+      const beforeCaret = textarea.value.slice(0, caret);
+      const m = beforeCaret.match(/(?:^|[\s\n])(\*\*?[a-z/]{0,12})$/i);
+      if (!m) {
+        closeMenu();
+        return;
+      }
+      const query = m[1].toLowerCase();
+      triggerStart = caret - m[1].length;
+      matches = DIRECTIVES.filter((d) => {
+        const tok = d.token.toLowerCase();
+        if (query === "*") return true;
+        if (query === "**") return tok.startsWith("**");
+        return tok.startsWith(query);
+      });
+      activeIdx = 0;
+      renderMenu();
+    };
+
+    textarea.addEventListener("input", () => {
+      syncBackdrop();
+      checkAutocomplete();
+    });
+    textarea.addEventListener("scroll", () => {
+      backdrop.scrollTop = textarea.scrollTop;
+      backdrop.scrollLeft = textarea.scrollLeft;
+    });
+    textarea.addEventListener("keydown", (event) => {
+      if (menu.hidden || !matches.length) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        activeIdx = (activeIdx + 1) % matches.length;
+        renderMenu();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        activeIdx = (activeIdx - 1 + matches.length) % matches.length;
+        renderMenu();
+      } else if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        applyDirective(matches[activeIdx]);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu();
+      }
+    });
+    textarea.addEventListener("blur", () => {
+      window.setTimeout(closeMenu, 120);
+    });
+    textarea.addEventListener("focus", () => {
+      syncTypography();
+      syncBackdrop();
+    });
+
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => {
+        syncTypography();
+        syncBackdrop();
+      }).observe(textarea);
+    }
+
+    syncTypography();
+    syncBackdrop();
+  };
+
+  attachEditor(document.querySelector("#trackLyrics"));
+  attachEditor(document.querySelector("#sectionLyricsInput"));
+}
+
 initComposeStarterPanel();
+initLyricsDirectiveEditor();
 initRenderCreditsPanel();
 initCarryForwardPills();
 initArrangementExtras();
