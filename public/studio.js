@@ -229,6 +229,8 @@ const studioState = {
   referenceMatchStrength: "high",
   fxFingerprint: null,
   extractedStems: [],
+  latestSongId: "",
+  renderedBaselineSections: [],
 };
 
 const PX_PER_SECOND = 5.5;
@@ -2097,6 +2099,84 @@ function importPlanToArrangement(plan) {
   syncLyricsBoxFromArrangement();
   renderArrangementSuite();
   return true;
+}
+
+function sectionEditSignature(section) {
+  if (!section) return "";
+  return JSON.stringify({
+    name: String(section.name || "").trim(),
+    role: String(section.role || ""),
+    duration: Math.round(Number(section.duration) || 0),
+    carryForward: String(section.carryForward || ""),
+    instruments: Array.isArray(section.instruments) ? [...section.instruments].sort() : [],
+    positiveStyles: Array.isArray(section.positiveStyles) ? [...section.positiveStyles].sort() : [],
+    negativeStyles: Array.isArray(section.negativeStyles) ? [...section.negativeStyles].sort() : [],
+    lyrics: String(section.lyrics || "").trim(),
+    vocalDirection: section.vocalDirection || null,
+  });
+}
+
+function snapshotRenderedBaseline(sections) {
+  let cursorMs = 0;
+  return (sections || []).map((section) => {
+    const durMs = Math.max(3000, Math.round((Number(section.duration) || 12) * 1000));
+    const entry = {
+      id: section.id,
+      sig: sectionEditSignature(section),
+      startMs: cursorMs,
+      endMs: cursorMs + durMs,
+    };
+    cursorMs += durMs;
+    return entry;
+  });
+}
+
+function buildSurgicalInpaintingPlan() {
+  const hasSourceAudio = Boolean(studioState.latestSongId || studioState.latestMediaId);
+  const baseline = Array.isArray(studioState.renderedBaselineSections) ? studioState.renderedBaselineSections : [];
+  if (!hasSourceAudio || !baseline.length || !studioState.sections.length) return null;
+
+  const fullPlan = buildTimelineCompositionPlan();
+  if (!fullPlan?.chunks?.length || fullPlan.chunks.length !== studioState.sections.length) return null;
+
+  const baselineById = new Map(baseline.map((item) => [item.id, item]));
+  const songRefId = studioState.latestSongId || "__HYDRATE__";
+  const chunks = [];
+  let keptCount = 0;
+  let editedCount = 0;
+
+  studioState.sections.forEach((section, idx) => {
+    const base = baselineById.get(section.id);
+    const unchanged = Boolean(base && base.sig === sectionEditSignature(section) && base.endMs > base.startMs);
+    if (unchanged) {
+      keptCount += 1;
+      const prev = chunks[chunks.length - 1];
+      // Merge adjacent contiguous untouched audio slices into one seamless Audio Reference Chunk
+      if (prev && prev.song_id === songRefId && prev.range && prev.range.end_ms === base.startMs) {
+        prev.range.end_ms = base.endMs;
+      } else {
+        chunks.push({
+          song_id: songRefId,
+          range: { start_ms: base.startMs, end_ms: base.endMs },
+        });
+      }
+    } else {
+      editedCount += 1;
+      chunks.push(fullPlan.chunks[idx]);
+    }
+  });
+
+  // Also detect pure deletions/reorders where every remaining block matched baseline
+  const structuralChange = baseline.length !== studioState.sections.length
+    || baseline.some((b, i) => studioState.sections[i]?.id !== b.id);
+
+  if (keptCount === 0 || (editedCount === 0 && !structuralChange)) return null;
+  return {
+    inpaintPlan: { chunks },
+    fallbackPlan: fullPlan,
+    keptCount,
+    editedCount,
+  };
 }
 
 function buildTimelineCompositionPlan() {
@@ -4516,6 +4596,8 @@ async function saveCurrentProject(silent = false) {
         localAnalysis: studioState.localAnalysis,
         compositionPlan: studioState.compositionPlan,
         latestMediaId: studioState.latestMediaId,
+        latestSongId: studioState.latestSongId || "",
+        renderedSections: studioState.renderedBaselineSections || [],
         latestProvider: studioState.latestProvider,
         latestSummary: studioState.latestSummary,
       }),
@@ -4629,6 +4711,10 @@ async function loadSavedProject(projectId) {
     }
 
     studioState.latestMediaId = project.latestMediaId || null;
+    studioState.latestSongId = project.latestSongId || "";
+    studioState.renderedBaselineSections = Array.isArray(project.renderedSections) && project.renderedSections.length
+      ? project.renderedSections
+      : (project.latestMediaId ? snapshotRenderedBaseline(studioState.sections) : []);
     studioState.latestProvider = project.latestProvider || "";
     studioState.latestSummary = project.latestSummary || "";
     if (project.latestMediaUrl) {
@@ -4661,6 +4747,8 @@ async function loadSavedProject(projectId) {
 function resetNewProject() {
   studioState.currentProjectId = null;
   studioState.latestMediaId = null;
+  studioState.latestSongId = "";
+  studioState.renderedBaselineSections = [];
   studioState.latestBlob = null;
   studioState.latestProvider = "";
   studioState.latestSummary = "";
@@ -4755,7 +4843,11 @@ async function generateCloudTrack(provider = "elevenlabs") {
     || studioState.arrangementFromPlan
     || hasSectionLyrics
   );
-  setGenerationState("busy", `${meta.name} is arranging your composition and rendering audio…`);
+  const surgicalInpaint = useDirectTimelinePlan ? buildSurgicalInpaintingPlan() : null;
+  const busyStatusText = surgicalInpaint
+    ? `${meta.name} is inpainting ${surgicalInpaint.editedCount} edited block${surgicalInpaint.editedCount === 1 ? "" : "s"} while keeping ${surgicalInpaint.keptCount} original blocks intact…`
+    : `${meta.name} is arranging your composition and rendering audio…`;
+  setGenerationState("busy", busyStatusText);
   studio.generate.textContent = meta.busy;
   const previewCompositionPlan = isEleven && !useDirectTimelinePlan
     ? window.getTimelinePreviewCompositionPlan?.()
@@ -4779,10 +4871,14 @@ async function generateCloudTrack(provider = "elevenlabs") {
       lyricLanguage: studioState.lyricsDraftedLanguage || studio.language.value || "English",
       durationMs: (totalArrangementSeconds() || Number(studio.duration.value)) * 1000,
       forceInstrumental: studio.vocalMode.value === "instrumental",
-      compositionPlan: useDirectTimelinePlan ? buildTimelineCompositionPlan() : null,
+      compositionPlan: surgicalInpaint
+        ? surgicalInpaint.inpaintPlan
+        : (useDirectTimelinePlan ? buildTimelineCompositionPlan() : null),
+      fallbackCompositionPlan: surgicalInpaint ? surgicalInpaint.fallbackPlan : null,
+      inpaintSourceMediaId: surgicalInpaint && studioState.latestMediaId ? studioState.latestMediaId : undefined,
       sourceCompositionPlan: isEleven ? (previewCompositionPlan || studioState.compositionPlan) : null,
-      referenceSongId: isEleven && studioState.referenceSongId ? studioState.referenceSongId : undefined,
-      referenceMatchStrength: isEleven ? (studioState.referenceMatchStrength || "high") : "off",
+      referenceSongId: isEleven && !surgicalInpaint && studioState.referenceSongId ? studioState.referenceSongId : undefined,
+      referenceMatchStrength: isEleven && !surgicalInpaint ? (studioState.referenceMatchStrength || "high") : "off",
       referenceStartMs: 0,
       referenceEndMs: Math.max(3000, Math.min(30000, Math.round(((studioState.selectionEnd || 30) - (studioState.selectionStart || 0)) * 1000))),
     }),
@@ -4808,7 +4904,15 @@ async function generateCloudTrack(provider = "elevenlabs") {
     }
     if ((payload.mimeType || "").includes("wav")) ext = "wav";
     mediaId = payload.mediaId || null;
-    if (payload.referenceFallbackNote) {
+    if (isEleven) {
+      if (payload.songId) studioState.latestSongId = payload.songId;
+      studioState.renderedBaselineSections = snapshotRenderedBaseline(studioState.sections);
+    }
+    if (payload.inpainted && surgicalInpaint) {
+      studioToast(`Inpainted ${surgicalInpaint.editedCount} edited block${surgicalInpaint.editedCount === 1 ? "" : "s"} — kept ${surgicalInpaint.keptCount} original blocks untouched.`);
+    } else if (payload.inpaintFallbackNote) {
+      studioToast(payload.inpaintFallbackNote);
+    } else if (payload.referenceFallbackNote) {
       studioToast(payload.referenceFallbackNote);
     } else if (payload.audioReferenceUsed) {
       studioToast("Rendered with live Audio Reference conditioning + Deep FX Fingerprint.");

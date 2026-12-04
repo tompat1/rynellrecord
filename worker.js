@@ -428,6 +428,24 @@ function sanitizeCompositionPlan(rawPlan) {
 
   for (const item of rawChunks.slice(0, 30)) {
     if (!item || typeof item !== "object") continue;
+
+    // Audio Reference Chunk for Music v2.5 Inpainting: keeps exact original audio slice untouched!
+    if (typeof item.song_id === "string" && item.song_id.trim() && item.range && typeof item.range === "object") {
+      const startMs = Math.max(0, Math.round(Number(item.range.start_ms) || 0));
+      const endMs = Math.max(startMs + 1000, Math.round(Number(item.range.end_ms) || startMs + 3000));
+      const sliceDur = endMs - startMs;
+      if (totalMs + sliceDur > 600000) break;
+      totalMs += sliceDur;
+      chunks.push({
+        song_id: item.song_id.trim().slice(0, 120),
+        range: {
+          start_ms: startMs,
+          end_ms: endMs,
+        },
+      });
+      continue;
+    }
+
     const durationMs = Math.max(3000, Math.min(120000, Math.round(Number(item.duration_ms) || 15000)));
     if (totalMs + durationMs > 600000) break;
     totalMs += durationMs;
@@ -561,6 +579,23 @@ async function storeMediaBytes(db, bytes, filename, mimeType) {
   };
 }
 
+async function loadMediaBytes(db, mediaId) {
+  const meta = await db.prepare(
+    "SELECT id, filename, mime_type, size_bytes, chunk_count FROM media_files WHERE id = ?"
+  ).bind(mediaId).first();
+  if (!meta) return null;
+  const { results } = await db.prepare(
+    "SELECT data FROM media_chunks WHERE media_id = ? ORDER BY chunk_index ASC"
+  ).bind(mediaId).all();
+  const parts = (results || []).map((row) => {
+    if (row.data instanceof Uint8Array) return row.data;
+    if (row.data instanceof ArrayBuffer) return new Uint8Array(row.data);
+    if (Array.isArray(row.data)) return new Uint8Array(row.data);
+    return new Uint8Array(0);
+  });
+  return { meta, bytes: concatBytes(parts) };
+}
+
 async function loadMediaResponse(db, mediaId, request) {
   const meta = await db.prepare(
     "SELECT id, filename, mime_type, size_bytes, chunk_count FROM media_files WHERE id = ?"
@@ -639,6 +674,8 @@ function serializeProjectRow(row) {
     compositionPlan: safeJsonParse(row.composition_plan_json, null),
     latestMediaId: row.latest_media_id || null,
     latestMediaUrl: row.latest_media_id ? `/api/media/${row.latest_media_id}` : null,
+    latestSongId: row.latest_song_id || "",
+    renderedSections: safeJsonParse(row.rendered_sections_json, []),
     latestProvider: row.latest_provider || "",
     latestSummary: row.latest_summary || "",
     createdAt: row.created_at,
@@ -717,6 +754,8 @@ async function ensureAuthTables(db) {
     "ALTER TABLE users ADD COLUMN avatar_media_id TEXT",
     "ALTER TABLE users ADD COLUMN theme_preference TEXT NOT NULL DEFAULT 'auto'",
     "ALTER TABLE library_tracks ADD COLUMN user_id TEXT",
+    "ALTER TABLE projects ADD COLUMN latest_song_id TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE projects ADD COLUMN rendered_sections_json TEXT",
   ];
   for (const sql of alterStatements) {
     try {
@@ -2347,6 +2386,7 @@ export default {
     if (pathname === "/api/projects" && request.method === "POST") {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
       try {
+        await ensureAuthTables(env.DB);
         const input = await request.json();
         const now = new Date().toISOString();
         const id = typeof input.id === "string" && input.id.trim() ? input.id.trim() : crypto.randomUUID();
@@ -2359,9 +2399,9 @@ export default {
             id, title, source_name, source_media_id, selection_start, selection_end,
             preserve_mode, theme, vocal_mode, vocalist_gender, lyric_language, lyrics,
             duration_sec, instruments_json, sections_json, local_analysis_json,
-            composition_plan_json, latest_media_id, latest_provider, latest_summary,
-            created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            composition_plan_json, latest_media_id, latest_song_id, rendered_sections_json,
+            latest_provider, latest_summary, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             source_name = excluded.source_name,
@@ -2380,6 +2420,8 @@ export default {
             local_analysis_json = excluded.local_analysis_json,
             composition_plan_json = excluded.composition_plan_json,
             latest_media_id = excluded.latest_media_id,
+            latest_song_id = excluded.latest_song_id,
+            rendered_sections_json = excluded.rendered_sections_json,
             latest_provider = excluded.latest_provider,
             latest_summary = excluded.latest_summary,
             updated_at = excluded.updated_at
@@ -2402,6 +2444,8 @@ export default {
           input.localAnalysis ? JSON.stringify(input.localAnalysis) : null,
           input.compositionPlan ? JSON.stringify(input.compositionPlan) : null,
           input.latestMediaId || null,
+          String(input.latestSongId || ""),
+          Array.isArray(input.renderedSections) && input.renderedSections.length ? JSON.stringify(input.renderedSections) : null,
           String(input.latestProvider || ""),
           String(input.latestSummary || ""),
           createdAt,
@@ -2917,6 +2961,46 @@ export default {
           compositionPlan = await planResponse.json();
         }
 
+        const fallbackPlan = sanitizeCompositionPlan(input.fallbackCompositionPlan);
+        const inpaintSourceMediaId = typeof input.inpaintSourceMediaId === "string" ? input.inpaintSourceMediaId.trim() : "";
+        let hasAudioRefChunks = Boolean(compositionPlan?.chunks?.some((c) => typeof c.song_id === "string" && c.song_id));
+        let inpainted = false;
+        let inpaintFallbackNote = "";
+
+        // Auto-hydrate song_id for older tracks stored in D1 that were rendered before store_for_inpainting: true
+        if (hasAudioRefChunks && compositionPlan.chunks.some((c) => c.song_id === "__HYDRATE__")) {
+          let hydratedSongId = "";
+          if (inpaintSourceMediaId && env.DB) {
+            try {
+              const loaded = await loadMediaBytes(env.DB, inpaintSourceMediaId);
+              if (loaded?.bytes?.byteLength) {
+                const upForm = new FormData();
+                upForm.append("file", new Blob([loaded.bytes], { type: loaded.meta.mime_type || "audio/mpeg" }), loaded.meta.filename || "source.mp3");
+                const upRes = await fetch(`${ELEVENLABS_ORIGIN}/music/upload`, {
+                  method: "POST",
+                  headers: { "xi-api-key": elevenKey },
+                  body: upForm,
+                });
+                if (upRes.ok) {
+                  const upData = await upRes.json().catch(() => ({}));
+                  hydratedSongId = String(upData?.song_id || "").trim();
+                }
+              }
+            } catch {
+              hydratedSongId = "";
+            }
+          }
+          if (hydratedSongId) {
+            compositionPlan = {
+              chunks: compositionPlan.chunks.map((c) => (c.song_id === "__HYDRATE__" ? { ...c, song_id: hydratedSongId } : c)),
+            };
+          } else if (fallbackPlan) {
+            compositionPlan = fallbackPlan;
+            hasAudioRefChunks = false;
+            inpaintFallbackNote = "Could not link previous audio for inpainting — rendered full arrangement.";
+          }
+        }
+
         const referenceSongId = typeof input.referenceSongId === "string" ? input.referenceSongId.trim().slice(0, 120) : "";
         const refStrength = ["low", "medium", "high", "xhigh"].includes(input.referenceMatchStrength)
           ? input.referenceMatchStrength
@@ -2927,14 +3011,38 @@ export default {
         const baseMusicBody = {
           composition_plan: compositionPlan,
           model_id: "music_v2_5",
-          store_for_inpainting: false,
+          store_for_inpainting: true,
           sign_with_c2pa: true,
         };
 
         let musicResponse;
         let audioReferenceUsed = false;
         let referenceFallbackNote = "";
-        if (referenceSongId && refStrength !== "off") {
+        if (hasAudioRefChunks) {
+          musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "xi-api-key": elevenKey,
+            },
+            body: JSON.stringify(baseMusicBody),
+          });
+          if (musicResponse.ok) {
+            inpainted = true;
+          } else if (fallbackPlan) {
+            const inpErr = await elevenLabsError(musicResponse).catch(() => "Inpainting rejected");
+            inpaintFallbackNote = `Inpainting skipped (${inpErr.slice(0, 120)}) — rendered full arrangement instead.`;
+            compositionPlan = fallbackPlan;
+            musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "xi-api-key": elevenKey,
+              },
+              body: JSON.stringify({ ...baseMusicBody, composition_plan: fallbackPlan }),
+            });
+          }
+        } else if (referenceSongId && refStrength !== "off") {
           const conditionedBody = {
             ...baseMusicBody,
             audio_reference: {
@@ -2997,6 +3105,8 @@ export default {
             lyrics: extractLyricsFromPlan(compositionPlan),
             audioReferenceUsed,
             referenceFallbackNote,
+            inpainted,
+            inpaintFallbackNote,
           });
         }
 
