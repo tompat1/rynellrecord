@@ -2463,6 +2463,9 @@ function renderArrangementSuite() {
         return;
       }
       studioState.dragSectionId = section.id;
+      studioState.dragSectionName = section.name || "block";
+      studioState.dragOutsideTimeline = false;
+      studioState.dragDroppedOnTimeline = false;
       block.classList.add("is-dragging");
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", section.id);
@@ -2474,12 +2477,29 @@ function renderArrangementSuite() {
     block.addEventListener("dragleave", () => block.classList.remove("is-drop-target"));
     block.addEventListener("drop", (event) => {
       event.preventDefault();
+      event.stopPropagation();
       block.classList.remove("is-drop-target");
+      studioState.dragDroppedOnTimeline = true;
+      studioState.dragOutsideTimeline = false;
+      window.clearTimelineDragTrashUi?.();
       reorderSection(studioState.dragSectionId || event.dataTransfer.getData("text/plain"), section.id);
     });
     block.addEventListener("dragend", () => {
+      const draggedId = studioState.dragSectionId;
+      const shouldDelete = Boolean(
+        draggedId
+        && studioState.dragOutsideTimeline
+        && !studioState.dragDroppedOnTimeline
+        && studioState.sections.length > 1
+      );
       studioState.dragSectionId = null;
-      block.classList.remove("is-dragging");
+      studioState.dragOutsideTimeline = false;
+      studioState.dragDroppedOnTimeline = false;
+      block.classList.remove("is-dragging", "is-drag-delete-armed");
+      window.clearTimelineDragTrashUi?.();
+      if (shouldDelete) {
+        removeSectionById(draggedId);
+      }
     });
 
     block.append(top, contour, badges, resizeHandle);
@@ -6404,16 +6424,89 @@ studio.duplicateSectionButton.addEventListener("click", () => {
   renderArrangementSuite();
   updatePromptPreview();
 });
-studio.removeSectionButton.addEventListener("click", () => {
-  if (studioState.sections.length <= 1) return;
-  const index = studioState.sections.findIndex((item) => item.id === studioState.selectedSectionId);
-  if (index < 0) return;
-  studioState.sections.splice(index, 1);
-  studioState.selectedSectionId = studioState.sections[Math.max(0, index - 1)]?.id || null;
+function removeSectionById(sectionId) {
+  if (studioState.sections.length <= 1) return false;
+  const index = studioState.sections.findIndex((item) => item.id === sectionId);
+  if (index < 0) return false;
+  const [removed] = studioState.sections.splice(index, 1);
+  if (studioState.selectedSectionId === sectionId) {
+    studioState.selectedSectionId = studioState.sections[Math.max(0, index - 1)]?.id || null;
+  }
   syncDurationFromArrangement();
+  syncLyricsBoxFromArrangement();
   renderArrangementSuite();
   updatePromptPreview();
+  if (removed?.name) {
+    studioToast(`Removed "${removed.name}" from timeline.`);
+  }
+  return true;
+}
+
+studio.removeSectionButton.addEventListener("click", () => {
+  removeSectionById(studioState.selectedSectionId);
 });
+
+(() => {
+  const trashBadge = document.createElement("div");
+  trashBadge.className = "timeline-drag-trash-badge";
+  trashBadge.hidden = true;
+  trashBadge.innerHTML =
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M3.5 5.5h13M7.5 5.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.5M5.5 5.5l.8 10.5a1 1 0 0 0 1 .9h5.4a1 1 0 0 0 1-.9l.8-10.5M8.5 9v4.5M11.5 9v4.5"/>'
+    + '</svg><span class="timeline-drag-trash-text">Drop to remove</span>';
+  document.body.append(trashBadge);
+  const trashTextEl = trashBadge.querySelector(".timeline-drag-trash-text");
+
+  const clearDragTrashUi = () => {
+    document.body.classList.remove("is-drag-deleting");
+    trashBadge.hidden = true;
+    document.querySelectorAll(".timeline-block.is-drag-delete-armed").forEach((el) => {
+      el.classList.remove("is-drag-delete-armed");
+    });
+  };
+  window.clearTimelineDragTrashUi = clearDragTrashUi;
+
+  document.addEventListener("dragover", (event) => {
+    const draggedId = studioState.dragSectionId;
+    if (!draggedId || !studio.timelineTrack) return;
+    const trackRect = studio.timelineTrack.getBoundingClientRect();
+    const pad = 22;
+    const isOutside =
+      event.clientY < trackRect.top - pad
+      || event.clientY > trackRect.bottom + pad
+      || event.clientX < trackRect.left - pad
+      || event.clientX > trackRect.right + pad;
+
+    const canDelete = isOutside && studioState.sections.length > 1;
+    studioState.dragOutsideTimeline = canDelete;
+    if (canDelete) {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      document.body.classList.add("is-drag-deleting");
+      const draggedBlock = studio.timelineTrack.querySelector(`[data-section-id="${draggedId}"]`);
+      draggedBlock?.classList.add("is-drag-delete-armed");
+      if (trashTextEl) {
+        trashTextEl.textContent = `Drop to remove "${studioState.dragSectionName || "block"}"`;
+      }
+      trashBadge.hidden = false;
+      trashBadge.style.transform = `translate3d(${Math.round(event.clientX + 16)}px, ${Math.round(event.clientY - 14)}px, 0)`;
+    } else {
+      clearDragTrashUi();
+    }
+  });
+
+  document.addEventListener("drop", (event) => {
+    const draggedId = studioState.dragSectionId;
+    if (!draggedId) return;
+    if (studioState.dragOutsideTimeline && !studioState.dragDroppedOnTimeline && studioState.sections.length > 1) {
+      event.preventDefault();
+      studioState.dragSectionId = null;
+      studioState.dragOutsideTimeline = false;
+      clearDragTrashUi();
+      removeSectionById(draggedId);
+    }
+  });
+})();
 studio.sectionNameInput.addEventListener("input", () => {
   const section = getSelectedSection();
   if (!section) return;
