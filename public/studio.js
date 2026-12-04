@@ -4943,6 +4943,45 @@ async function generateLocalTrack() {
   setGenerationState("ready", "The local WAV is ready and persisted to your project.");
 }
 
+async function readNdjsonOrJsonResponse(response, onStage = null) {
+  const ct = (response.headers.get("content-type") || "").toLowerCase();
+  if (!ct.includes("application/x-ndjson") || !response.body) {
+    return response.json();
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalPayload = null;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl = buffer.indexOf("\n");
+    while (nl >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line) {
+        const msg = JSON.parse(line);
+        if (msg.type === "keepalive" && msg.stage && onStage) {
+          onStage(msg.stage);
+        } else if (msg.type === "error") {
+          throw new Error(msg.error || "Music generation failed.");
+        } else if (msg.type === "result") {
+          finalPayload = msg.data;
+        }
+      }
+      nl = buffer.indexOf("\n");
+    }
+  }
+  if (buffer.trim()) {
+    const msg = JSON.parse(buffer.trim());
+    if (msg.type === "error") throw new Error(msg.error || "Music generation failed.");
+    if (msg.type === "result") finalPayload = msg.data;
+  }
+  if (!finalPayload) throw new Error("Render stream closed before returning audio.");
+  return finalPayload;
+}
+
 async function generateCloudTrack(provider = "elevenlabs") {
   const meta = RENDERER_META[provider] || RENDERER_META.elevenlabs;
   if (!isProviderReady(provider)) {
@@ -4973,6 +5012,7 @@ async function generateCloudTrack(provider = "elevenlabs") {
   const headers = {
     "Content-Type": "application/json",
     Accept: "application/json",
+    "X-Stream-Keepalive": isEleven ? "1" : "0",
   };
   const customKey = getProviderKey(provider);
   if (customKey) headers["X-Provider-Key"] = customKey;
@@ -5009,8 +5049,10 @@ async function generateCloudTrack(provider = "elevenlabs") {
   let audio;
   let mediaId = null;
   let ext = "mp3";
-  if (contentType.includes("application/json")) {
-    const payload = await response.json();
+  if (contentType.includes("application/json") || contentType.includes("application/x-ndjson")) {
+    const payload = await readNdjsonOrJsonResponse(response, (stage) => {
+      setGenerationState("busy", stage);
+    });
     if (payload.audioBase64) {
       audio = base64ToBlob(payload.audioBase64, payload.mimeType);
     } else if (payload.mediaUrl) {
@@ -11878,6 +11920,7 @@ function initArrangementExtras() {
             headers: {
               "Content-Type": "application/json",
               Accept: "application/json",
+              "X-Stream-Keepalive": provider === "elevenlabs" ? "1" : "0",
             },
             body: JSON.stringify({
               provider,
@@ -11893,8 +11936,13 @@ function initArrangementExtras() {
               referenceMatchStrength: provider === "elevenlabs" ? (studioState.referenceMatchStrength || "high") : "off",
             }),
           });
-          const payload = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(payload.error || `AI preview failed (${res.status})`);
+          if (!res.ok) {
+            const errPayload = await res.json().catch(() => ({}));
+            throw new Error(errPayload.error || `AI preview failed (${res.status})`);
+          }
+          const payload = await readNdjsonOrJsonResponse(res, (stage) => {
+            if (statusEl) statusEl.textContent = stage;
+          });
 
           let nextUrl = "";
           let audioBlob = null;

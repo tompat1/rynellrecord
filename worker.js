@@ -3029,136 +3029,155 @@ export default {
         if (!elevenKey) {
           return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured. Add it in Settings → Audio Renderers or Wrangler secrets." }, 503);
         }
-        let compositionPlan = sanitizeCompositionPlan(input.compositionPlan);
 
-        if (!compositionPlan) {
-          const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
-          const durationMs = Math.max(15000, Math.min(600000, Number(input.durationMs) || 60000));
-          if (!prompt) return jsonResponse({ error: "A composition instruction or arrangement plan is required." }, 400);
-          const planRequest = {
-            prompt,
-            music_length_ms: durationMs,
-            model_id: "music_v2_5",
-          };
-          if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
-            planRequest.source_composition_plan = input.sourceCompositionPlan;
+        const runElevenGeneration = async (setStage = () => {}) => {
+          let compositionPlan = sanitizeCompositionPlan(input.compositionPlan);
+
+          if (!compositionPlan) {
+            setStage("Drafting composition plan with Eleven Music…");
+            const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4100) : "";
+            const durationMs = Math.max(15000, Math.min(600000, Number(input.durationMs) || 60000));
+            if (!prompt) throw Object.assign(new Error("A composition instruction or arrangement plan is required."), { status: 400 });
+            const planRequest = {
+              prompt,
+              music_length_ms: durationMs,
+              model_id: "music_v2_5",
+            };
+            if (input.sourceCompositionPlan && typeof input.sourceCompositionPlan === "object") {
+              planRequest.source_composition_plan = input.sourceCompositionPlan;
+            }
+            const planResponse = await fetch(`${ELEVENLABS_ORIGIN}/music/plan`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "xi-api-key": elevenKey,
+              },
+              body: JSON.stringify(planRequest),
+            });
+            if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
+            compositionPlan = await planResponse.json();
           }
-          const planResponse = await fetch(`${ELEVENLABS_ORIGIN}/music/plan`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "xi-api-key": elevenKey,
-            },
-            body: JSON.stringify(planRequest),
-          });
-          if (!planResponse.ok) throw new Error(await elevenLabsError(planResponse));
-          compositionPlan = await planResponse.json();
-        }
 
-        const fallbackPlan = sanitizeCompositionPlan(input.fallbackCompositionPlan);
-        const inpaintSourceMediaId = typeof input.inpaintSourceMediaId === "string" ? input.inpaintSourceMediaId.trim() : "";
-        let hasAudioRefChunks = Boolean(compositionPlan?.chunks?.some((c) => typeof c.song_id === "string" && c.song_id));
-        let inpainted = false;
-        let inpaintFallbackNote = "";
+          const fallbackPlan = sanitizeCompositionPlan(input.fallbackCompositionPlan);
+          const inpaintSourceMediaId = typeof input.inpaintSourceMediaId === "string" ? input.inpaintSourceMediaId.trim() : "";
+          let hasAudioRefChunks = Boolean(compositionPlan?.chunks?.some((c) => typeof c.song_id === "string" && c.song_id));
+          let inpainted = false;
+          let inpaintFallbackNote = "";
 
-        // Auto-hydrate song_id for older tracks stored in D1 that were rendered before store_for_inpainting: true
-        if (hasAudioRefChunks && compositionPlan.chunks.some((c) => c.song_id === "__HYDRATE__")) {
-          let hydratedSongId = "";
-          if (inpaintSourceMediaId && env.DB) {
-            try {
-              const loaded = await loadMediaBytes(env.DB, inpaintSourceMediaId);
-              if (loaded?.bytes?.byteLength) {
-                const upForm = new FormData();
-                upForm.append("file", new Blob([loaded.bytes], { type: loaded.meta.mime_type || "audio/mpeg" }), loaded.meta.filename || "source.mp3");
-                const upRes = await fetch(`${ELEVENLABS_ORIGIN}/music/upload`, {
-                  method: "POST",
-                  headers: { "xi-api-key": elevenKey },
-                  body: upForm,
-                });
-                if (upRes.ok) {
-                  const upData = await upRes.json().catch(() => ({}));
-                  hydratedSongId = String(upData?.song_id || "").trim();
+          // Auto-hydrate song_id for older tracks stored in D1 that were rendered before store_for_inpainting: true
+          if (hasAudioRefChunks && compositionPlan.chunks.some((c) => c.song_id === "__HYDRATE__")) {
+            setStage("Linking original audio for surgical inpainting…");
+            let hydratedSongId = "";
+            if (inpaintSourceMediaId && env.DB) {
+              try {
+                const loaded = await loadMediaBytes(env.DB, inpaintSourceMediaId);
+                if (loaded?.bytes?.byteLength) {
+                  const upForm = new FormData();
+                  upForm.append("file", new Blob([loaded.bytes], { type: loaded.meta.mime_type || "audio/mpeg" }), loaded.meta.filename || "source.mp3");
+                  const upRes = await fetch(`${ELEVENLABS_ORIGIN}/music/upload`, {
+                    method: "POST",
+                    headers: { "xi-api-key": elevenKey },
+                    body: upForm,
+                  });
+                  if (upRes.ok) {
+                    const upData = await upRes.json().catch(() => ({}));
+                    hydratedSongId = String(upData?.song_id || "").trim();
+                  }
                 }
+              } catch {
+                hydratedSongId = "";
               }
-            } catch {
-              hydratedSongId = "";
+            }
+            if (hydratedSongId) {
+              compositionPlan = {
+                chunks: compositionPlan.chunks.map((c) => (c.song_id === "__HYDRATE__" ? { ...c, song_id: hydratedSongId } : c)),
+              };
+            } else if (fallbackPlan) {
+              compositionPlan = fallbackPlan;
+              hasAudioRefChunks = false;
+              inpaintFallbackNote = "Could not link previous audio for inpainting — rendered full arrangement.";
             }
           }
-          if (hydratedSongId) {
-            compositionPlan = {
-              chunks: compositionPlan.chunks.map((c) => (c.song_id === "__HYDRATE__" ? { ...c, song_id: hydratedSongId } : c)),
-            };
-          } else if (fallbackPlan) {
-            compositionPlan = fallbackPlan;
-            hasAudioRefChunks = false;
-            inpaintFallbackNote = "Could not link previous audio for inpainting — rendered full arrangement.";
-          }
-        }
 
-        const referenceSongId = typeof input.referenceSongId === "string" ? input.referenceSongId.trim().slice(0, 120) : "";
-        const refStrength = ["low", "medium", "high", "xhigh"].includes(input.referenceMatchStrength)
-          ? input.referenceMatchStrength
-          : "off";
-        const refStartMs = Math.max(0, Math.round(Number(input.referenceStartMs) || 0));
-        const refEndMs = Math.max(refStartMs + 3000, Math.min(refStartMs + 30000, Math.round(Number(input.referenceEndMs) || 30000)));
+          const referenceSongId = typeof input.referenceSongId === "string" ? input.referenceSongId.trim().slice(0, 120) : "";
+          const refStrength = ["low", "medium", "high", "xhigh"].includes(input.referenceMatchStrength)
+            ? input.referenceMatchStrength
+            : "off";
+          const refStartMs = Math.max(0, Math.round(Number(input.referenceStartMs) || 0));
+          const refEndMs = Math.max(refStartMs + 3000, Math.min(refStartMs + 30000, Math.round(Number(input.referenceEndMs) || 30000)));
 
-        const baseMusicBody = {
-          composition_plan: compositionPlan,
-          model_id: "music_v2_5",
-          store_for_inpainting: true,
-          sign_with_c2pa: true,
-        };
+          const baseMusicBody = {
+            composition_plan: compositionPlan,
+            model_id: "music_v2_5",
+            store_for_inpainting: true,
+            sign_with_c2pa: true,
+          };
 
-        let musicResponse;
-        let audioReferenceUsed = false;
-        let referenceFallbackNote = "";
-        if (hasAudioRefChunks) {
-          musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "xi-api-key": elevenKey,
-            },
-            body: JSON.stringify(baseMusicBody),
-          });
-          if (musicResponse.ok) {
-            inpainted = true;
-          } else if (fallbackPlan) {
-            const inpErr = await elevenLabsError(musicResponse).catch(() => "Inpainting rejected");
-            inpaintFallbackNote = `Inpainting skipped (${inpErr.slice(0, 120)}) — rendered full arrangement instead.`;
-            compositionPlan = fallbackPlan;
+          let musicResponse;
+          let audioReferenceUsed = false;
+          let referenceFallbackNote = "";
+          if (hasAudioRefChunks) {
+            setStage("Inpainting edited blocks while keeping original audio intact…");
             musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
                 "xi-api-key": elevenKey,
               },
-              body: JSON.stringify({ ...baseMusicBody, composition_plan: fallbackPlan }),
+              body: JSON.stringify(baseMusicBody),
             });
-          }
-        } else if (referenceSongId && refStrength !== "off") {
-          const conditionedBody = {
-            ...baseMusicBody,
-            audio_reference: {
-              song_id: referenceSongId,
-              start_ms: refStartMs,
-              end_ms: refEndMs,
-              strength: refStrength,
-            },
-          };
-          musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "xi-api-key": elevenKey,
-            },
-            body: JSON.stringify(conditionedBody),
-          });
-          if (musicResponse.ok) {
-            audioReferenceUsed = true;
+            if (musicResponse.ok) {
+              inpainted = true;
+            } else if (fallbackPlan) {
+              const inpErr = await elevenLabsError(musicResponse).catch(() => "Inpainting rejected");
+              inpaintFallbackNote = `Inpainting skipped (${inpErr.slice(0, 120)}) — rendered full arrangement instead.`;
+              compositionPlan = fallbackPlan;
+              setStage("Rendering full arrangement with Eleven Music v2.5…");
+              musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "xi-api-key": elevenKey,
+                },
+                body: JSON.stringify({ ...baseMusicBody, composition_plan: fallbackPlan }),
+              });
+            }
+          } else if (referenceSongId && refStrength !== "off") {
+            setStage("Rendering with Audio Reference conditioning…");
+            const conditionedBody = {
+              ...baseMusicBody,
+              audio_reference: {
+                song_id: referenceSongId,
+                start_ms: refStartMs,
+                end_ms: refEndMs,
+                strength: refStrength,
+              },
+            };
+            musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "xi-api-key": elevenKey,
+              },
+              body: JSON.stringify(conditionedBody),
+            });
+            if (musicResponse.ok) {
+              audioReferenceUsed = true;
+            } else {
+              const refErr = await elevenLabsError(musicResponse).catch(() => "Audio reference rejected");
+              referenceFallbackNote = `Audio reference skipped (${refErr.slice(0, 120)}) — rendered using Deep FX Fingerprint & composition plan.`;
+              setStage("Rendering with Deep FX Fingerprint & composition plan…");
+              musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "xi-api-key": elevenKey,
+                },
+                body: JSON.stringify(baseMusicBody),
+              });
+            }
           } else {
-            const refErr = await elevenLabsError(musicResponse).catch(() => "Audio reference rejected");
-            referenceFallbackNote = `Audio reference skipped (${refErr.slice(0, 120)}) — rendered using Deep FX Fingerprint & composition plan.`;
+            setStage("Rendering audio with Eleven Music v2.5…");
             musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
               method: "POST",
               headers: {
@@ -3168,54 +3187,100 @@ export default {
               body: JSON.stringify(baseMusicBody),
             });
           }
-        } else {
-          musicResponse = await fetch(`${ELEVENLABS_ORIGIN}/music?output_format=mp3_48000_192`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "xi-api-key": elevenKey,
-            },
-            body: JSON.stringify(baseMusicBody),
-          });
-        }
-        if (!musicResponse.ok) throw new Error(await elevenLabsError(musicResponse));
-        const audioBytes = new Uint8Array(await musicResponse.arrayBuffer());
-        const mimeType = musicResponse.headers.get("content-type") || "audio/mpeg";
-        const songId = musicResponse.headers.get("song-id") || "";
+          if (!musicResponse.ok) throw new Error(await elevenLabsError(musicResponse));
+          const audioBytes = new Uint8Array(await musicResponse.arrayBuffer());
+          const mimeType = musicResponse.headers.get("content-type") || "audio/mpeg";
+          const songId = musicResponse.headers.get("song-id") || "";
 
-        let media = null;
-        if (env.DB && audioBytes.byteLength <= MAX_UPLOAD_BYTES) {
-          media = await storeMediaBytes(env.DB, audioBytes, `rynell-eleven-${Date.now()}.mp3`, mimeType);
-        }
+          setStage("Saving rendered master to storage…");
+          let media = null;
+          if (env.DB && audioBytes.byteLength <= MAX_UPLOAD_BYTES) {
+            media = await storeMediaBytes(env.DB, audioBytes, `rynell-eleven-${Date.now()}.mp3`, mimeType);
+          }
 
-        if ((request.headers.get("accept") || "").includes("application/json")) {
-          // For larger tracks (>3 MB) already saved to D1, return mediaUrl instead of bloating JSON with 18+ MB of base64
           const inlineBase64 = (!media?.url || audioBytes.byteLength <= 3 * 1024 * 1024)
             ? bytesToBase64(audioBytes)
             : null;
-          return jsonResponse({
-            audioBase64: inlineBase64,
-            mimeType,
-            songId,
-            mediaId: media?.id || null,
-            mediaUrl: media?.url || null,
-            compositionPlan,
-            lyrics: extractLyricsFromPlan(compositionPlan),
-            audioReferenceUsed,
-            referenceFallbackNote,
-            inpainted,
-            inpaintFallbackNote,
+
+          return {
+            audioBytes,
+            jsonPayload: {
+              audioBase64: inlineBase64,
+              mimeType,
+              songId,
+              mediaId: media?.id || null,
+              mediaUrl: media?.url || null,
+              compositionPlan,
+              lyrics: extractLyricsFromPlan(compositionPlan),
+              audioReferenceUsed,
+              referenceFallbackNote,
+              inpainted,
+              inpaintFallbackNote,
+            },
+          };
+        };
+
+        // Stream NDJSON keepalive heartbeats every 5s so Safari/Cloudflare never drop long 5–10 min renders
+        if (request.headers.get("x-stream-keepalive") === "1") {
+          const { readable, writable } = new TransformStream();
+          const writer = writable.getWriter();
+          const encoder = new TextEncoder();
+          let currentStage = "Connecting to Eleven Music v2.5…";
+          let closed = false;
+          const sendLine = async (obj) => {
+            if (closed) return;
+            try {
+              await writer.write(encoder.encode(`${JSON.stringify(obj)}\n`));
+            } catch {
+              closed = true;
+            }
+          };
+
+          (async () => {
+            await sendLine({ type: "keepalive", stage: currentStage });
+            const timer = setInterval(() => {
+              sendLine({ type: "keepalive", stage: currentStage });
+            }, 5000);
+            try {
+              const result = await runElevenGeneration((stage) => {
+                currentStage = stage;
+                sendLine({ type: "keepalive", stage });
+              });
+              clearInterval(timer);
+              await sendLine({ type: "result", data: result.jsonPayload });
+            } catch (err) {
+              clearInterval(timer);
+              await sendLine({ type: "error", error: err?.message || "Music generation failed." });
+            } finally {
+              closed = true;
+              try {
+                await writer.close();
+              } catch {}
+            }
+          })();
+
+          return new Response(readable, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/x-ndjson; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
           });
         }
 
-        return new Response(audioBytes, {
+        const result = await runElevenGeneration();
+        if ((request.headers.get("accept") || "").includes("application/json")) {
+          return jsonResponse(result.jsonPayload);
+        }
+
+        return new Response(result.audioBytes, {
           status: 200,
           headers: {
-            "Content-Type": mimeType,
-            "Content-Length": String(audioBytes.byteLength),
+            "Content-Type": result.jsonPayload.mimeType,
+            "Content-Length": String(result.audioBytes.byteLength),
             "Content-Disposition": 'attachment; filename="rynell-new-composition.mp3"',
             "Cache-Control": "no-store",
-            "X-Song-Id": songId,
+            "X-Song-Id": result.jsonPayload.songId,
           },
         });
       } catch (error) {
