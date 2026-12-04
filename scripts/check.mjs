@@ -13,6 +13,8 @@ const JS_FILES = [
   "public/app.js",
   "public/local-renderer.js",
   "public/studio.js",
+  "public/studio-stage.js",
+  "public/studio-compose-tools.js",
 ];
 
 const TEXT_FILES = [
