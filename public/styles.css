@@ -6993,6 +6993,46 @@ body.is-drag-deleting * {
   color: var(--ink);
 }
 
+/* Drag Add-Block Chips Into Timeline Between Blocks */
+.add-block-chip[draggable="true"] {
+  cursor: grab;
+}
+.add-block-chip[draggable="true"]:active {
+  cursor: grabbing;
+}
+.add-block-chip.is-dragging-chip {
+  opacity: 0.55;
+  border-color: var(--accent);
+}
+.timeline-block.is-insert-before,
+.timeline-block.is-insert-after {
+  position: relative;
+}
+.timeline-block.is-insert-before::before,
+.timeline-block.is-insert-after::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 12px rgba(255, 116, 46, 0.85);
+  z-index: 25;
+  pointer-events: none;
+}
+.timeline-block.is-insert-before::before {
+  left: -6px;
+}
+.timeline-block.is-insert-after::after {
+  right: -6px;
+}
+.timeline-append-button.is-drop-target {
+  border-color: var(--accent);
+  background: rgba(255, 116, 46, 0.16);
+  color: var(--accent);
+}
+
 /* Studio Engine Branding Pillars */
 .engine-pillars {
   display: grid;

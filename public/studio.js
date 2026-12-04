@@ -2513,7 +2513,7 @@ function reorderSection(fromId, toId) {
   updatePromptPreview();
 }
 
-function appendSectionBlock(role = "verse") {
+function insertSectionBlockAt(role = "verse", insertIndex = null) {
   if ((role === "intro" || role === "outro") && studioState.sections.some((item) => item.role === role)) {
     studioToast(`This arrangement already has an ${role} block.`);
     return;
@@ -2529,7 +2529,10 @@ function appendSectionBlock(role = "verse") {
   }
   const preset = SECTION_ROLE_PRESETS[role] || SECTION_ROLE_PRESETS.verse;
   const section = createSection(role, { duration: Math.min(preset.duration, remaining) });
-  if (role === "intro") {
+  if (typeof insertIndex === "number" && Number.isFinite(insertIndex)) {
+    const clampedIdx = Math.max(0, Math.min(studioState.sections.length, Math.round(insertIndex)));
+    studioState.sections.splice(clampedIdx, 0, section);
+  } else if (role === "intro") {
     studioState.sections.unshift(section);
   } else if (role === "breath") {
     const selIdx = studioState.sections.findIndex((item) => item.id === studioState.selectedSectionId);
@@ -2545,6 +2548,14 @@ function appendSectionBlock(role = "verse") {
   syncDurationFromArrangement();
   renderArrangementSuite();
   updatePromptPreview();
+  if (typeof insertIndex === "number") {
+    const pos = studioState.sections.findIndex((s) => s.id === section.id) + 1;
+    studioToast(`Inserted "${section.name}" at block ${pos}.`);
+  }
+}
+
+function appendSectionBlock(role = "verse") {
+  insertSectionBlockAt(role, null);
 }
 
 function syncAddBlockChips() {
@@ -2659,17 +2670,38 @@ function renderArrangementSuite() {
     });
     block.addEventListener("dragover", (event) => {
       event.preventDefault();
-      block.classList.add("is-drop-target");
+      if (studioState.dragAddRole) {
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+        const rect = block.getBoundingClientRect();
+        const before = event.clientX < rect.left + rect.width / 2;
+        block.classList.toggle("is-insert-before", before);
+        block.classList.toggle("is-insert-after", !before);
+        block.classList.remove("is-drop-target");
+      } else {
+        block.classList.add("is-drop-target");
+      }
     });
-    block.addEventListener("dragleave", () => block.classList.remove("is-drop-target"));
+    block.addEventListener("dragleave", () => {
+      block.classList.remove("is-drop-target", "is-insert-before", "is-insert-after");
+    });
     block.addEventListener("drop", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      block.classList.remove("is-drop-target");
+      const rawData = event.dataTransfer?.getData("text/plain") || "";
+      const addRole = studioState.dragAddRole || (rawData.startsWith("add:") ? rawData.slice(4) : "");
+      const rect = block.getBoundingClientRect();
+      const before = event.clientX < rect.left + rect.width / 2;
+      block.classList.remove("is-drop-target", "is-insert-before", "is-insert-after");
+      if (addRole) {
+        studioState.dragAddRole = null;
+        const targetIdx = studioState.sections.findIndex((item) => item.id === section.id);
+        insertSectionBlockAt(addRole, targetIdx >= 0 ? (before ? targetIdx : targetIdx + 1) : studioState.sections.length);
+        return;
+      }
       studioState.dragDroppedOnTimeline = true;
       studioState.dragOutsideTimeline = false;
       window.clearTimelineDragTrashUi?.();
-      reorderSection(studioState.dragSectionId || event.dataTransfer.getData("text/plain"), section.id);
+      reorderSection(studioState.dragSectionId || rawData, section.id);
     });
     block.addEventListener("dragend", () => {
       const draggedId = studioState.dragSectionId;
@@ -2705,6 +2737,23 @@ function renderArrangementSuite() {
   appendBtn.setAttribute("aria-label", "Add section block");
   appendBtn.textContent = "+";
   appendBtn.addEventListener("click", () => appendSectionBlock("verse"));
+  appendBtn.addEventListener("dragover", (event) => {
+    if (!studioState.dragAddRole) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    appendBtn.classList.add("is-drop-target");
+  });
+  appendBtn.addEventListener("dragleave", () => appendBtn.classList.remove("is-drop-target"));
+  appendBtn.addEventListener("drop", (event) => {
+    const rawData = event.dataTransfer?.getData("text/plain") || "";
+    const addRole = studioState.dragAddRole || (rawData.startsWith("add:") ? rawData.slice(4) : "");
+    appendBtn.classList.remove("is-drop-target");
+    if (!addRole) return;
+    event.preventDefault();
+    event.stopPropagation();
+    studioState.dragAddRole = null;
+    insertSectionBlockAt(addRole, studioState.sections.length);
+  });
   blockNodes.push(appendBtn);
 
   studio.timelineRuler.replaceChildren(...rulerNodes);
@@ -6727,7 +6776,25 @@ studio.lyrics?.addEventListener("input", () => {
   updatePromptPreview();
 });
 studio.addBlockButtons.forEach((button) => {
+  button.draggable = true;
   button.addEventListener("click", () => appendSectionBlock(button.dataset.addRole));
+  button.addEventListener("dragstart", (event) => {
+    const role = button.dataset.addRole || "verse";
+    studioState.dragAddRole = role;
+    studioState.dragSectionId = null;
+    button.classList.add("is-dragging-chip");
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "copy";
+      event.dataTransfer.setData("text/plain", `add:${role}`);
+    }
+  });
+  button.addEventListener("dragend", () => {
+    studioState.dragAddRole = null;
+    button.classList.remove("is-dragging-chip");
+    document.querySelectorAll(".timeline-block.is-insert-before, .timeline-block.is-insert-after, .timeline-append-button.is-drop-target").forEach((el) => {
+      el.classList.remove("is-insert-before", "is-insert-after", "is-drop-target");
+    });
+  });
 });
 
 const timelineZoomSlider = document.querySelector("#timelineZoomSlider");
