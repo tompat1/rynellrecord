@@ -343,6 +343,14 @@ const SECTION_ROLE_PRESETS = {
     negativeStyles: ["dense chords"],
     contour: [30, 22, 26, 20, 32, 40],
   },
+  breath: {
+    name: "Vocal Breath",
+    duration: 6,
+    carryForward: "the atmosphere, pacing, and instrumental character",
+    positiveStyles: ["smooth instrumental breathing space between vocal phrases", "strictly instrumental"],
+    negativeStyles: ["vocals", "singing", "spoken word"],
+    contour: [26, 22, 20, 20, 24, 28],
+  },
   outro: {
     name: "Outro",
     duration: 14,
@@ -2196,7 +2204,7 @@ function buildTimelineCompositionPlan() {
     : [];
 
   return {
-    chunks: studioState.sections.map((section) => {
+    chunks: studioState.sections.map((section, idx) => {
       const styles = new Set();
       if (tempoTag && section.role !== "slower") styles.add(tempoTag);
       globalCues.forEach((cue) => styles.add(cue));
@@ -2205,16 +2213,45 @@ function buildTimelineCompositionPlan() {
       bedCues.forEach((inst) => styles.add(inst));
       section.instruments.forEach((instrument) => styles.add(instrument));
       if (section.carryForward) styles.add(section.carryForward);
-      if (!isInstrumental && section.role !== "solo" && section.role !== "intro" && section.role !== "outro") {
+
+      const isSectionInstrumental = isInstrumental
+        || section.role === "solo"
+        || section.role === "breath"
+        || section.role === "intro"
+        || section.role === "outro";
+      const lyricBody = isSectionInstrumental ? "" : section.lyrics.trim();
+      const prevSec = idx > 0 ? studioState.sections[idx - 1] : null;
+      const nextSec = idx < studioState.sections.length - 1 ? studioState.sections[idx + 1] : null;
+      const hasVocal = (sec) => Boolean(
+        sec
+        && !isInstrumental
+        && sec.role !== "solo"
+        && sec.role !== "breath"
+        && sec.role !== "intro"
+        && sec.role !== "outro"
+        && (sec.lyrics || "").trim()
+      );
+
+      if (!isSectionInstrumental) {
         styles.add(`${lang} ${singer}`);
         styles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
+        styles.add("unhurried vocal phrasing with clear natural breathing room");
+        if (hasVocal(prevSec)) styles.add("2-second instrumental pause before vocals enter");
+        if (hasVocal(nextSec)) styles.add("clean vocal tail-off with 2-second instrumental breath before next section");
+      } else if (section.role === "breath") {
+        styles.add("strictly instrumental");
       }
       section.positiveStyles.forEach((tag) => styles.add(tag));
 
       const negative = new Set(section.negativeStyles);
-      if (isInstrumental || section.role === "solo") negative.add("vocals");
+      if (isSectionInstrumental) {
+        negative.add("vocals");
+        if (section.role === "breath") {
+          negative.add("singing");
+          negative.add("spoken word");
+        }
+      }
 
-      const lyricBody = isInstrumental ? "" : section.lyrics.trim();
       const text = lyricBody ? `[${section.name}]\n${lyricBody}` : (section.role === "solo" ? `{${section.name}}` : "");
 
       return {
@@ -2431,6 +2468,13 @@ function appendSectionBlock(role = "verse") {
   const section = createSection(role, { duration: Math.min(preset.duration, remaining) });
   if (role === "intro") {
     studioState.sections.unshift(section);
+  } else if (role === "breath") {
+    const selIdx = studioState.sections.findIndex((item) => item.id === studioState.selectedSectionId);
+    if (selIdx >= 0) {
+      studioState.sections.splice(selIdx + 1, 0, section);
+    } else {
+      studioState.sections.push(section);
+    }
   } else {
     studioState.sections.push(section);
   }
@@ -3624,8 +3668,11 @@ function openMobileTrackSheet(row) {
     actionNodes.push(btn);
   };
 
+  const editComposeBtn = row.querySelector(".track-edit-compose");
+  if (editComposeBtn) addAction("Edit whole song in Compose (inpaint) →", () => editComposeBtn.click(), "is-primary");
+
   const analyzeBtn = row.querySelector(".track-analyze");
-  if (analyzeBtn) addAction("Study / Analyze →", () => analyzeBtn.click(), "is-primary");
+  if (analyzeBtn) addAction("Study / Analyze →", () => analyzeBtn.click(), editComposeBtn ? "" : "is-primary");
 
   const shareBtn = row.querySelector(".track-share-button");
   if (shareBtn) addAction("Share link", () => shareBtn.click());
@@ -4123,6 +4170,64 @@ function initSharedLibraryDeck() {
   }
 }
 
+async function openLibraryTrackInCompose(track) {
+  if (!track?.mediaId) return;
+  if (track.projectId) {
+    await loadSavedProject(track.projectId);
+    // Lock onto THIS exact Library track's audio file for surgical inpainting
+    studioState.latestMediaId = track.mediaId;
+    if (track.url && studio.generatedAudio) {
+      studio.generatedAudio.src = track.url;
+      studio.generatedAudio.load();
+      studio.generatedTake.hidden = false;
+    }
+    if (!studioState.renderedBaselineSections.length && studioState.sections.length) {
+      studioState.renderedBaselineSections = snapshotRenderedBaseline(studioState.sections);
+    }
+    window.recorderSwitchMode?.("compose");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    studioToast(`Loaded "${track.title}" for surgical editing — untouched blocks stay 100% intact.`);
+    return;
+  }
+
+  // Whole-song import for a raw/uploaded track without a saved project:
+  // Partition full duration into clean editable baseline blocks backed by this exact MP3
+  const totalSec = Math.max(15, Math.min(MAX_SONG_SECONDS, Math.round(Number(track.durationSec) || 120)));
+  const blockCount = Math.max(2, Math.min(10, Math.round(totalSec / 30)));
+  const baseDur = Math.floor(totalSec / blockCount);
+  const sections = [];
+  let remaining = totalSec;
+  for (let i = 0; i < blockCount; i += 1) {
+    const dur = i === blockCount - 1 ? Math.max(3, remaining) : Math.max(3, baseDur);
+    remaining -= dur;
+    const role = i === 0 ? "intro" : i === blockCount - 1 ? "outro" : (i % 2 === 1 ? "verse" : "chorus");
+    const name = i === 0 ? "Intro" : i === blockCount - 1 ? "Outro" : `Part ${i + 1}`;
+    sections.push(createSection(role, { name, duration: dur }));
+  }
+
+  studioState.currentProjectId = null;
+  studioState.sections = sections;
+  studioState.selectedSectionId = sections[0]?.id || null;
+  studioState.latestMediaId = track.mediaId;
+  studioState.latestSongId = "";
+  studioState.renderedBaselineSections = snapshotRenderedBaseline(sections);
+  studioState.latestProvider = "Imported original song";
+  studioState.latestSummary = `${formatSongLength(totalSec)} · ${sections.length} editable baseline blocks`;
+  if (studio.projectTitleInput) studio.projectTitleInput.value = `${track.title} (Edit)`;
+  if (track.url && studio.generatedAudio) {
+    studio.generatedAudio.src = track.url;
+    studio.generatedAudio.load();
+    studio.generatedTake.hidden = false;
+  }
+  window.setComposeStarterVisible?.(false);
+  syncDurationFromArrangement();
+  renderArrangementSuite();
+  updatePromptPreview();
+  window.recorderSwitchMode?.("compose");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  studioToast(`Imported whole song "${track.title}" (${formatSongLength(totalSec)}) for surgical inpainting.`);
+}
+
 function renderSavedLibrary() {
   const tracks = studioState.savedLibraryTracks;
   studio.savedLibraryEmpty.hidden = tracks.length > 0;
@@ -4385,8 +4490,21 @@ function renderSavedLibrary() {
       }
     });
 
+    const editComposeBtn = document.createElement("button");
+    editComposeBtn.className = "track-icon-button track-edit-compose";
+    editComposeBtn.type = "button";
+    editComposeBtn.title = `Edit whole song "${track.title}" in Compose (surgical inpainting)`;
+    editComposeBtn.setAttribute("aria-label", `Edit ${track.title} in Compose`);
+    editComposeBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+    editComposeBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openLibraryTrackInCompose(track);
+    });
+
     item.append(num, thumbNode, titleWrap, playControl, lengthStat, sizeStat, download, analyzeBtn, deleteBtn);
     bindTrackRowPlayback(item);
+    const iconWrap = item.querySelector(".track-icon-actions");
+    if (iconWrap) iconWrap.prepend(editComposeBtn);
     return item;
   }));
   syncHeaderTrackCount();
@@ -11528,6 +11646,7 @@ function initArrangementExtras() {
         || section.role === "intro"
         || section.role === "outro"
         || section.role === "solo"
+        || section.role === "breath"
         || !(section.lyrics || "").trim();
 
       const styles = new Set();
