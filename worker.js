@@ -962,7 +962,7 @@ async function createUserSession(db, userId) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -3277,7 +3277,7 @@ export default {
             }
           };
 
-          (async () => {
+          const streamTask = (async () => {
             await sendLine({ type: "keepalive", stage: currentStage });
             const timer = setInterval(() => {
               sendLine({ type: "keepalive", stage: currentStage });
@@ -3299,12 +3299,14 @@ export default {
               } catch {}
             }
           })();
+          ctx?.waitUntil?.(streamTask);
 
           return new Response(readable, {
             status: 200,
             headers: {
               "Content-Type": "application/x-ndjson; charset=utf-8",
               "Cache-Control": "no-store",
+              "X-Accel-Buffering": "no",
             },
           });
         }
