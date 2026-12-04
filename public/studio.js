@@ -2283,6 +2283,7 @@ function syncDurationFromArrangement() {
   syncDurationPresets(total);
   studio.arrangementTotalTime.textContent = formatted;
   studio.arrangementCount.textContent = `${countText} · max 10:00`;
+  window.updateRenderCreditsEstimate?.();
   const timelineTotal = document.querySelector("#timelineTotalLength");
   if (timelineTotal) timelineTotal.textContent = formatted;
   const renderBadge = document.querySelector("#renderLengthBadge");
@@ -5067,6 +5068,7 @@ async function generateCloudTrack(provider = "elevenlabs") {
     if (isEleven) {
       if (payload.songId) studioState.latestSongId = payload.songId;
       studioState.renderedBaselineSections = snapshotRenderedBaseline(studioState.sections);
+      window.refreshRenderCredits?.();
     }
     if (payload.inpainted && surgicalInpaint) {
       studioToast(`Inpainted ${surgicalInpaint.editedCount} edited block${surgicalInpaint.editedCount === 1 ? "" : "s"} — kept ${surgicalInpaint.keptCount} original blocks untouched.`);
@@ -11940,7 +11942,6 @@ function initArrangementExtras() {
             const errPayload = await res.json().catch(() => ({}));
             throw new Error(errPayload.error || `AI preview failed (${res.status})`);
           }
-          const payload = await readNdjsonOrJsonResponse(res, (stage) => {
             if (statusEl) statusEl.textContent = stage;
           });
 
@@ -13270,7 +13271,82 @@ function initCarryForwardPills() {
   setSelectedPreserveModes(studio.preserve?.value);
 }
 
+function initRenderCreditsPanel() {
+  const panel = document.querySelector("#renderCreditsPanel");
+  const tierEl = document.querySelector("#renderCreditsTier");
+  const countEl = document.querySelector("#renderCreditsRemaining");
+  const subEl = document.querySelector("#renderCreditsSub");
+  const minEl = document.querySelector("#renderCreditsMinutes");
+  const rendersEl = document.querySelector("#renderCreditsRenders");
+  const fillEl = document.querySelector("#renderCreditsMeterFill");
+  const refreshBtn = document.querySelector("#refreshCreditsButton");
+  if (!panel) return;
+
+  let lastCreditsData = null;
+
+  const renderEstimate = () => {
+    if (!lastCreditsData?.available) {
+      panel.hidden = true;
+      return;
+    }
+    const { tier, remaining, limit, pctRemaining, estMinutesLeft, nextResetUnix } = lastCreditsData;
+    const fmt = (n) => Number(n || 0).toLocaleString();
+    panel.hidden = false;
+    panel.classList.toggle("is-low", pctRemaining <= 15);
+    if (tierEl) {
+      const tierLabel = tier ? `${tier.charAt(0).toUpperCase()}${tier.slice(1)}` : "ElevenLabs";
+      tierEl.textContent = `ElevenLabs · ${tierLabel}`;
+    }
+    if (countEl) countEl.textContent = `${fmt(remaining)} credits left`;
+    if (subEl) {
+      const resetStr = nextResetUnix
+        ? ` · resets ${new Date(nextResetUnix * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+        : "";
+      subEl.textContent = `of ${fmt(limit)} (${pctRemaining}%)${resetStr}`;
+    }
+    if (minEl) {
+      minEl.textContent = estMinutesLeft >= 10
+        ? `~${Math.round(estMinutesLeft)} min`
+        : `~${estMinutesLeft.toFixed(1)} min`;
+    }
+    if (rendersEl) {
+      const curTrackMin = Math.max(0.25, (totalArrangementSeconds() || Number(studio.duration?.value) || 60) / 60);
+      const estTracks = Math.floor(estMinutesLeft / curTrackMin);
+      const curLabel = formatSongLength(Math.round(curTrackMin * 60));
+      rendersEl.textContent = `est. audio left (~${estTracks} × ${curLabel} render${estTracks === 1 ? "" : "s"})`;
+    }
+    if (fillEl) {
+      fillEl.style.width = `${Math.max(0, Math.min(100, pctRemaining))}%`;
+    }
+  };
+  window.updateRenderCreditsEstimate = renderEstimate;
+
+  const refreshRenderCredits = async () => {
+    if (refreshBtn) refreshBtn.disabled = true;
+    try {
+      const headers = {};
+      const customKey = typeof getProviderKey === "function" ? getProviderKey("elevenlabs") : "";
+      if (customKey) headers["X-Provider-Key"] = customKey;
+      const res = await fetch("/api/credits", { headers });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      lastCreditsData = data;
+      renderEstimate();
+    } catch {
+      // Keep previous state on transient network hiccup
+    } finally {
+      if (refreshBtn) refreshBtn.disabled = false;
+    }
+  };
+  window.refreshRenderCredits = refreshRenderCredits;
+
+  refreshBtn?.addEventListener("click", refreshRenderCredits);
+  window.addEventListener("recorder:authchange", refreshRenderCredits);
+  refreshRenderCredits();
+}
+
 initComposeStarterPanel();
+initRenderCreditsPanel();
 initCarryForwardPills();
 initArrangementExtras();
 initLyricsVocalsStudio();

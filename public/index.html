@@ -1371,6 +1371,26 @@
                   </div>
                 </fieldset>
 
+                <div class="render-credits-panel" id="renderCreditsPanel" hidden>
+                  <div class="render-credits-top">
+                    <div class="render-credits-left">
+                      <span class="micro-label" id="renderCreditsTier">ElevenLabs Credits</span>
+                      <strong class="render-credits-count" id="renderCreditsRemaining">—</strong>
+                      <span class="render-credits-sub" id="renderCreditsSub"></span>
+                    </div>
+                    <div class="render-credits-right">
+                      <div class="render-credits-est">
+                        <strong id="renderCreditsMinutes">~0 min</strong>
+                        <span id="renderCreditsRenders">est. render audio left</span>
+                      </div>
+                      <button class="field-action-button render-credits-refresh" id="refreshCreditsButton" type="button" title="Refresh remaining credits">↻</button>
+                    </div>
+                  </div>
+                  <div class="render-credits-meter" aria-hidden="true">
+                    <div class="render-credits-meter-fill" id="renderCreditsMeterFill" style="width: 0%"></div>
+                  </div>
+                </div>
+
                 <div class="generation-bar">
                   <div>
                     <span class="generation-light" id="generationLight" aria-hidden="true"></span>

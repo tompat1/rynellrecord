@@ -966,6 +966,47 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
 
+    if (pathname === "/api/credits" && request.method === "GET") {
+      const authUser = await getSessionUser(request, env);
+      if (!authUser || authUser.role !== "admin") {
+        return jsonResponse({ available: false, reason: "admin_only" });
+      }
+      const headerKey = (request.headers.get("x-provider-key") || "").trim();
+      const elevenKey = headerKey || (env.ELEVENLABS_API_KEY || "").trim();
+      if (!elevenKey) {
+        return jsonResponse({ available: false, reason: "no_key" });
+      }
+      try {
+        const subRes = await fetch(`${ELEVENLABS_ORIGIN}/user/subscription`, {
+          headers: { "xi-api-key": elevenKey },
+        });
+        if (!subRes.ok) {
+          return jsonResponse({ available: false, error: await elevenLabsError(subRes) }, 200);
+        }
+        const sub = await subRes.json().catch(() => ({}));
+        const used = Math.max(0, Number(sub.character_count) || 0);
+        const limit = Math.max(0, Number(sub.character_limit) || 0);
+        const remaining = Math.max(0, limit - used);
+        const creditsPerMin = 900; // ElevenLabs Music v2.5 ~900 credits / minute
+        const estMinutesLeft = Number((remaining / creditsPerMin).toFixed(1));
+        const pctRemaining = limit > 0 ? Math.max(0, Math.min(100, Math.round((remaining / limit) * 100))) : 0;
+        return jsonResponse({
+          available: true,
+          tier: String(sub.tier || "standard"),
+          status: String(sub.status || "active"),
+          used,
+          limit,
+          remaining,
+          pctRemaining,
+          creditsPerMin,
+          estMinutesLeft,
+          nextResetUnix: Number(sub.next_character_count_reset_unix) || null,
+        });
+      } catch (error) {
+        return jsonResponse({ available: false, error: error.message || "Could not check credits." }, 200);
+      }
+    }
+
     if (pathname === "/api/status" && request.method === "GET") {
       const user = await getSessionUser(request, env);
       return jsonResponse({
