@@ -1844,32 +1844,58 @@ export default {
       const { results } = await env.DB.prepare(
         `SELECT lt.id, lt.title, lt.filename, lt.mime_type, lt.size_bytes, lt.duration_sec,
           lt.source_kind, lt.media_id, lt.thumb_media_id, lt.project_id, lt.user_id, lt.created_at,
-          p.lyrics, p.lyric_language
+          p.lyrics, p.lyric_language, p.sections_json, p.composition_plan_json
         FROM library_tracks lt
         LEFT JOIN projects p ON p.id = lt.project_id
         ORDER BY lt.created_at DESC
         LIMIT 200`
       ).all();
       return jsonResponse({
-        tracks: (results || []).map((row) => ({
-          id: row.id,
-          title: row.title,
-          filename: row.filename,
-          mimeType: row.mime_type,
-          sizeBytes: row.size_bytes,
-          durationSec: row.duration_sec,
-          sourceKind: row.source_kind,
-          mediaId: row.media_id,
-          thumbMediaId: row.thumb_media_id || null,
-          thumbUrl: row.thumb_media_id ? `/api/media/${row.thumb_media_id}` : null,
-          projectId: row.project_id,
-          lyrics: row.lyrics || "",
-          lyricLanguage: row.lyric_language || "",
-          userId: row.user_id || null,
-          url: `/api/media/${row.media_id}`,
-          downloadUrl: `/api/media/${row.media_id}?download=1`,
-          createdAt: row.created_at,
-        })),
+        tracks: (results || []).map((row) => {
+          const rawSections = safeJsonParse(row.sections_json, []);
+          let lyricSections = [];
+          if (Array.isArray(rawSections) && rawSections.length) {
+            lyricSections = rawSections.map((sec) => ({
+              name: String(sec?.name || sec?.section_name || "").trim(),
+              role: String(sec?.role || "").trim(),
+              duration: Math.max(1, Number(sec?.duration) || (Number(sec?.duration_ms) ? Number(sec.duration_ms) / 1000 : 12)),
+              lyrics: typeof sec?.lyrics === "string"
+                ? sec.lyrics
+                : Array.isArray(sec?.lines) ? sec.lines.join("\n") : "",
+            }));
+          } else {
+            const plan = safeJsonParse(row.composition_plan_json, null);
+            const planSections = Array.isArray(plan?.sections) ? plan.sections : [];
+            if (planSections.length) {
+              lyricSections = planSections.map((sec) => ({
+                name: String(sec?.section_name || sec?.name || "").trim(),
+                role: "",
+                duration: Math.max(1, Number(sec?.duration_ms) ? Number(sec.duration_ms) / 1000 : (Number(sec?.duration) || 12)),
+                lyrics: Array.isArray(sec?.lines) ? sec.lines.join("\n") : String(sec?.lyrics || ""),
+              }));
+            }
+          }
+          return {
+            id: row.id,
+            title: row.title,
+            filename: row.filename,
+            mimeType: row.mime_type,
+            sizeBytes: row.size_bytes,
+            durationSec: row.duration_sec,
+            sourceKind: row.source_kind,
+            mediaId: row.media_id,
+            thumbMediaId: row.thumb_media_id || null,
+            thumbUrl: row.thumb_media_id ? `/api/media/${row.thumb_media_id}` : null,
+            projectId: row.project_id,
+            lyrics: row.lyrics || "",
+            lyricLanguage: row.lyric_language || "",
+            lyricSections,
+            userId: row.user_id || null,
+            url: `/api/media/${row.media_id}`,
+            downloadUrl: `/api/media/${row.media_id}?download=1`,
+            createdAt: row.created_at,
+          };
+        }),
       });
     }
 

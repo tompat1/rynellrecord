@@ -2131,8 +2131,16 @@
             </div>
             <section class="stage-lyrics-panel" id="stageLyricsPanel" aria-labelledby="stageLyricsHeading" tabindex="0" hidden>
               <div class="stage-lyrics-heading">
-                <span class="micro-label" id="stageLyricsHeading">Lyrics</span>
-                <span class="stage-lyrics-language" id="stageLyricsLanguage"></span>
+                <div class="stage-lyrics-heading-meta">
+                  <span class="micro-label" id="stageLyricsHeading">Lyrics</span>
+                  <span class="stage-lyrics-language" id="stageLyricsLanguage"></span>
+                  <span class="stage-lyrics-cue" id="stageLyricsCue" hidden></span>
+                </div>
+                <div class="stage-lyrics-sync" id="stageLyricsSync" aria-label="Adjust lyrics timing">
+                  <button type="button" class="stage-sync-btn" id="stageLyricsSlower" title="Delay lyrics by 0.5s (if lyrics appear too early)">−0.5s</button>
+                  <button type="button" class="stage-sync-readout" id="stageLyricsOffset" title="Reset lyrics sync offset">0.0s</button>
+                  <button type="button" class="stage-sync-btn" id="stageLyricsFaster" title="Advance lyrics by 0.5s (if lyrics appear too late)">+0.5s</button>
+                </div>
               </div>
               <div class="stage-lyrics-copy" id="stageLyricsCopy">No lyrics are available for this track.</div>
             </section>
