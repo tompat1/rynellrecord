@@ -579,20 +579,31 @@ async function storeMediaBytes(db, bytes, filename, mimeType) {
   };
 }
 
+function toChunkBytes(raw) {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (Array.isArray(raw)) return new Uint8Array(raw);
+  return new Uint8Array(0);
+}
+
+const D1_CHUNK_BATCH = 6; // 6 x 256 KB = 1.5 MB per D1 query (safely under D1 row/response limits)
+
 async function loadMediaBytes(db, mediaId) {
   const meta = await db.prepare(
     "SELECT id, filename, mime_type, size_bytes, chunk_count FROM media_files WHERE id = ?"
   ).bind(mediaId).first();
   if (!meta) return null;
-  const { results } = await db.prepare(
-    "SELECT data FROM media_chunks WHERE media_id = ? ORDER BY chunk_index ASC"
-  ).bind(mediaId).all();
-  const parts = (results || []).map((row) => {
-    if (row.data instanceof Uint8Array) return row.data;
-    if (row.data instanceof ArrayBuffer) return new Uint8Array(row.data);
-    if (Array.isArray(row.data)) return new Uint8Array(row.data);
-    return new Uint8Array(0);
-  });
+  const totalChunks = Math.max(1, Number(meta.chunk_count) || Math.ceil((Number(meta.size_bytes) || 0) / CHUNK_SIZE));
+  const parts = [];
+  for (let startIdx = 0; startIdx < totalChunks; startIdx += D1_CHUNK_BATCH) {
+    const endIdx = Math.min(totalChunks - 1, startIdx + D1_CHUNK_BATCH - 1);
+    const { results } = await db.prepare(
+      "SELECT data FROM media_chunks WHERE media_id = ? AND chunk_index >= ? AND chunk_index <= ? ORDER BY chunk_index ASC"
+    ).bind(mediaId, startIdx, endIdx).all();
+    for (const row of results || []) {
+      parts.push(toChunkBytes(row.data));
+    }
+  }
   return { meta, bytes: concatBytes(parts) };
 }
 
@@ -602,53 +613,104 @@ async function loadMediaResponse(db, mediaId, request) {
   ).bind(mediaId).first();
   if (!meta) return new Response("Media not found", { status: 404 });
 
-  const { results } = await db.prepare(
-    "SELECT data FROM media_chunks WHERE media_id = ? ORDER BY chunk_index ASC"
-  ).bind(mediaId).all();
-
-  const parts = (results || []).map((row) => {
-    if (row.data instanceof Uint8Array) return row.data;
-    if (row.data instanceof ArrayBuffer) return new Uint8Array(row.data);
-    if (Array.isArray(row.data)) return new Uint8Array(row.data);
-    return new Uint8Array(0);
-  });
-  const body = concatBytes(parts);
+  const totalSize = Math.max(0, Number(meta.size_bytes) || 0);
   const url = new URL(request.url);
   const disposition = url.searchParams.get("download") === "1"
     ? `attachment; filename="${meta.filename}"`
     : `inline; filename="${meta.filename}"`;
 
+  let status = 200;
+  let start = 0;
+  let end = Math.max(0, totalSize - 1);
   const rangeHeader = request.headers.get("Range");
-  if (rangeHeader && rangeHeader.startsWith("bytes=")) {
+  if (rangeHeader && rangeHeader.startsWith("bytes=") && totalSize > 0) {
     const [startRaw, endRaw] = rangeHeader.slice(6).split("-");
-    const start = Math.max(0, Number(startRaw) || 0);
-    const end = endRaw ? Math.min(body.byteLength - 1, Number(endRaw)) : body.byteLength - 1;
-    if (start <= end && start < body.byteLength) {
-      const slice = body.subarray(start, end + 1);
-      return new Response(slice, {
-        status: 206,
-        headers: {
-          "Content-Type": meta.mime_type,
-          "Content-Length": String(slice.byteLength),
-          "Content-Range": `bytes ${start}-${end}/${body.byteLength}`,
-          "Accept-Ranges": "bytes",
-          "Content-Disposition": disposition,
-          "Cache-Control": "private, max-age=3600",
-        },
-      });
+    const parsedStart = startRaw === "" ? 0 : Math.max(0, Number(startRaw) || 0);
+    const parsedEnd = endRaw ? Math.min(totalSize - 1, Number(endRaw)) : totalSize - 1;
+    if (parsedStart <= parsedEnd && parsedStart < totalSize) {
+      status = 206;
+      start = parsedStart;
+      end = parsedEnd;
     }
   }
 
-  return new Response(body, {
-    status: 200,
-    headers: {
-      "Content-Type": meta.mime_type,
-      "Content-Length": String(body.byteLength),
-      "Accept-Ranges": "bytes",
-      "Content-Disposition": disposition,
-      "Cache-Control": "private, max-age=3600",
+  const contentLength = totalSize > 0 ? (end - start + 1) : 0;
+  const headers = {
+    "Content-Type": meta.mime_type,
+    "Content-Length": String(contentLength),
+    "Accept-Ranges": "bytes",
+    "Content-Disposition": disposition,
+    "Cache-Control": "private, max-age=3600",
+  };
+  if (status === 206) {
+    headers["Content-Range"] = `bytes ${start}-${end}/${totalSize}`;
+  }
+
+  if (request.method === "HEAD" || contentLength === 0) {
+    return new Response(null, { status, headers });
+  }
+
+  const firstChunk = Math.floor(start / CHUNK_SIZE);
+  const lastChunk = Math.floor(end / CHUNK_SIZE);
+
+  // Fast path for small byte ranges (e.g. Safari's bytes=0-1 probe or <= 1.5 MB range)
+  if (lastChunk - firstChunk + 1 <= D1_CHUNK_BATCH) {
+    const { results } = await db.prepare(
+      "SELECT chunk_index, data FROM media_chunks WHERE media_id = ? AND chunk_index >= ? AND chunk_index <= ? ORDER BY chunk_index ASC"
+    ).bind(mediaId, firstChunk, lastChunk).all();
+    const parts = [];
+    for (const row of results || []) {
+      const idx = Number(row.chunk_index);
+      const chunkStartByte = idx * CHUNK_SIZE;
+      const bytes = toChunkBytes(row.data);
+      const sliceFrom = Math.max(0, start - chunkStartByte);
+      const sliceTo = Math.min(bytes.byteLength, end - chunkStartByte + 1);
+      if (sliceTo > sliceFrom) {
+        parts.push(bytes.subarray(sliceFrom, sliceTo));
+      }
+    }
+    return new Response(concatBytes(parts), { status, headers });
+  }
+
+  // Stream larger files (up to 20 MB / 10:00 tracks) in 1 MB batches so D1 never exceeds query limits
+  const streamBatch = 4;
+  let nextChunk = firstChunk;
+  const stream = new ReadableStream({
+    async pull(controller) {
+      if (nextChunk > lastChunk) {
+        controller.close();
+        return;
+      }
+      const batchEnd = Math.min(lastChunk, nextChunk + streamBatch - 1);
+      try {
+        const { results } = await db.prepare(
+          "SELECT chunk_index, data FROM media_chunks WHERE media_id = ? AND chunk_index >= ? AND chunk_index <= ? ORDER BY chunk_index ASC"
+        ).bind(mediaId, nextChunk, batchEnd).all();
+        nextChunk = batchEnd + 1;
+        if (!results || !results.length) {
+          controller.close();
+          return;
+        }
+        for (const row of results) {
+          const idx = Number(row.chunk_index);
+          const chunkStartByte = idx * CHUNK_SIZE;
+          const bytes = toChunkBytes(row.data);
+          const sliceFrom = Math.max(0, start - chunkStartByte);
+          const sliceTo = Math.min(bytes.byteLength, end - chunkStartByte + 1);
+          if (sliceTo > sliceFrom) {
+            controller.enqueue(bytes.subarray(sliceFrom, sliceTo));
+          }
+        }
+        if (nextChunk > lastChunk) {
+          controller.close();
+        }
+      } catch (err) {
+        controller.error(err);
+      }
     },
   });
+
+  return new Response(stream, { status, headers });
 }
 
 function serializeProjectRow(row) {
@@ -1206,7 +1268,7 @@ export default {
       if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
       const mediaId = pathname.slice("/api/media/".length);
       if (!mediaId) return jsonResponse({ error: "Missing media id." }, 400);
-      if (request.method === "GET") {
+      if (request.method === "GET" || request.method === "HEAD") {
         return loadMediaResponse(env.DB, mediaId, request);
       }
       if (request.method === "DELETE") {
@@ -3095,8 +3157,12 @@ export default {
         }
 
         if ((request.headers.get("accept") || "").includes("application/json")) {
+          // For larger tracks (>3 MB) already saved to D1, return mediaUrl instead of bloating JSON with 18+ MB of base64
+          const inlineBase64 = (!media?.url || audioBytes.byteLength <= 3 * 1024 * 1024)
+            ? bytesToBase64(audioBytes)
+            : null;
           return jsonResponse({
-            audioBase64: bytesToBase64(audioBytes),
+            audioBase64: inlineBase64,
             mimeType,
             songId,
             mediaId: media?.id || null,
