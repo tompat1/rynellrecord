@@ -11172,30 +11172,30 @@ function initSynthVault() {
     {
       group: "Colossal Basses",
       items: [
-        { label: "Roland TR-808 Sub", value: "seismic sub-heavy Roland TR-808 808 bass with chest-rattling 35 Hz sine weight and warm harmonic saturation" },
-        { label: "Alpha Juno Reese", value: "massive detuned Roland Alpha Juno Reese bassline with growling mid-range filter movement and colossal sub foundation" },
-        { label: "Moog Sub 37", value: "thick analog Moog Sub 37 bass with gritty ladder-filter drive and tight low-end punch" },
-        { label: "Minimoog Model D", value: "classic fat three-oscillator Minimoog Model D analog bass" },
-        { label: "CS-80 Braaam Sub", value: "colossal cinematic Yamaha CS-80 braaam brass and distorted sub-bass blast" },
+        { slug: "roland-tr-808-sub", label: "Roland TR-808 Sub", value: "seismic sub-heavy Roland TR-808 808 bass with chest-rattling 35 Hz sine weight and warm harmonic saturation" },
+        { slug: "alpha-juno-reese", label: "Alpha Juno Reese", value: "massive detuned Roland Alpha Juno Reese bassline with growling mid-range filter movement and colossal sub foundation" },
+        { slug: "moog-sub-37", label: "Moog Sub 37", value: "thick analog Moog Sub 37 bass with gritty ladder-filter drive and tight low-end punch" },
+        { slug: "minimoog-model-d", label: "Minimoog Model D", value: "classic fat three-oscillator Minimoog Model D analog bass" },
+        { slug: "cs-80-braaam-sub", label: "CS-80 Braaam Sub", value: "colossal cinematic Yamaha CS-80 braaam brass and distorted sub-bass blast" },
       ],
     },
     {
       group: "Classic Synths & Drum Machines",
       items: [
-        { label: "Roland TB-303 Acid", value: "squelchy high-resonance Roland TB-303 acid bassline synth" },
-        { label: "JP-8000 Supersaw", value: "wall-of-sound wide detuned Roland JP-8000 supersaw synth lead" },
-        { label: "Sequential Prophet-5", value: "warm polyphonic Sequential Prophet-5 analog brass and lead synth" },
-        { label: "Yamaha DX7 Glass Arp", value: "crystalline FM Yamaha DX7 glass arpeggio synth with ping-pong delay" },
-        { label: "TR-808 & TR-909 Kit", value: "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick" },
+        { slug: "roland-tb-303-acid", label: "Roland TB-303 Acid", value: "squelchy high-resonance Roland TB-303 acid bassline synth" },
+        { slug: "jp-8000-supersaw", label: "JP-8000 Supersaw", value: "wall-of-sound wide detuned Roland JP-8000 supersaw synth lead" },
+        { slug: "sequential-prophet-5", label: "Sequential Prophet-5", value: "warm polyphonic Sequential Prophet-5 analog brass and lead synth" },
+        { slug: "yamaha-dx7-glass-arp", label: "Yamaha DX7 Glass Arp", value: "crystalline FM Yamaha DX7 glass arpeggio synth with ping-pong delay" },
+        { slug: "tr-808-tr-909-kit", label: "TR-808 & TR-909 Kit", value: "punchy analog Roland TR-808 and TR-909 electronic drum kit with crisp hi-hats and deep sub kick" },
       ],
     },
     {
       group: "Pads, Choirs & Fuzz",
       items: [
-        { label: "Roland Juno-106 Pad", value: "lush warm Roland Juno-106 analog chorus pad with gentle tape wobble" },
-        { label: "Oberheim OB-Xa Shimmer", value: "ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad" },
-        { label: "Mellotron M400 Choir", value: "haunting detuned vintage Mellotron M400 tape choir" },
-        { label: "Big Muff Drop-D Fuzz", value: "crushing Big Muff drop-D fuzz distortion guitar wall" },
+        { slug: "roland-juno-106-pad", label: "Roland Juno-106 Pad", value: "lush warm Roland Juno-106 analog chorus pad with gentle tape wobble" },
+        { slug: "oberheim-ob-xa-shimmer", label: "Oberheim OB-Xa Shimmer", value: "ethereal octave-stacked Oberheim OB-Xa shimmer reverb pad" },
+        { slug: "mellotron-m400-choir", label: "Mellotron M400 Choir", value: "haunting detuned vintage Mellotron M400 tape choir" },
+        { slug: "big-muff-drop-d-fuzz", label: "Big Muff Drop-D Fuzz", value: "crushing Big Muff drop-D fuzz distortion guitar wall" },
       ],
     },
   ];
@@ -11203,8 +11203,151 @@ function initSynthVault() {
   const composeContainer = document.querySelector("#composeSynthVaultGroups");
   const bedContainer = document.querySelector("#bedSynthVaultGroups");
 
+  let vaultPreviewMap = {};
+  let activeVaultAudio = null;
+  let activeVaultBlobUrl = "";
+  let playingVaultSlug = "";
+  let renderingVaultSlug = "";
+
+  const stopVaultPreview = () => {
+    if (activeVaultAudio) {
+      try {
+        activeVaultAudio.pause();
+        activeVaultAudio.src = "";
+      } catch {}
+      activeVaultAudio = null;
+    }
+    if (activeVaultBlobUrl) {
+      URL.revokeObjectURL(activeVaultBlobUrl);
+      activeVaultBlobUrl = "";
+    }
+    if (playingVaultSlug) {
+      playingVaultSlug = "";
+      refreshSynthVaultUi();
+    }
+  };
+  window.stopVaultPreview = stopVaultPreview;
+
+  const startVaultAudioUrl = async (slug, url, { isBlob = false } = {}) => {
+    stopVaultPreview();
+    if (isBlob) activeVaultBlobUrl = url;
+    const audio = new Audio(url);
+    audio.volume = 1;
+    audio.muted = false;
+    audio.playsInline = true;
+    activeVaultAudio = audio;
+    playingVaultSlug = slug;
+    refreshSynthVaultUi();
+    const cleanup = () => {
+      if (activeVaultAudio === audio) {
+        stopVaultPreview();
+      }
+    };
+    audio.addEventListener("ended", cleanup, { once: true });
+    audio.addEventListener("error", cleanup, { once: true });
+    try {
+      await audio.play();
+    } catch {
+      cleanup();
+      studioToast("Click the preview button again to allow audio playback.");
+    }
+  };
+
+  const playVaultPreview = async (item, { force = false } = {}) => {
+    if (!item?.slug) return;
+    if (renderingVaultSlug === item.slug) return;
+    if (playingVaultSlug === item.slug && !force) {
+      stopVaultPreview();
+      return;
+    }
+
+    stopVaultPreview();
+    window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
+
+    const cached = vaultPreviewMap[item.slug];
+    if (cached?.url && !force) {
+      const bustUrl = `${cached.url}${cached.createdAt ? `?v=${encodeURIComponent(cached.createdAt)}` : ""}`;
+      await startVaultAudioUrl(item.slug, bustUrl);
+      return;
+    }
+
+    const isAdmin = studioState.currentUser?.role === "admin";
+    if (isAdmin) {
+      renderingVaultSlug = item.slug;
+      refreshSynthVaultUi();
+      studioToast(
+        force
+          ? `Re-rendering 6s studio preview for ${item.label}…`
+          : `Rendering 6s studio preview for ${item.label} (saved permanently)…`,
+      );
+      try {
+        const res = await fetch(`/api/vault-previews/${encodeURIComponent(item.slug)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            label: item.label,
+            descriptor: item.value,
+            force,
+          }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.preview?.url) {
+          throw new Error(payload.error || "Could not render studio vault preview.");
+        }
+        vaultPreviewMap[item.slug] = payload.preview;
+        renderingVaultSlug = "";
+        refreshSynthVaultUi();
+        if (!payload.preview.cached) {
+          studioToast(`Saved 6s studio preview for ${item.label}.`);
+        }
+        const bustUrl = `${payload.preview.url}${payload.preview.createdAt ? `?v=${encodeURIComponent(payload.preview.createdAt)}` : ""}`;
+        await startVaultAudioUrl(item.slug, bustUrl);
+      } catch (error) {
+        renderingVaultSlug = "";
+        refreshSynthVaultUi();
+        studioToast(error.message || "Could not render studio vault preview.");
+      }
+      return;
+    }
+
+    // Fallback for non-admin users when an instrument hasn't been studio-rendered yet
+    if (window.RynellRenderer?.render) {
+      renderingVaultSlug = item.slug;
+      refreshSynthVaultUi();
+      try {
+        const rendered = await window.RynellRenderer.render({
+          title: item.label,
+          stylePrompt: item.value,
+          tempo: 112,
+          key: "A minor",
+          duration: 4,
+          instruments: [item.value],
+          sections: [
+            {
+              id: `vault-${item.slug}`,
+              name: item.label,
+              role: "chorus",
+              duration: 4,
+              instruments: [item.value],
+              energy: 0.85,
+            },
+          ],
+          preview: true,
+        });
+        renderingVaultSlug = "";
+        const blobUrl = URL.createObjectURL(rendered.blob);
+        await startVaultAudioUrl(item.slug, blobUrl, { isBlob: true });
+      } catch {
+        renderingVaultSlug = "";
+        refreshSynthVaultUi();
+        studioToast("Could not synthesize local preview for this instrument.");
+      }
+    }
+  };
+
   const renderVaultInto = (container, mode) => {
     if (!container) return;
+    const isAdmin = studioState.currentUser?.role === "admin";
     const activeSet = new Set(
       mode === "bed"
         ? (studioState.bedInstruments || [])
@@ -11220,9 +11363,32 @@ function initSynthVault() {
         chipsWrap.className = "synth-vault-chips";
         section.items.forEach((item) => {
           const isAdded = activeSet.has(item.value);
+          const isCached = Boolean(vaultPreviewMap[item.slug]?.url);
+          const isPlaying = playingVaultSlug === item.slug;
+          const isRendering = renderingVaultSlug === item.slug;
+
+          const pill = document.createElement("div");
+          pill.className = `synth-vault-pill${isAdded ? " is-added" : ""}${isRendering ? " is-rendering" : ""}`;
+
+          const playBtn = document.createElement("button");
+          playBtn.type = "button";
+          playBtn.className = `synth-vault-play${isCached ? " is-studio-cached" : ""}${isPlaying ? " is-playing" : ""}`;
+          playBtn.disabled = isRendering;
+          playBtn.innerHTML = isPlaying ? ICON_PAUSE_SVG : ICON_PLAY_SVG;
+          playBtn.setAttribute("aria-label", isPlaying ? `Stop ${item.label} preview` : `Preview ${item.label}`);
+          playBtn.title = isCached
+            ? `Play 6s studio preview of ${item.label}${isAdmin ? " (Shift+click to re-render)" : ""}`
+            : isAdmin
+              ? `Render & save 6s studio preview of ${item.label}`
+              : `Preview ${item.label}`;
+          playBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            playVaultPreview(item, { force: Boolean(event.shiftKey && isAdmin) });
+          });
+
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = `synth-vault-chip${isAdded ? " is-added" : ""}`;
+          btn.className = "synth-vault-chip";
           btn.title = item.value;
           btn.textContent = isAdded ? `✓ ${item.label}` : `+ ${item.label}`;
           btn.addEventListener("click", () => {
@@ -11255,7 +11421,9 @@ function initSynthVault() {
             updatePromptPreview();
             refreshSynthVaultUi();
           });
-          chipsWrap.append(btn);
+
+          pill.append(playBtn, btn);
+          chipsWrap.append(pill);
         });
         groupEl.append(heading, chipsWrap);
         return groupEl;
@@ -11269,8 +11437,21 @@ function initSynthVault() {
   };
   window.refreshSynthVaultUi = refreshSynthVaultUi;
 
+  const loadVaultPreviews = async () => {
+    try {
+      const res = await fetch("/api/vault-previews");
+      if (!res.ok) return;
+      const payload = await res.json().catch(() => ({}));
+      if (payload?.previews && typeof payload.previews === "object") {
+        vaultPreviewMap = payload.previews;
+        refreshSynthVaultUi();
+      }
+    } catch {}
+  };
+
   studio.instrumentGrid?.addEventListener("change", refreshSynthVaultUi);
   refreshSynthVaultUi();
+  loadVaultPreviews();
 }
 
 function initInstrumentScanner() {

@@ -651,6 +651,14 @@ async function ensureAuthTables(db) {
       created_at TEXT NOT NULL
     )`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_vocal_personas_user_id ON vocal_personas(user_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS vault_previews (
+      slug TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      media_id TEXT NOT NULL,
+      mime_type TEXT NOT NULL DEFAULT 'audio/mpeg',
+      duration_sec INTEGER NOT NULL DEFAULT 6,
+      created_at TEXT NOT NULL
+    )`),
   ]);
   // Idempotent column migrations for existing D1 databases
   const alterStatements = [
@@ -1274,6 +1282,125 @@ export default {
         });
       } catch (error) {
         return jsonResponse({ error: error.message || "Avatar generation failed." }, 500);
+      }
+    }
+
+    // --- Synth & Bass Vault Permanent Studio Previews (Cloudflare D1 + Eleven Music v2.5) ---
+    if (pathname === "/api/vault-previews" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ previews: {} });
+      try {
+        await ensureAuthTables(env.DB);
+        const { results } = await env.DB.prepare(
+          "SELECT slug, label, media_id, mime_type, duration_sec, created_at FROM vault_previews"
+        ).all();
+        const previews = {};
+        for (const row of results || []) {
+          if (row.slug && row.media_id) {
+            previews[row.slug] = {
+              slug: row.slug,
+              label: row.label,
+              mediaId: row.media_id,
+              url: `/api/media/${row.media_id}`,
+              durationSec: Number(row.duration_sec) || 6,
+              createdAt: row.created_at,
+            };
+          }
+        }
+        return jsonResponse({ previews });
+      } catch {
+        return jsonResponse({ previews: {} });
+      }
+    }
+
+    if (pathname.startsWith("/api/vault-previews/") && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const slug = decodeURIComponent(pathname.slice("/api/vault-previews/".length)).replace(/[^a-z0-9-]/gi, "").toLowerCase().slice(0, 64);
+      if (!slug) return jsonResponse({ error: "Missing instrument slug." }, 400);
+      const input = await request.json().catch(() => ({}));
+      const force = Boolean(input.force);
+
+      // Return existing cached studio preview immediately for everyone (zero credits!)
+      if (!force) {
+        const existing = await env.DB.prepare(
+          "SELECT slug, label, media_id, mime_type, duration_sec, created_at FROM vault_previews WHERE slug = ? LIMIT 1"
+        ).bind(slug).first();
+        if (existing?.media_id) {
+          return jsonResponse({
+            preview: {
+              slug: existing.slug,
+              label: existing.label,
+              mediaId: existing.media_id,
+              url: `/api/media/${existing.media_id}`,
+              durationSec: Number(existing.duration_sec) || 6,
+              createdAt: existing.created_at,
+              cached: true,
+            },
+          });
+        }
+      }
+
+      // Rendering a brand-new full-quality preview requires Admin + ElevenLabs API key
+      const authUser = await getSessionUser(request, env);
+      if (!authUser) return jsonResponse({ error: "Sign in as Admin to render and save a studio vault preview." }, 401);
+      if (authUser.role !== "admin") return jsonResponse({ error: "Only the Admin account can render new vault previews." }, 403);
+      if (!env.ELEVENLABS_API_KEY) return jsonResponse({ error: "ELEVENLABS_API_KEY is not configured." }, 503);
+
+      const label = String(input.label || slug).trim().slice(0, 80);
+      const descriptor = String(input.descriptor || label).trim().slice(0, 320);
+      const durationMs = 6000;
+      const soloPrompt = `Studio hardware sound-design showcase of ${label}: ${descriptor}. Play a short, bold, expressive 6-second solo phrase showcasing its signature tone, low-end weight, and filter character. Clean close-mic studio quality, strictly instrumental, no vocals, no speech.`;
+
+      try {
+        const upstream = await fetch(`${ELEVENLABS_ORIGIN}/music`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "xi-api-key": env.ELEVENLABS_API_KEY,
+          },
+          body: JSON.stringify({
+            prompt: soloPrompt,
+            music_length_ms: durationMs,
+            model_id: "music_v2_5",
+            force_instrumental: true,
+          }),
+        });
+        if (!upstream.ok) throw new Error(await elevenLabsError(upstream));
+        const audioBytes = new Uint8Array(await upstream.arrayBuffer());
+        if (!audioBytes.byteLength) throw new Error("Empty audio returned from Eleven Music.");
+
+        const mimeType = upstream.headers.get("content-type") || "audio/mpeg";
+        const stored = await storeMediaBytes(env.DB, audioBytes, `vault-${slug}.mp3`, mimeType);
+
+        // Clean up any previous preview media if regenerating
+        const prev = await env.DB.prepare("SELECT media_id FROM vault_previews WHERE slug = ?").bind(slug).first();
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO vault_previews (slug, label, media_id, mime_type, duration_sec, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(slug) DO UPDATE SET label = excluded.label, media_id = excluded.media_id, mime_type = excluded.mime_type, duration_sec = excluded.duration_sec, created_at = excluded.created_at`
+        ).bind(slug, label, stored.id, mimeType, 6, now).run();
+
+        if (prev?.media_id && prev.media_id !== stored.id) {
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM media_chunks WHERE media_id = ?").bind(prev.media_id),
+            env.DB.prepare("DELETE FROM media_files WHERE id = ?").bind(prev.media_id),
+          ]);
+        }
+
+        return jsonResponse({
+          preview: {
+            slug,
+            label,
+            mediaId: stored.id,
+            url: `/api/media/${stored.id}`,
+            durationSec: 6,
+            createdAt: now,
+            cached: false,
+          },
+        }, 201);
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Could not render studio vault preview." }, 502);
       }
     }
 
