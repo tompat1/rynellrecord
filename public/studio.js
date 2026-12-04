@@ -7288,6 +7288,13 @@ function initNowPlayingStage() {
         wordNodes.push(wordNode);
       }
       lyricsCopy.append(lineNode);
+      lineNode.addEventListener("click", () => {
+        const { active: activePlayer } = getDeckPlayers();
+        if (activePlayer && Number.isFinite(activePlayer.duration) && activePlayer.duration > 0) {
+          activePlayer.currentTime = Math.max(0, Math.min(activePlayer.duration - 0.1, cue.start));
+          syncLyricsToPlayback(activePlayer);
+        }
+      });
       lineNodes.push(lineNode);
     }
     const ball = document.createElement("span");
@@ -7327,10 +7334,19 @@ function initNowPlayingStage() {
     activeWordNode?.classList.add("is-active");
 
     if (activeLine >= 0 && activeLine !== lastActiveLyricsLine) {
-      lyricsCueModel.lineNodes[activeLine]?.scrollIntoView({
-        block: "center",
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      });
+      const lineNode = lyricsCueModel.lineNodes[activeLine];
+      if (lineNode && lyricsPanel) {
+        const panelRect = lyricsPanel.getBoundingClientRect();
+        const lineRect = lineNode.getBoundingClientRect();
+        const targetTop = Math.max(
+          0,
+          lyricsPanel.scrollTop + (lineRect.top - panelRect.top) - (lyricsPanel.clientHeight / 2) + (lineRect.height / 2),
+        );
+        lyricsPanel.scrollTo({
+          top: targetTop,
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        });
+      }
       lastActiveLyricsLine = activeLine;
     }
     if (lyricsCueModel.ball && activeWordNode) {
@@ -7376,7 +7392,7 @@ function initNowPlayingStage() {
   };
 
   const syncMeta = () => {
-    const player = studio.libraryMasterPlayer;
+    const { active: player } = getDeckPlayers();
     const row = studioState.activeLibraryRow || libraryTrackRows()[0];
     const rows = libraryTrackRows();
     const index = row ? rows.indexOf(row) : 0;
@@ -7409,10 +7425,11 @@ function initNowPlayingStage() {
     shell.classList.remove("is-hud-hidden");
     window.clearTimeout(hudTimer);
     const delay = Number(studioState.settings.hudHideDelay);
-    const player = studio.libraryMasterPlayer;
+    const { active: player } = getDeckPlayers();
     if (delay > 0 && !dialog.hidden && player && !player.paused) {
       hudTimer = window.setTimeout(() => {
-        if (!dialog.hidden && studio.libraryMasterPlayer && !studio.libraryMasterPlayer.paused) {
+        const { active: livePlayer } = getDeckPlayers();
+        if (!dialog.hidden && livePlayer && !livePlayer.paused) {
           shell.classList.add("is-hud-hidden");
         }
       }, delay);
@@ -7421,7 +7438,7 @@ function initNowPlayingStage() {
 
   // Sample real-time PCM directly from decodedTrackCache (100% AirPlay-safe, no createMediaElementSource)
   const analyzeAudioAtTime = (now) => {
-    const player = studio.libraryMasterPlayer;
+    const { active: player } = getDeckPlayers();
     const row = studioState.activeLibraryRow;
     const isPlaying = Boolean(player && !player.paused && !player.ended);
     const barCount = 84;
@@ -7506,7 +7523,7 @@ function initNowPlayingStage() {
       return;
     }
 
-    const player = studio.libraryMasterPlayer;
+    const { active: player } = getDeckPlayers();
     if (player && Number.isFinite(player.duration) && player.duration > 0) {
       const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
       if (progressFill) progressFill.style.width = `${pct.toFixed(2)}%`;
@@ -7722,7 +7739,7 @@ function initNowPlayingStage() {
   });
 
   progressTrack?.addEventListener("click", (event) => {
-    const player = studio.libraryMasterPlayer;
+    const { active: player } = getDeckPlayers();
     if (!player || !Number.isFinite(player.duration) || player.duration <= 0) return;
     const rect = progressTrack.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));

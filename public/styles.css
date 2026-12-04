@@ -4070,6 +4070,7 @@ button.is-loading::before {
 .stage-lyrics-line {
   position: relative;
   opacity: 0.42;
+  cursor: pointer;
   transition: color 180ms ease, opacity 180ms ease, transform 180ms ease;
 }
 .stage-lyrics-line.is-past { opacity: 0.28; }
