@@ -2928,6 +2928,123 @@ function initLyricsDirectiveEditor() {
 
   attachEditor(document.querySelector("#trackLyrics"));
   attachEditor(document.querySelector("#sectionLyricsInput"));
+
+  // Color-coded editable Composition Brief editor
+  const briefEl = document.querySelector("#promptPreview");
+  const briefBadge = document.querySelector("#briefModeBadge");
+  const resetBriefBtn = document.querySelector("#resetBriefButton");
+  if (briefEl && briefEl.tagName === "TEXTAREA" && briefEl.dataset.briefOverlayBound !== "1") {
+    briefEl.dataset.briefOverlayBound = "1";
+    const wrap = document.createElement("div");
+    wrap.className = "lyrics-editor-wrap brief-editor-wrap";
+    briefEl.parentNode.insertBefore(wrap, briefEl);
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "lyrics-highlight-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+    wrap.append(backdrop, briefEl);
+    briefEl.classList.add("has-directive-overlay");
+
+    const BRIEF_SECTION_CLASSES = {
+      "SCENE": "brief-hl-scene",
+      "CLIP DNA": "brief-hl-dna",
+      "CARRY FORWARD": "brief-hl-carry",
+      "INSTRUMENTS": "brief-hl-inst",
+      "FULL-TRACK LAYER": "brief-hl-inst",
+      "ARRANGEMENT": "brief-hl-arc",
+      "VOCALS": "brief-hl-vocals",
+      "PRODUCTION": "brief-hl-prod",
+    };
+
+    const highlightBriefHtml = (raw) => {
+      const blocks = String(raw || "").split(/(\n\n+)/);
+      let html = "";
+      for (const part of blocks) {
+        if (/^\n+$/.test(part)) {
+          html += part;
+          continue;
+        }
+        const escaped = escapeForBackdrop(part);
+        const m = escaped.match(/^(SCENE|CLIP DNA|CARRY FORWARD|INSTRUMENTS|FULL-TRACK LAYER|ARRANGEMENT|VOCALS|PRODUCTION):([\s\S]*)$/);
+        if (m) {
+          const cls = BRIEF_SECTION_CLASSES[m[1]] || "";
+          html += `<span class="${cls}"><span class="brief-hl-tag">${m[1]}:</span>${m[2]}</span>`;
+        } else {
+          html += escaped;
+        }
+      }
+      return html.endsWith("\n") ? `${html} ` : html;
+    };
+
+    const syncBriefTypography = () => {
+      const cs = window.getComputedStyle(briefEl);
+      backdrop.style.font = cs.font;
+      backdrop.style.fontFamily = cs.fontFamily;
+      backdrop.style.fontSize = cs.fontSize;
+      backdrop.style.fontWeight = cs.fontWeight;
+      backdrop.style.lineHeight = cs.lineHeight;
+      backdrop.style.letterSpacing = cs.letterSpacing;
+      backdrop.style.padding = cs.padding;
+      backdrop.style.borderRadius = cs.borderRadius;
+    };
+
+    const syncBriefBackdrop = () => {
+      backdrop.innerHTML = highlightBriefHtml(briefEl.value);
+      backdrop.scrollTop = briefEl.scrollTop;
+      backdrop.scrollLeft = briefEl.scrollLeft;
+    };
+
+    const protoDesc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    if (protoDesc?.get && protoDesc?.set) {
+      Object.defineProperty(briefEl, "value", {
+        get() {
+          return protoDesc.get.call(this);
+        },
+        set(next) {
+          protoDesc.set.call(this, next);
+          syncBriefBackdrop();
+        },
+        configurable: true,
+      });
+    }
+
+    const syncBriefModeUi = () => {
+      const isCustom = Boolean(studioState.customBriefActive);
+      if (briefBadge) briefBadge.textContent = isCustom ? "Custom (edited)" : "Auto";
+      if (resetBriefBtn) resetBriefBtn.hidden = !isCustom;
+    };
+
+    briefEl.addEventListener("input", () => {
+      studioState.customBriefActive = true;
+      syncBriefModeUi();
+      syncBriefBackdrop();
+    });
+    briefEl.addEventListener("scroll", () => {
+      backdrop.scrollTop = briefEl.scrollTop;
+      backdrop.scrollLeft = briefEl.scrollLeft;
+    });
+    briefEl.addEventListener("focus", () => {
+      syncBriefTypography();
+      syncBriefBackdrop();
+    });
+    resetBriefBtn?.addEventListener("click", () => {
+      studioState.customBriefActive = false;
+      syncBriefModeUi();
+      updatePromptPreview();
+      studioToast("Composition brief reset to live auto-generation.");
+    });
+
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => {
+        syncBriefTypography();
+        syncBriefBackdrop();
+      }).observe(briefEl);
+    }
+
+    syncBriefTypography();
+    syncBriefBackdrop();
+    syncBriefModeUi();
+  }
 }
 
 initComposeStarterPanel();

@@ -1954,16 +1954,21 @@ function buildCompositionPrompt() {
     : (preserveList[0] || "the atmosphere, pacing, and instrumental character");
 
   return [
-    `Create a wholly original ${genreLabel} composition extending the analyzed fragment, centered on this scene: ${theme}.`,
-    sourceEvidence,
-    planEvidence,
-    `Carry forward ${preserveSummary}, building a clearly new motif rather than copying the source recording.`,
-    `Feature ${instruments.length ? instruments.join(", ") : `a cohesive ${genreLabel} arrangement`}.`,
-    bedInstruction,
-    sectionArc,
-    voiceInstruction,
-    `Use a clear introduction, thematic development, contrast, and a resolved ending. ${productionNote}`,
-  ].filter(Boolean).join(" ");
+    `SCENE: Create a wholly original ${genreLabel} composition extending the analyzed fragment, centered on this scene: ${theme}.`,
+    `CLIP DNA: ${sourceEvidence}${planEvidence ? ` ${planEvidence}` : ""}`,
+    `CARRY FORWARD: Carry forward ${preserveSummary}, building a clearly new motif rather than copying the source recording.`,
+    `INSTRUMENTS: Feature ${instruments.length ? instruments.join(", ") : `a cohesive ${genreLabel} arrangement`}.${bedInstruction ? ` ${bedInstruction}` : ""}`,
+    sectionArc ? `ARRANGEMENT: ${sectionArc}` : "",
+    `VOCALS: ${voiceInstruction}`,
+    `PRODUCTION: Use a clear introduction, thematic development, contrast, and a resolved ending. ${productionNote}`,
+  ].filter(Boolean).join("\n\n");
+}
+
+function getEffectiveCompositionPrompt() {
+  if (studioState.customBriefActive && studio.prompt?.value?.trim()) {
+    return studio.prompt.value.trim();
+  }
+  return buildCompositionPrompt();
 }
 
 function extractLyricsFromPlan(plan) {
@@ -2955,7 +2960,8 @@ async function draftPlanWithEleven() {
   }
 }
 
-function updatePromptPreview() {
+function updatePromptPreview(event) {
+  if (event?.target === studio.prompt) return;
   const seconds = totalArrangementSeconds() || Number(studio.duration.value);
   studio.durationOutput.textContent = formatSongLength(seconds);
   syncDurationPresets(seconds);
@@ -2995,7 +3001,13 @@ function updatePromptPreview() {
     }
   }
 
-  studio.prompt.textContent = buildCompositionPrompt();
+  if (!studioState.customBriefActive && studio.prompt) {
+    if ("value" in studio.prompt) {
+      studio.prompt.value = buildCompositionPrompt();
+    } else {
+      studio.prompt.textContent = buildCompositionPrompt();
+    }
+  }
   updateRendererInterface();
 }
 
@@ -5234,7 +5246,7 @@ async function generateCloudTrack(provider = "elevenlabs") {
     throw new Error("Add your lyrics in the Lyrics box or section blocks, or switch Voice to instrumental or generated lyrics.");
   }
 
-  const prompt = buildCompositionPrompt();
+  const prompt = getEffectiveCompositionPrompt();
   const isEleven = provider === "elevenlabs";
   const useDirectTimelinePlan = isEleven && studioState.sections.length > 0 && (
     studio.vocalMode.value === "instrumental"

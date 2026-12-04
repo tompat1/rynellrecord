@@ -1084,10 +1084,29 @@
                 </div>
 
                 <div class="compose-card compose-brief-card">
-                  <details class="brief-disclosure" open>
-                    <summary>Composition brief</summary>
-                    <p id="promptPreview">Load and analyze a fragment to inherit its useful musical evidence.</p>
-                  </details>
+                  <div class="field-head">
+                    <div class="lyrics-title-group">
+                      <label id="briefBoxLabel" for="promptPreview">Composition brief</label>
+                      <span class="lyrics-mode-badge" id="briefModeBadge">Auto</span>
+                    </div>
+                    <div class="field-actions">
+                      <button class="field-action-button" id="resetBriefButton" type="button" hidden title="Discard manual edits and sync from controls">Reset to auto</button>
+                      <span class="copy-control">
+                        <button class="field-action-button" id="copyBriefButton" type="button" command="--copy" commandfor="promptPreview">Copy</button>
+                        <span class="copy-tip" role="status"></span>
+                      </span>
+                    </div>
+                  </div>
+                  <div class="brief-legend" aria-hidden="true">
+                    <span class="brief-dot is-scene">Scene</span>
+                    <span class="brief-dot is-dna">Clip DNA</span>
+                    <span class="brief-dot is-carry">Carry forward</span>
+                    <span class="brief-dot is-inst">Instruments</span>
+                    <span class="brief-dot is-arc">Arrangement</span>
+                    <span class="brief-dot is-vocals">Vocals</span>
+                    <span class="brief-dot is-prod">Production</span>
+                  </div>
+                  <textarea id="promptPreview" rows="12" aria-labelledby="briefBoxLabel" placeholder="Load and analyze a fragment to inherit its useful musical evidence."></textarea>
                 </div>
               </div>
 

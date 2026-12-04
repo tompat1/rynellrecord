@@ -7238,28 +7238,77 @@ body.is-drag-deleting * {
 .compose-brief-card {
   display: flex;
   flex-direction: column;
+  gap: 10px;
 }
-.compose-brief-card .brief-disclosure {
+#briefBoxLabel {
   margin: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  height: 100%;
-}
-.compose-brief-card .brief-disclosure summary {
   font-size: 20px;
   font-weight: 700;
   line-height: 1.25;
+  letter-spacing: -0.01em;
   color: var(--ink);
-  padding: 0 0 12px;
 }
-.compose-brief-card #promptPreview {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
+.brief-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font: 600 10.5px var(--font-mono);
   color: var(--muted);
-  white-space: pre-wrap;
 }
+.brief-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.brief-dot::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.brief-dot.is-scene::before { background: #ff742e; }
+.brief-dot.is-dna::before { background: #7fc7b8; }
+.brief-dot.is-carry::before { background: #e8b86d; }
+.brief-dot.is-inst::before { background: #ff9a6c; }
+.brief-dot.is-arc::before { background: #b8a4e8; }
+.brief-dot.is-vocals::before { background: #7cc4d8; }
+.brief-dot.is-prod::before { background: #d4b896; }
+
+.compose-brief-card .lyrics-editor-wrap,
+.compose-brief-card #promptPreview {
+  flex: 1 1 auto;
+  min-height: 280px;
+  font: 400 12.5px/1.55 var(--font-mono);
+}
+.brief-hl-tag {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.brief-hl-scene .brief-hl-tag { color: #ff742e; background: rgba(255, 116, 46, 0.16); }
+.brief-hl-scene { color: #ffad82; }
+.brief-hl-dna .brief-hl-tag { color: #7fc7b8; background: rgba(127, 199, 184, 0.16); }
+.brief-hl-dna { color: #a7d9ce; }
+.brief-hl-carry .brief-hl-tag { color: #e8b86d; background: rgba(232, 184, 109, 0.16); }
+.brief-hl-carry { color: #f0cf99; }
+.brief-hl-inst .brief-hl-tag { color: #ff9a6c; background: rgba(255, 154, 108, 0.16); }
+.brief-hl-inst { color: #ffbfa0; }
+.brief-hl-arc .brief-hl-tag { color: #b8a4e8; background: rgba(184, 164, 232, 0.16); }
+.brief-hl-arc { color: #d0c3f2; }
+.brief-hl-vocals .brief-hl-tag { color: #7cc4d8; background: rgba(124, 196, 216, 0.16); }
+.brief-hl-vocals { color: #a8dae8; }
+.brief-hl-prod .brief-hl-tag { color: #d4b896; background: rgba(212, 184, 150, 0.16); }
+.brief-hl-prod { color: #dfd0bc; }
+
+[data-theme="paper"] .brief-hl-scene { color: #b84208; }
+[data-theme="paper"] .brief-hl-dna { color: #1f6b5c; }
+[data-theme="paper"] .brief-hl-carry { color: #8c5d11; }
+[data-theme="paper"] .brief-hl-inst { color: #a8491c; }
+[data-theme="paper"] .brief-hl-arc { color: #594199; }
+[data-theme="paper"] .brief-hl-vocals { color: #1d6478; }
+[data-theme="paper"] .brief-hl-prod { color: #6e5638; }
 
 /* Settings -> Projects Manager */
 .settings-projects-head-row {
