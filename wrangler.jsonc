@@ -3,6 +3,9 @@
   "name": "rynellrecord",
   "main": "worker.js",
   "compatibility_date": "2026-11-27",
+  "build": {
+    "command": "npm run check"
+  },
   "vars": {
     "RESEND_FROM": "Recorder <noreply@rynell.app>"
   },
