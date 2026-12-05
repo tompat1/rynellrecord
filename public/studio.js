@@ -1325,13 +1325,17 @@ const LYRIC_DIRECTIVE_STYLES = {
     "loud raw shouted and screamed vocal delivery",
     "fierce aggressive belting and high-intensity scream",
   ],
+  belt: [
+    "sudden step-up into powerful full-chest belted vocals in a higher register",
+    "soaring passionate vocal surge with raw emotional angst and dynamic crescendo lift",
+  ],
   whisper: [
     "intimate close-mic whispered vocals",
     "soft breathy hushed whisper delivery",
   ],
 };
 
-const LYRIC_DIRECTIVE_TOKEN_RE = /(?<!\*)\*(midtempo|allband|duet|shout|whisper|\/)\*(?!\*)/gi;
+const LYRIC_DIRECTIVE_TOKEN_RE = /(?<!\*)\*(midtempo|allband|duet|shout|belt|whisper|\/)\*(?!\*)/gi;
 
 function stripLyricDirectivesForDisplay(rawText) {
   return String(rawText || "")

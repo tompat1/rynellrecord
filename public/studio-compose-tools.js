@@ -2729,6 +2729,7 @@ function initLyricsDirectiveEditor() {
     { token: "*allband*", desc: "Full-band unison / gang vocals", cursorOffset: 0 },
     { token: "*duet*", desc: "Male & female harmony duet", cursorOffset: 0 },
     { token: "*shout*", desc: "Loud shouted / screamed delivery", cursorOffset: 0 },
+    { token: "*belt*", desc: "Step up into powerful belted passion & angst", cursorOffset: 0 },
     { token: "*whisper*", desc: "Soft intimate whispered delivery", cursorOffset: 0 },
     { token: "*/*", desc: "Reset back to default voice", cursorOffset: 0 },
     { token: "**words**", insert: "****", desc: "Louder belted emphasis on specific words", cursorOffset: -2 },
@@ -2744,7 +2745,7 @@ function initLyricsDirectiveEditor() {
     const highlighted = escaped
       .replace(/^(\[[^\]\n]+\])/gm, '<span class="lyric-hl-section">$1</span>')
       .replace(/\*\*([^*\n]+)\*\*/g, '<span class="lyric-hl-emphasis">**$1**</span>')
-      .replace(/(?<!\*)\*(midtempo|allband|duet|shout|whisper|\/)\*(?!\*)/gi, '<span class="lyric-hl-directive">*$1*</span>');
+      .replace(/(?<!\*)\*(midtempo|allband|duet|shout|belt|whisper|\/)\*(?!\*)/gi, '<span class="lyric-hl-directive">*$1*</span>');
     // Trailing newline keeps final empty line height identical to textarea
     return highlighted.endsWith("\n") ? `${highlighted} ` : highlighted;
   };
