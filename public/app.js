@@ -13,6 +13,7 @@ const elements = {
   start: document.querySelector("#startButton"),
   pause: document.querySelector("#pauseButton"),
   stop: document.querySelector("#stopButton"),
+  micButton: document.querySelector("#recordMicButton"),
   takePanel: document.querySelector("#takePanel"),
   takeDuration: document.querySelector("#takeDuration"),
   preview: document.querySelector("#audioPreview"),
@@ -380,9 +381,99 @@ function queueChunk(chunk) {
   });
 }
 
+function isSafariBrowser() {
+  const ua = navigator.userAgent || "";
+  return /safari/i.test(ua) && !/chrome|chromium|crios|edg|fxios|opr|brave/i.test(ua);
+}
+
+async function beginRecordingWithAudioTracks(audioTracks, fallbackSourceLabel) {
+  audioStream = new MediaStream(audioTracks);
+  const mimeType = bestMimeType();
+  const bitrate = Number(window.rynellStudioSettings?.recordingBitrate) || 256000;
+  if (fileHandle) fileWriter = await fileHandle.createWritable();
+  mediaRecorder = new MediaRecorder(audioStream, mimeType ? { mimeType, audioBitsPerSecond: bitrate } : { audioBitsPerSecond: bitrate });
+  recordedChunks = [];
+  recordedBytes = 0;
+  writeQueue = Promise.resolve();
+  diskWriteError = null;
+  updateStorageDisplay();
+  accumulatedTime = 0;
+  recordingStartedAt = performance.now();
+  pauseStartedAt = 0;
+
+  mediaRecorder.addEventListener("dataavailable", (event) => {
+    if (event.data.size > 0) queueChunk(event.data);
+  });
+  mediaRecorder.addEventListener("stop", finishRecording, { once: true });
+  audioTracks[0].addEventListener("ended", handleCaptureEnded, { once: true });
+
+  audioContext = new AudioContext();
+  if (audioContext.state === "suspended") await audioContext.resume();
+  analyser = audioContext.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.72;
+  audioContext.createMediaStreamSource(audioStream).connect(analyser);
+
+  mediaRecorder.start(1000);
+  elements.source.textContent = audioTracks[0].label || fallbackSourceLabel;
+  elements.format.textContent = (mediaRecorder.mimeType || "Browser default").replace(";codecs=", " / ");
+  elements.storageMode.textContent = fileHandle
+    ? `Buffering to disk · ${fileHandle.name}`
+    : "Memory fallback · download after stop";
+  elements.note.innerHTML = fileHandle
+    ? "Capture is live and chunks are buffering to disk. Stop the take to commit the final file."
+    : "Capture is live in memory. Stop the take, then download the finished file.";
+  elements.takePanel.hidden = true;
+  setState("recording");
+  updateTimer();
+  drawWaveform();
+}
+
+async function startMicRecording() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    showToast("Microphone / audio input recording is unavailable in this browser.");
+    return;
+  }
+  setState("selecting");
+  elements.note.innerHTML = "Allow <strong>microphone or loopback audio input</strong> (e.g. BlackHole or speakers) to start recording.";
+  try {
+    displayStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+      video: false,
+    });
+    const audioTracks = displayStream.getAudioTracks();
+    if (!audioTracks.length) {
+      stopTracks();
+      throw new Error("No audio input track was returned.");
+    }
+    await beginRecordingWithAudioTracks(audioTracks, "Microphone / Audio input");
+    elements.panel?.scrollIntoView({ behavior: "smooth", block: "center" });
+  } catch (error) {
+    stopTracks();
+    resetVisuals();
+    setState("idle");
+    if (error.name !== "NotAllowedError") {
+      showToast(`Audio input capture failed: ${error.message || "permission denied"}`);
+    } else {
+      elements.note.innerHTML = "Microphone / audio input permission was dismissed. Click <strong>Record mic / input</strong> to try again.";
+    }
+  }
+}
+
 async function startRecording() {
   if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
-    showToast("This browser cannot record a shared tab. Open the recorder in a current version of Chrome or Edge.");
+    showToast("This browser cannot record a shared tab. Open the recorder in Chrome/Edge, or use Record mic / input.");
+    return;
+  }
+
+  if (isSafariBrowser()) {
+    elements.note.innerHTML = "<strong>Safari blocks tab audio in screen sharing.</strong> For silent browser-tab capture, open Recorder in <strong>Chrome or Edge</strong> — or click <strong>Record mic / input</strong> above to capture via speakers or a virtual loopback device (like BlackHole).";
+    showToast("Safari does not share tab audio in screen sharing — use Chrome/Edge or Record mic / input.");
+    elements.panel?.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
 
@@ -408,46 +499,7 @@ async function startRecording() {
       throw new Error("NO_AUDIO_TRACK");
     }
 
-    audioStream = new MediaStream(audioTracks);
-    const mimeType = bestMimeType();
-    const bitrate = Number(window.rynellStudioSettings?.recordingBitrate) || 256000;
-    if (fileHandle) fileWriter = await fileHandle.createWritable();
-    mediaRecorder = new MediaRecorder(audioStream, mimeType ? { mimeType, audioBitsPerSecond: bitrate } : { audioBitsPerSecond: bitrate });
-    recordedChunks = [];
-    recordedBytes = 0;
-    writeQueue = Promise.resolve();
-    diskWriteError = null;
-    updateStorageDisplay();
-    accumulatedTime = 0;
-    recordingStartedAt = performance.now();
-    pauseStartedAt = 0;
-
-    mediaRecorder.addEventListener("dataavailable", (event) => {
-      if (event.data.size > 0) queueChunk(event.data);
-    });
-    mediaRecorder.addEventListener("stop", finishRecording, { once: true });
-    audioTracks[0].addEventListener("ended", handleCaptureEnded, { once: true });
-
-    audioContext = new AudioContext();
-    if (audioContext.state === "suspended") await audioContext.resume();
-    analyser = audioContext.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.72;
-    audioContext.createMediaStreamSource(audioStream).connect(analyser);
-
-    mediaRecorder.start(1000);
-    elements.source.textContent = audioTracks[0].label || "Shared browser tab";
-    elements.format.textContent = (mediaRecorder.mimeType || "Browser default").replace(";codecs=", " / ");
-    elements.storageMode.textContent = fileHandle
-      ? `Buffering to disk · ${fileHandle.name}`
-      : "Memory fallback · download after stop";
-    elements.note.innerHTML = fileHandle
-      ? "Capture is live and chunks are buffering to disk. Stop the take to commit the final file."
-      : "Capture is live in memory. Stop the take, then download the finished file.";
-    elements.takePanel.hidden = true;
-    setState("recording");
-    updateTimer();
-    drawWaveform();
+    await beginRecordingWithAudioTracks(audioTracks, "Shared browser tab");
   } catch (error) {
     if (fileWriter) {
       try { await fileWriter.abort(); } catch { /* The browser already closed it. */ }
@@ -456,13 +508,14 @@ async function startRecording() {
     stopTracks();
     resetVisuals();
     setState(outputPrepared ? "prepared" : "idle");
-    elements.note.innerHTML = outputPrepared
-      ? "Output file ready. Click <strong>Select tab &amp; record</strong> to try choosing your music tab again."
-      : "Choose an output file, then select <strong>any open browser tab playing music</strong> with <strong>Share tab audio</strong> on.";
 
     if (error.message === "NO_AUDIO_TRACK") {
-      showToast("No audio track was shared. Start again, choose the tab playing music, and turn on “Share tab audio.”");
+      elements.note.innerHTML = "<strong>No audio track was shared.</strong> In the picker, select a <strong>Chrome/Edge Tab</strong> (not Window/Screen) and toggle <strong>Also share tab audio</strong> on — or use <strong>Record mic / input</strong> instead.";
+      showToast("No audio track was shared. Choose a browser Tab with “Also share tab audio” enabled, or use Record mic / input.");
     } else if (error.name !== "NotAllowedError") {
+      elements.note.innerHTML = outputPrepared
+        ? "Output file ready. Click <strong>Select tab &amp; record</strong> to try choosing your music tab again."
+        : "Choose an output file, then select <strong>any open browser tab playing music</strong> with <strong>Share tab audio</strong> on.";
       showToast(`Capture could not start: ${error.message || "unknown browser error"}`);
     }
   }
@@ -574,8 +627,12 @@ async function finishRecording() {
 }
 
 elements.start.addEventListener("click", startRecording);
+elements.micButton?.addEventListener("click", startMicRecording);
 elements.pause.addEventListener("click", togglePause);
 elements.stop.addEventListener("click", stopRecording);
+if (isSafariBrowser() && elements.note) {
+  elements.note.innerHTML = "Safari does not share tab audio in screen sharing. Use <strong>Record mic / input</strong> above (works with speakers or BlackHole loopback), or open Recorder in <strong>Chrome / Edge</strong> for silent tab capture.";
+}
 elements.modeButtons.forEach((button) => button.addEventListener("click", () => switchMode(button.dataset.mode)));
 elements.modeButtons.forEach((button) => button.addEventListener("keydown", (event) => {
   if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;

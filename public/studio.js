@@ -7645,8 +7645,10 @@ async function scanDynamicSourceUrl(rawUrl) {
     studio.sourceModeButton?.click();
     if (payload.tracks.length) {
       studioToast(`Found ${payload.tracks.length} audio file${payload.tracks.length === 1 ? "" : "s"} from ${payload.sourceHost}.`);
+    } else if (payload.warning) {
+      studioToast(payload.warning);
     } else {
-      studioToast(`No direct audio files found on ${payload.sourceHost}. Use “Open tab” + “Record open tab” to capture live audio.`);
+      studioToast(`No direct audio files found on ${payload.sourceHost}. Use “Open tab” + “Record open tab” (Chrome/Edge) or “Record mic / input” to capture live audio.`);
     }
   } catch (error) {
     studioToast(`Could not scan URL: ${error.message}`);

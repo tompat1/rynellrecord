@@ -3662,6 +3662,131 @@ async function lookupItunesPreview(query) {
   }
 }
 
+async function lookupDeezerPreview(query) {
+  try {
+    const res = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=3`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hit = (data.data || []).find((item) => item.preview);
+    if (!hit) return null;
+    return {
+      previewUrl: hit.preview,
+      artworkUrl: hit.album?.cover_xl || hit.album?.cover_big || hit.album?.cover_medium || null,
+      artist: hit.artist?.name || "",
+      trackName: hit.title || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function cleanYouTubeMusicTitle(rawTitle = "", rawAuthor = "") {
+  let title = String(rawTitle || "").trim();
+  // Remove common YouTube suffixes like (Official Video), [Official Audio], (Lyrics), (HD), etc.
+  title = title
+    .replace(/\s*[\(\[\{][^)\]}]*(?:official|video|audio|lyric|lyrics|visualizer|hd|4k|remaster|remastered|live|mv|music video|full|hq|explicit|radio edit|topic|version)[^)\]}]*[\)\]\}]/gi, "")
+    .replace(/\s*\|\s*.*$/, "")
+    .replace(/\s+(?:ft\.?|feat\.?|featuring)\s+[^–—-]+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const author = String(rawAuthor || "")
+    .replace(/\s*-\s*Topic$/i, "")
+    .replace(/\s*VEVO$/i, "")
+    .replace(/\s*Official$/i, "")
+    .trim();
+
+  let artist = author;
+  let track = title;
+  const dashSplit = title.match(/^(.+?)\s+[-–—:]\s+(.+)$/);
+  if (dashSplit) {
+    artist = dashSplit[1].trim();
+    track = dashSplit[2].trim();
+  }
+  return { artist, track, fullQuery: `${artist} ${track}`.trim() || title };
+}
+
+async function discoverYouTube(target) {
+  let rawTitle = "";
+  let rawAuthor = "";
+  let thumbUrl = null;
+  try {
+    const oembedRes = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(target.href)}&format=json`);
+    if (oembedRes.ok) {
+      const oembed = await oembedRes.json();
+      rawTitle = String(oembed.title || "").trim();
+      rawAuthor = String(oembed.author_name || "").trim();
+      thumbUrl = oembed.thumbnail_url || null;
+    }
+  } catch {
+    // Ignore oEmbed errors.
+  }
+
+  if (!rawTitle) {
+    return {
+      kind: "youtube",
+      sourceTitle: "YouTube Video",
+      sourceHost: "YouTube",
+      sourceUrl: target.href,
+      tracks: [],
+      warning: "YouTube hides its audio stream behind playback protection and did not return metadata for this link. Search the song title directly, or record it using Mic / Audio Input (or Chrome/Edge Tab Capture).",
+    };
+  }
+
+  const { artist, track, fullQuery } = cleanYouTubeMusicTitle(rawTitle, rawAuthor);
+  const queries = [fullQuery, track, rawTitle].filter((q, i, arr) => q && arr.indexOf(q) === i);
+
+  let hit = null;
+  let matchedCatalog = "";
+  for (const q of queries) {
+    hit = await lookupItunesPreview(q);
+    if (hit) {
+      matchedCatalog = "Apple Music 30s";
+      break;
+    }
+    hit = await lookupDeezerPreview(q);
+    if (hit) {
+      matchedCatalog = "Deezer 30s";
+      break;
+    }
+  }
+
+  if (!hit) {
+    return {
+      kind: "youtube",
+      sourceTitle: rawTitle,
+      sourceHost: "YouTube · No catalog preview match",
+      sourceUrl: target.href,
+      tracks: [],
+      warning: `Found YouTube video "${rawTitle}", but YouTube blocks direct audio extraction and no matching 30s studio preview was found in Apple Music or Deezer. Try searching the song title, or record it with Record Mic / Input (or Chrome/Edge Tab Capture).`,
+    };
+  }
+
+  const ext = hit.previewUrl.includes(".m4a") ? "m4a" : "mp3";
+  const finalTitle = hit.trackName || track || rawTitle;
+  const finalArtist = hit.artist || artist || rawAuthor;
+  const safeFile = `${finalTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "youtube-preview"}.${ext}`;
+  return {
+    kind: "youtube",
+    sourceTitle: finalArtist ? `${finalTitle} — ${finalArtist}` : finalTitle,
+    sourceHost: `YouTube → ${matchedCatalog}`,
+    sourceUrl: target.href,
+    tracks: [{
+      title: finalTitle,
+      artist: finalArtist,
+      filename: finalArtist ? `${finalArtist} · ${matchedCatalog}` : safeFile,
+      downloadFilename: safeFile,
+      url: hit.previewUrl,
+      proxyUrl: `/api/proxy-audio?url=${encodeURIComponent(hit.previewUrl)}`,
+      downloadUrl: `/api/proxy-audio?url=${encodeURIComponent(hit.previewUrl)}&download=1`,
+      artworkUrl: hit.artworkUrl || thumbUrl,
+      durationSec: 30,
+      sourceLabel: `YouTube · ${matchedCatalog}`,
+      mimeType: ext === "m4a" ? "audio/mp4" : "audio/mpeg",
+    }],
+  };
+}
+
 async function discoverAppleMusic(target) {
   const songParam = target.searchParams.get("i");
   const pathMatch = target.pathname.match(/\/(?:song|album|music-video)\/(?:[^/]+\/)?(?:id)?(\d+)/i);
@@ -4020,6 +4145,10 @@ async function discoverSpotify(target) {
         if (host.includes("open.spotify.com")) {
           const spotifyDiscovery = await discoverSpotify(target);
           if (spotifyDiscovery) return jsonResponse(spotifyDiscovery);
+        }
+        if (host.includes("youtube.com") || host === "youtu.be" || host.endsWith(".youtu.be")) {
+          const ytDiscovery = await discoverYouTube(target);
+          if (ytDiscovery) return jsonResponse(ytDiscovery);
         }
         const upstream = await fetch(target.href, {
           headers: { Accept: "text/html,application/json,audio/*,*/*;q=0.8" },
