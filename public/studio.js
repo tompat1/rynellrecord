@@ -558,6 +558,14 @@ async function loadAudioBlob(blob, name) {
     studio.sourceStatus.classList.remove("is-loading");
     studio.sourceStatus.classList.add("is-ready");
     studio.sourceStatus.querySelector("small").textContent = `${formatClock(decoded.duration)} · ${humanFileSize(blob.size)} · ${decoded.numberOfChannels === 1 ? "mono" : "stereo"}`;
+    window.recordCaptureHistoryItem?.({
+      title: String(name || "Studied clip").replace(/\.[^.]+$/, ""),
+      filename: name || "clip.wav",
+      sourceLabel: "Studied clip",
+      durationSec: decoded.duration || 0,
+      sizeBytes: blob.size || 0,
+      blob: blob.size <= 8 * 1024 * 1024 ? blob : null,
+    });
     studio.sourceStatus.querySelector("strong").textContent = name;
     setSelection(0, Math.min(30, decoded.duration));
     resizeStudioCanvas();
@@ -7220,20 +7228,40 @@ function restoreDefaultLandsvagLibrary() {
 function renderDiscoveredSourceTracks(discovery) {
   studioState.discoveredSource = discovery;
   studio.activeSourceTitle.textContent = `${discovery.sourceTitle} · ${discovery.tracks.length} audio file${discovery.tracks.length === 1 ? "" : "s"}`;
-  studio.sourceLibraryKicker.textContent = `Discovered from ${discovery.sourceHost}`;
+  studio.sourceLibraryKicker.textContent = `Discovered from ${discovery.sourceHost} + 6 built-in originals`;
   studio.sourceLibraryTitle.textContent = discovery.sourceTitle;
-  studio.sourceLibrarySubtitle.textContent = discovery.tracks.length
-    ? `Found ${discovery.tracks.length} direct audio file${discovery.tracks.length === 1 ? "" : "s"} at ${discovery.sourceUrl}. Play continuously through your shared speaker output, save to D1, or analyze.`
-    : `No direct audio files were exposed in the page markup for ${discovery.sourceHost} (common on streaming apps). Click “Open tab” and “Record open tab” above to capture its live tab audio instead.`;
-  studio.sourceLibraryStats.innerHTML = `<strong>${discovery.tracks.length} track${discovery.tracks.length === 1 ? "" : "s"}</strong> · ${discovery.sourceHost}`;
-  studio.downloadAllButton.hidden = discovery.tracks.length === 0;
+  studio.sourceLibrarySubtitle.innerHTML = "";
+  const subText = document.createElement("span");
+  subText.textContent = discovery.tracks.length
+    ? `Found ${discovery.tracks.length} audio file${discovery.tracks.length === 1 ? "" : "s"} at ${discovery.sourceUrl}. Play, save to D1, or analyze — your 6 original Landsväg tracks remain listed below. `
+    : `No direct audio files were exposed in the page markup for ${discovery.sourceHost}. Click “Open tab” and “Record open tab” above to capture live tab audio instead. `;
+  const restoreBtn = document.createElement("button");
+  restoreBtn.type = "button";
+  restoreBtn.className = "field-action-button";
+  restoreBtn.textContent = "Show only 6 originals";
+  restoreBtn.addEventListener("click", () => restoreDefaultLandsvagLibrary());
+  studio.sourceLibrarySubtitle.append(subText, restoreBtn);
 
-  if (!discovery.tracks.length) {
-    studio.sourceTrackList.replaceChildren();
-    return;
+  studio.sourceLibraryStats.innerHTML = `<strong>${discovery.tracks.length + 6} tracks</strong> · ${discovery.sourceHost} + Landsväg`;
+  studio.downloadAllButton.hidden = false;
+
+  // Log discovered tracks into Capture & Study -> History automatically
+  if (typeof window.recordCaptureHistoryItem === "function") {
+    discovery.tracks.slice(0, 6).forEach((track) => {
+      window.recordCaptureHistoryItem({
+        title: track.artist ? `${track.title} — ${track.artist}` : (track.title || discovery.sourceTitle),
+        filename: track.filename || "preview.mp3",
+        sourceLabel: `${discovery.sourceHost || track.sourceLabel || "Scanned link"} · preview`,
+        sourceUrl: discovery.sourceUrl || track.url || "",
+        url: track.proxyUrl || track.url || "",
+        downloadUrl: track.downloadUrl || track.proxyUrl || "",
+        durationSec: Number(track.durationSec) || 30,
+        sizeBytes: Number(track.sizeBytes) || 0,
+      });
+    });
   }
 
-  studio.sourceTrackList.replaceChildren(...discovery.tracks.map((track, index) => {
+  const discoveredRows = discovery.tracks.map((track, index) => {
     const row = document.createElement("li");
     row.className = "track-row";
     row.dataset.src = track.proxyUrl;
@@ -7343,7 +7371,25 @@ function renderDiscoveredSourceTracks(discovery) {
     row.append(num, thumbWrap, titleWrap, playControl, durStat, sizeStat, download, analyzeBtn);
     bindTrackRowPlayback(row);
     return row;
-  }));
+  });
+
+  // Preserve the 6 built-in Landsväg originals right underneath discovered tracks
+  const origHolder = document.createElement("ol");
+  origHolder.innerHTML = studioState.defaultTrackListHtml || "";
+  const origRows = [...origHolder.querySelectorAll(".track-row")];
+  origRows.forEach((origRow, idx) => {
+    const numEl = origRow.querySelector(".track-number");
+    if (numEl) numEl.textContent = String(discoveredRows.length + idx + 1).padStart(2, "0");
+    bindTrackRowPlayback(origRow);
+    origRow.querySelector(".track-analyze")?.addEventListener("click", async () => {
+      studio.modeButton.click();
+      await loadLibraryTrack(origRow.dataset.file);
+      studio.panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
+  studio.sourceTrackList.replaceChildren(...discoveredRows, ...origRows);
+  refreshOriginalThumbs();
 }
 
 async function scanDynamicSourceUrl(rawUrl) {

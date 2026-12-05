@@ -1941,16 +1941,17 @@ function initCaptureHistory() {
 
   const mergedCaptures = () => {
     const cloudRecorded = (studioState.savedLibraryTracks || [])
-      .filter((t) => t.sourceKind === "recorded")
+      .filter((t) => t.sourceKind === "recorded" || t.sourceKind === "imported" || t.sourceKind === "uploaded")
       .map((t) => ({
         key: `cloud:${t.id}`,
         cloudId: t.id,
         mediaId: t.mediaId,
-        title: t.title || t.filename || "Recorded capture",
+        title: t.title || t.filename || "Imported audio",
         filename: t.filename || "capture.webm",
         sizeBytes: t.sizeBytes || 0,
         durationSec: Number(t.durationSec) || 0,
         createdAt: parseCaptureTimestamp(t.createdAt, t.filename),
+        sourceLabel: t.sourceKind === "recorded" ? "Tab recording" : t.sourceKind === "imported" ? "Imported / Scanned" : "Uploaded file",
         genre: lookupCaptureGenre({ mediaId: t.mediaId, cloudId: t.id, filename: t.filename, title: t.title }),
         url: t.url,
         downloadUrl: t.downloadUrl || t.url,
@@ -1978,6 +1979,8 @@ function initCaptureHistory() {
         durationSec: Number(loc.durationSec) || 0,
         createdAt: parseCaptureTimestamp(loc.createdAt, loc.filename),
         sourceLabel: loc.sourceLabel || "Tab audio",
+        url: loc.url || "",
+        downloadUrl: loc.downloadUrl || loc.url || "",
         genre: lookupCaptureGenre({
           cloudId: loc.cloudId,
           filename: loc.filename,
@@ -1985,11 +1988,37 @@ function initCaptureHistory() {
           sourceLabel: loc.sourceLabel,
           storedGenre: loc.genre,
         }),
-        storageLabel: "Local history",
+        storageLabel: loc.storageLabel || "Local history",
         blob: loc.blob || null,
       }));
 
     return [...cloudRecorded, ...locals].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  };
+
+  window.recordCaptureHistoryItem = async (item = {}) => {
+    const title = String(item.title || item.filename || "Studied clip").trim();
+    const filename = String(item.filename || "clip.mp3").trim();
+    const url = String(item.url || "").trim();
+    const existing = localCaptures.find((c) => (
+      (url && c.url === url)
+      || (c.title === title && c.filename === filename && Math.abs((c.createdAt || 0) - Date.now()) < 60000)
+    ));
+    const record = {
+      id: existing?.id || `hist-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      title,
+      filename,
+      sourceLabel: String(item.sourceLabel || "Studied / Imported"),
+      storageLabel: item.url && !item.blob ? "Scanned link" : "Local history",
+      url,
+      downloadUrl: String(item.downloadUrl || url),
+      durationSec: Number(item.durationSec) || 0,
+      sizeBytes: Number(item.sizeBytes) || (item.blob?.size || 0),
+      blob: item.blob || existing?.blob || null,
+      createdAt: Date.now(),
+    };
+    localCaptures = [record, ...localCaptures.filter((c) => c.id !== record.id)].slice(0, 40);
+    await putLocalCapture(record);
+    renderCaptureHistory();
   };
 
   const renderCaptureHistory = () => {
