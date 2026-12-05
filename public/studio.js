@@ -235,7 +235,142 @@ const studioState = {
   extractedStems: [],
   latestSongId: "",
   renderedBaselineSections: [],
+  originDna: null,
 };
+
+function inferOriginProvider(url = "", fallbackProvider = "", fallbackLabel = "") {
+  const lowerUrl = String(url || "").toLowerCase();
+  const lowerFallback = String(fallbackProvider || fallbackLabel || "").toLowerCase();
+  if (lowerUrl.includes("spotify.com") || lowerFallback.includes("spotify")) {
+    return { provider: "spotify", providerLabel: "Spotify" };
+  }
+  if (lowerUrl.includes("music.apple.com") || lowerUrl.includes("itunes.apple.com") || lowerFallback.includes("apple")) {
+    return { provider: "apple", providerLabel: "Apple Music" };
+  }
+  if (lowerUrl.includes("deezer.com") || lowerFallback.includes("deezer")) {
+    return { provider: "deezer", providerLabel: "Deezer" };
+  }
+  if (lowerUrl.includes("youtube.com") || lowerUrl.includes("youtu.be") || lowerFallback.includes("youtube")) {
+    return { provider: "youtube", providerLabel: "YouTube" };
+  }
+  if (lowerUrl.includes("soundcloud.com") || lowerFallback.includes("soundcloud")) {
+    return { provider: "soundcloud", providerLabel: "SoundCloud" };
+  }
+  if (lowerFallback.includes("capture") || lowerFallback.includes("tab") || lowerFallback.includes("record")) {
+    return { provider: "capture", providerLabel: "Tab capture" };
+  }
+  if (lowerFallback.includes("library") || lowerFallback.includes("landsv")) {
+    return { provider: "library", providerLabel: "Library" };
+  }
+  if (lowerFallback.includes("upload") || lowerFallback.includes("local")) {
+    return { provider: "upload", providerLabel: "Uploaded file" };
+  }
+  if (lowerFallback.includes("genre")) {
+    return { provider: "genre", providerLabel: "Genre starter" };
+  }
+  if (/^https?:\/\//i.test(lowerUrl)) {
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, "");
+      return { provider: "web", providerLabel: host || "Web link" };
+    } catch {
+      return { provider: "web", providerLabel: "Web link" };
+    }
+  }
+  return {
+    provider: fallbackProvider || "web",
+    providerLabel: fallbackLabel || "Source",
+  };
+}
+
+function buildOriginDnaPayload(meta = null) {
+  const raw = meta || studioState.originDna;
+  if (!raw || typeof raw !== "object") return null;
+  const inferred = inferOriginProvider(raw.sourceUrl, raw.provider, raw.providerLabel);
+  const sourceTitle = String(raw.sourceTitle || studioState.sourceName || "").trim();
+  const sourceArtist = String(raw.sourceArtist || "").trim();
+  const sourceUrl = /^https?:\/\//i.test(String(raw.sourceUrl || "").trim()) ? String(raw.sourceUrl).trim() : "";
+  const sourceMediaId = raw.sourceMediaId || studioState.sourceMediaId || null;
+  if (!sourceTitle && !sourceUrl && !sourceMediaId) return null;
+  return {
+    provider: inferred.provider,
+    providerLabel: raw.providerLabel && raw.providerLabel !== "Source" ? raw.providerLabel : inferred.providerLabel,
+    sourceUrl,
+    sourceTitle,
+    sourceArtist,
+    sourceMediaId,
+    selectionStart: Math.round((Number(raw.selectionStart ?? studioState.selectionStart) || 0) * 10) / 10,
+    selectionEnd: Math.round((Number(raw.selectionEnd ?? studioState.selectionEnd) || 0) * 10) / 10,
+    capturedAt: raw.capturedAt || new Date().toISOString(),
+  };
+}
+
+function createOriginDnaChip(dna, { compact = false } = {}) {
+  if (!dna || typeof dna !== "object") return null;
+  const inferred = inferOriginProvider(dna.sourceUrl, dna.provider, dna.providerLabel);
+  const label = dna.providerLabel || inferred.providerLabel || "Source";
+  const detailText = dna.sourceArtist && dna.sourceTitle && !dna.sourceTitle.toLowerCase().includes(dna.sourceArtist.toLowerCase())
+    ? `${dna.sourceTitle} — ${dna.sourceArtist}`
+    : (dna.sourceTitle || (dna.sourceUrl ? dna.sourceUrl.replace(/^https?:\/\/(www\.)?/i, "").slice(0, 48) : ""));
+  const hasUrl = /^https?:\/\//i.test(dna.sourceUrl || "");
+  const el = document.createElement(hasUrl ? "a" : "span");
+  el.className = `origin-dna-chip is-${inferred.provider}${compact ? " is-compact" : ""}`;
+  if (hasUrl) {
+    el.href = dna.sourceUrl;
+    el.target = "_blank";
+    el.rel = "noopener noreferrer";
+    el.title = `Open original ${label} source: ${dna.sourceUrl}`;
+  } else {
+    el.title = `Origin DNA · ${label}${detailText ? ` · ${detailText}` : ""}`;
+  }
+
+  const tag = document.createElement("span");
+  tag.className = "origin-dna-tag";
+  tag.textContent = compact ? `DNA · ${label}` : `Origin DNA · ${label}`;
+
+  el.append(tag);
+  if (detailText) {
+    const sep = document.createElement("span");
+    sep.className = "origin-dna-sep";
+    sep.setAttribute("aria-hidden", "true");
+    sep.textContent = "·";
+    const nameEl = document.createElement("span");
+    nameEl.className = "origin-dna-name";
+    nameEl.textContent = detailText;
+    el.append(sep, nameEl);
+  }
+  if (hasUrl) {
+    const arrow = document.createElement("span");
+    arrow.className = "origin-dna-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "↗";
+    el.append(arrow);
+  }
+  return el;
+}
+
+function renderOriginDnaBadge() {
+  const row = document.querySelector("#originDnaRow");
+  if (!row) return;
+  const dna = buildOriginDnaPayload(studioState.originDna);
+  if (!dna) {
+    row.replaceChildren();
+    row.hidden = true;
+    return;
+  }
+  const chip = createOriginDnaChip(dna, { compact: false });
+  if (!chip) {
+    row.replaceChildren();
+    row.hidden = true;
+    return;
+  }
+  row.replaceChildren(chip);
+  row.hidden = false;
+}
+
+function setOriginDna(meta) {
+  studioState.originDna = meta ? buildOriginDnaPayload(meta) : null;
+  renderOriginDnaBadge();
+}
 
 const PX_PER_SECOND = 5.5;
 const MAX_SONG_SECONDS = 600;
@@ -535,7 +670,7 @@ function setSelection(start, end) {
   updateSelectionControls();
 }
 
-async function loadAudioBlob(blob, name) {
+async function loadAudioBlob(blob, name, originMeta = null) {
   stopSelectionPreview();
   studio.sourceStatus.classList.remove("is-ready");
   studio.sourceStatus.classList.add("is-loading");
@@ -552,6 +687,18 @@ async function loadAudioBlob(blob, name) {
     studioState.sourceBytes = blob.size;
     studioState.localAnalysis = null;
     studioState.compositionPlan = null;
+    const resolvedOrigin = originMeta
+      ? buildOriginDnaPayload({
+          sourceTitle: String(name || "Studied clip").replace(/\.[^.]+$/, ""),
+          ...originMeta,
+        })
+      : buildOriginDnaPayload({
+          provider: "upload",
+          providerLabel: "Studied clip",
+          sourceTitle: String(name || "Studied clip").replace(/\.[^.]+$/, ""),
+          sourceMediaId: studioState.sourceMediaId || null,
+        });
+    setOriginDna(resolvedOrigin);
     studio.sheet.hidden = true;
     studio.generatedTake.hidden = true;
     studio.waveEditor.dataset.ready = "true";
@@ -563,9 +710,10 @@ async function loadAudioBlob(blob, name) {
     studio.sourceStatus.classList.add("is-ready");
     studio.sourceStatus.querySelector("small").textContent = `${formatClock(decoded.duration)} · ${humanFileSize(blob.size)} · ${decoded.numberOfChannels === 1 ? "mono" : "stereo"}`;
     window.recordCaptureHistoryItem?.({
-      title: String(name || "Studied clip").replace(/\.[^.]+$/, ""),
+      title: resolvedOrigin?.sourceTitle || String(name || "Studied clip").replace(/\.[^.]+$/, ""),
       filename: name || "clip.wav",
-      sourceLabel: "Studied clip",
+      sourceLabel: resolvedOrigin?.providerLabel || "Studied clip",
+      sourceUrl: resolvedOrigin?.sourceUrl || "",
       durationSec: decoded.duration || 0,
       sizeBytes: blob.size || 0,
       blob: blob.size <= 8 * 1024 * 1024 ? blob : null,
@@ -594,7 +742,11 @@ async function loadLibraryTrack(file) {
   try {
     const response = await fetch(`/download/track/${encodeURIComponent(file)}`);
     if (!response.ok) throw new Error(`Source returned ${response.status}`);
-    await loadAudioBlob(await response.blob(), file);
+    await loadAudioBlob(await response.blob(), file, {
+      provider: "library",
+      providerLabel: "Library",
+      sourceTitle: String(file || "").replace(/\.[^.]+$/, ""),
+    });
   } catch (error) {
     studio.sourceStatus.classList.remove("is-loading");
     studioToast(`The library track could not be loaded: ${error.message}`);
@@ -4495,6 +4647,12 @@ async function openLibraryTrackInCompose(track) {
   studioState.renderedBaselineSections = snapshotRenderedBaseline(sections);
   studioState.latestProvider = "Imported original song";
   studioState.latestSummary = `${formatSongLength(totalSec)} · ${sections.length} editable baseline blocks`;
+  setOriginDna(track.originDna || {
+    provider: track.sourceKind === "recorded" ? "capture" : "library",
+    providerLabel: track.sourceKind === "recorded" ? "Tab capture" : "Saved library",
+    sourceTitle: track.title || track.filename,
+    sourceMediaId: track.mediaId,
+  });
   if (studio.projectTitleInput) studio.projectTitleInput.value = `${track.title} (Edit)`;
   if (track.url && studio.generatedAudio) {
     studio.generatedAudio.src = track.url;
@@ -4696,10 +4854,17 @@ function renderSavedLibrary() {
 
     const file = document.createElement("span");
     file.textContent = track.filename;
+    const metaBadges = document.createElement("div");
+    metaBadges.className = "track-meta-badges";
     const badge = document.createElement("span");
     badge.className = "track-kind-badge";
     badge.textContent = track.sourceKind || "saved";
-    titleWrap.append(titleRow, file, badge);
+    metaBadges.append(badge);
+    if (track.originDna) {
+      const dnaChip = createOriginDnaChip(track.originDna, { compact: true });
+      if (dnaChip) metaBadges.append(dnaChip);
+    }
+    titleWrap.append(titleRow, file, metaBadges);
 
     const playControl = document.createElement("div");
     playControl.className = "track-play-control";
@@ -4852,7 +5017,7 @@ function readLocalAudioDuration(file) {
   });
 }
 
-async function loadSavedMediaSource(mediaId, name) {
+async function loadSavedMediaSource(mediaId, name, originMeta = null) {
   if (!mediaId) return;
   studio.sourceStatus.querySelector("small").textContent = "Loading from Cloudflare D1";
   studio.sourceStatus.querySelector("strong").textContent = name || mediaId;
@@ -4861,7 +5026,14 @@ async function loadSavedMediaSource(mediaId, name) {
     if (!response.ok) throw new Error(`Media returned ${response.status}`);
     const blob = await response.blob();
     studioState.sourceMediaId = mediaId;
-    await loadAudioBlob(blob, name || "saved-audio");
+    const matchedTrack = studioState.savedLibraryTracks.find((t) => t.mediaId === mediaId);
+    const resolvedMeta = originMeta || matchedTrack?.originDna || {
+      provider: matchedTrack?.sourceKind === "recorded" ? "capture" : "library",
+      providerLabel: matchedTrack?.sourceKind === "recorded" ? "Tab capture" : "Saved library",
+      sourceTitle: matchedTrack?.title || String(name || "Saved audio").replace(/\.[^.]+$/, ""),
+      sourceMediaId: mediaId,
+    };
+    await loadAudioBlob(blob, name || "saved-audio", resolvedMeta);
   } catch (error) {
     studioToast(`Could not load saved audio: ${error.message}`);
   }
@@ -4879,7 +5051,7 @@ function findDuplicateLibraryTrack(file, customTitle = "") {
   }) || null;
 }
 
-async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title, onProgress } = {}) {
+async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title, onProgress, originDna } = {}) {
   if (!studioState.dbAvailable) {
     studioToast("Start with `npm run dev` (Cloudflare Wrangler) to persist files in D1.");
     return null;
@@ -4895,6 +5067,12 @@ async function addFileToSavedLibrary(file, sourceKind = "uploaded", { title, onP
   form.append("sourceKind", sourceKind);
   if (measuredDuration) form.append("durationSec", String(measuredDuration));
   if (studioState.currentProjectId) form.append("projectId", studioState.currentProjectId);
+  const resolvedOrigin = buildOriginDnaPayload(originDna || (sourceKind === "uploaded" ? {
+    provider: "upload",
+    providerLabel: "Uploaded file",
+    sourceTitle: (title || file.name.replace(/\.[^.]+$/, "")).trim(),
+  } : null));
+  if (resolvedOrigin) form.append("originDna", JSON.stringify(resolvedOrigin));
 
   const payload = await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -4980,6 +5158,7 @@ async function saveCurrentProject(silent = false) {
         title,
         sourceName: studioState.sourceName,
         sourceMediaId: studioState.sourceMediaId,
+        originDna: buildOriginDnaPayload(studioState.originDna),
         selectionStart: studioState.selectionStart,
         selectionEnd: studioState.selectionEnd,
         preserveMode: studio.preserve.value,
@@ -5045,6 +5224,14 @@ async function loadSavedProject(projectId) {
 
     studioState.localAnalysis = project.localAnalysis || null;
     studioState.compositionPlan = project.compositionPlan || null;
+    setOriginDna(project.originDna || (project.sourceName ? {
+      provider: "library",
+      providerLabel: "Project source",
+      sourceTitle: project.sourceName,
+      sourceMediaId: project.sourceMediaId || null,
+      selectionStart: project.selectionStart || 0,
+      selectionEnd: project.selectionEnd || 0,
+    } : null));
     if (studioState.localAnalysis) {
       studioState.studyProfile = buildStudyProfile(studioState.localAnalysis, studioState.compositionPlan, project.sourceName || "");
       studioState.lastAppliedStudyKey = studioState.studyProfile.studyKey;
@@ -5056,6 +5243,7 @@ async function loadSavedProject(projectId) {
       }
     } else {
       studioState.studyProfile = null;
+  setOriginDna(null);
       studioState.lastAppliedStudyKey = "";
       studio.sheet.hidden = true;
       if (studio.studyCarryBadge) studio.studyCarryBadge.hidden = true;
@@ -5153,6 +5341,7 @@ function resetNewProject() {
   studioState.latestProvider = "";
   studioState.latestSummary = "";
   studioState.studyProfile = null;
+  setOriginDna(null);
   studioState.vocalCharacter = "";
   studioState.lastAppliedStudyKey = "";
   studioState.bedLayerEnabled = false;
@@ -6562,7 +6751,11 @@ studio.upload.addEventListener("change", async () => {
   if (!file) return;
   studio.librarySelect.value = "";
   studioState.sourceMediaId = null;
-  await loadAudioBlob(file, file.name);
+  await loadAudioBlob(file, file.name, {
+    provider: "upload",
+    providerLabel: "Uploaded file",
+    sourceTitle: file.name.replace(/\.[^.]+$/, ""),
+  });
   if (studioState.dbAvailable) {
     try {
       const saved = await addFileToSavedLibrary(file, "uploaded");
@@ -6732,6 +6925,7 @@ studio.saveGeneratedToLibrary.addEventListener("click", async () => {
         sourceKind: "generated",
         durationSec: totalArrangementSeconds() || Number(studio.duration.value),
         projectId: studioState.currentProjectId,
+        originDna: buildOriginDnaPayload(studioState.originDna),
       }),
     });
     const payload = await res.json().catch(() => ({}));
@@ -7362,7 +7556,15 @@ function renderDiscoveredSourceTracks(discovery) {
           if (!res.ok) throw new Error(`Audio returned ${res.status}`);
           const blob = await res.blob();
           const fileObj = new File([blob], track.downloadFilename || track.filename, { type: blob.type || track.mimeType || "audio/mp4" });
-          const saved = await addFileToSavedLibrary(fileObj, "imported", { title: track.artist ? `${track.title} — ${track.artist}` : track.title });
+          const saved = await addFileToSavedLibrary(fileObj, "imported", {
+            title: track.artist ? `${track.title} — ${track.artist}` : track.title,
+            originDna: {
+              sourceUrl: discovery.sourceUrl || track.url || "",
+              providerLabel: track.sourceLabel || discovery.sourceHost || "Web link",
+              sourceTitle: track.title || track.filename,
+              sourceArtist: track.artist || "",
+            },
+          });
           if (saved) {
             download.textContent = "Saved ✓";
             studioToast(`Saved "${saved.title}" to your Cloudflare D1 library.`);
@@ -7385,7 +7587,12 @@ function renderDiscoveredSourceTracks(discovery) {
         if (!res.ok) throw new Error(`Audio returned ${res.status}`);
         const blob = await res.blob();
         studioState.sourceMediaId = null;
-        await loadAudioBlob(blob, track.filename);
+        await loadAudioBlob(blob, track.filename, {
+          sourceUrl: discovery.sourceUrl || track.url || "",
+          providerLabel: track.sourceLabel || discovery.sourceHost || "Web link",
+          sourceTitle: track.title || track.filename,
+          sourceArtist: track.artist || "",
+        });
         studio.panel.scrollIntoView({ behavior: "smooth", block: "start" });
       } catch (error) {
         studioToast(`Could not load audio for analysis: ${error.message}`);
@@ -7554,6 +7761,13 @@ function renderCaptureSearchResults() {
             const fileObj = new File([blob], item.downloadFilename || "preview.m4a", { type: blob.type || item.mimeType || "audio/mp4" });
             const saved = await addFileToSavedLibrary(fileObj, "imported", {
               title: item.artist ? `${item.title} — ${item.artist}` : item.title,
+              originDna: {
+                provider: item.source || "",
+                providerLabel: item.sourceLabel || "",
+                sourceUrl: item.spotifyUrl || item.appleUrl || item.deezerUrl || item.url || "",
+                sourceTitle: item.title || item.downloadFilename || "",
+                sourceArtist: item.artist || "",
+              },
             });
             if (saved?.duplicate) {
               saveBtn.textContent = "In library";
@@ -7583,7 +7797,13 @@ function renderCaptureSearchResults() {
           const blob = await res.blob();
           studioState.sourceMediaId = null;
           studio.modeButton?.click();
-          await loadAudioBlob(blob, item.downloadFilename || "preview.m4a");
+          await loadAudioBlob(blob, item.downloadFilename || "preview.m4a", {
+            provider: item.source || "",
+            providerLabel: item.sourceLabel || "",
+            sourceUrl: item.spotifyUrl || item.appleUrl || item.deezerUrl || item.url || "",
+            sourceTitle: item.title || item.downloadFilename || "",
+            sourceArtist: item.artist || "",
+          });
           studio.panel?.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (error) {
           studioToast(`Could not load audio into Study: ${error.message}`);

@@ -7927,3 +7927,104 @@ summary:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Origin DNA Provenance Badges (Compose & Saved Library) */
+.origin-dna-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: -2px;
+}
+.origin-dna-row[hidden] {
+  display: none !important;
+}
+.track-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.origin-dna-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(145, 189, 181, 0.38);
+  background: rgba(145, 189, 181, 0.11);
+  color: var(--teal);
+  font: 600 11px/1.25 var(--font-mono);
+  text-decoration: none;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+.origin-dna-chip.is-compact {
+  padding: 2px 8px;
+  font-size: 10px;
+}
+a.origin-dna-chip:hover {
+  transform: translateY(-1px);
+  border-color: currentColor;
+  background: rgba(145, 189, 181, 0.2);
+}
+.origin-dna-tag {
+  flex-shrink: 0;
+  letter-spacing: 0.03em;
+}
+.origin-dna-sep {
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+.origin-dna-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-weight: 500;
+}
+.origin-dna-chip.is-compact .origin-dna-name {
+  max-width: 180px;
+}
+.origin-dna-arrow {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.origin-dna-chip.is-spotify {
+  color: #1ed760;
+  border-color: rgba(30, 215, 96, 0.38);
+  background: rgba(30, 215, 96, 0.1);
+}
+.origin-dna-chip.is-apple {
+  color: #fc5c7d;
+  border-color: rgba(252, 92, 125, 0.38);
+  background: rgba(252, 92, 125, 0.1);
+}
+.origin-dna-chip.is-deezer {
+  color: #a970ff;
+  border-color: rgba(169, 112, 255, 0.38);
+  background: rgba(169, 112, 255, 0.1);
+}
+.origin-dna-chip.is-capture {
+  color: var(--accent);
+  border-color: rgba(255, 116, 46, 0.4);
+  background: rgba(255, 116, 46, 0.1);
+}
+:root:not([data-theme="studio"]) .origin-dna-chip.is-spotify {
+  color: #15803d;
+  background: rgba(21, 128, 61, 0.09);
+  border-color: rgba(21, 128, 61, 0.32);
+}
+:root:not([data-theme="studio"]) .origin-dna-chip.is-apple {
+  color: #be123c;
+  background: rgba(190, 18, 60, 0.08);
+  border-color: rgba(190, 18, 60, 0.3);
+}
+:root:not([data-theme="studio"]) .origin-dna-chip.is-deezer {
+  color: #6d28d9;
+  background: rgba(109, 40, 217, 0.08);
+  border-color: rgba(109, 40, 217, 0.3);
+}

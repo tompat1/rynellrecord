@@ -2121,10 +2121,21 @@ function initCaptureHistory() {
         stopHistoryPreview();
         window.recorderSwitchMode?.("study");
         if (entry.mediaId) {
-          await loadSavedMediaSource(entry.mediaId, entry.filename);
+          await loadSavedMediaSource(entry.mediaId, entry.filename, {
+            provider: entry.sourceUrl ? "" : "capture",
+            providerLabel: entry.sourceLabel || "Capture",
+            sourceUrl: entry.sourceUrl || "",
+            sourceTitle: entry.title || entry.filename,
+            sourceMediaId: entry.mediaId,
+          });
           studio.librarySelect.value = `saved:${entry.mediaId}`;
         } else if (entry.blob) {
-          await loadAudioBlob(entry.blob, entry.filename);
+          await loadAudioBlob(entry.blob, entry.filename, {
+            provider: entry.sourceUrl ? "" : "capture",
+            providerLabel: entry.sourceLabel || "Tab capture",
+            sourceUrl: entry.sourceUrl || "",
+            sourceTitle: entry.title || entry.filename,
+          });
         }
         window.scrollTo({ top: 0, behavior: "smooth" });
       });
@@ -2229,7 +2240,12 @@ function initCaptureHistory() {
       return;
     }
     switchCaptureTab("study");
-    await loadAudioBlob(latest.blob, latest.filename || `rynell-recording-${Date.now()}.webm`);
+    await loadAudioBlob(latest.blob, latest.filename || `rynell-recording-${Date.now()}.webm`, {
+      provider: "capture",
+      providerLabel: "Tab capture",
+      sourceTitle: latest.filename || "Tab recording",
+      capturedAt: new Date().toISOString(),
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
   newFromHistoryBtn?.addEventListener("click", () => {

@@ -713,6 +713,31 @@ async function loadMediaResponse(db, mediaId, request) {
   return new Response(stream, { status, headers });
 }
 
+function sanitizeOriginDna(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const provider = String(raw.provider || "").trim().toLowerCase().slice(0, 32);
+  const providerLabel = String(raw.providerLabel || "").trim().slice(0, 48);
+  const sourceUrl = String(raw.sourceUrl || "").trim().slice(0, 500);
+  const sourceTitle = String(raw.sourceTitle || "").trim().slice(0, 160);
+  const sourceArtist = String(raw.sourceArtist || "").trim().slice(0, 120);
+  const sourceMediaId = raw.sourceMediaId ? String(raw.sourceMediaId).trim().slice(0, 80) : null;
+  const selectionStart = Number.isFinite(Number(raw.selectionStart)) ? Math.max(0, Number(raw.selectionStart)) : 0;
+  const selectionEnd = Number.isFinite(Number(raw.selectionEnd)) ? Math.max(0, Number(raw.selectionEnd)) : 0;
+  const capturedAt = String(raw.capturedAt || "").trim().slice(0, 40);
+  if (!provider && !providerLabel && !sourceUrl && !sourceTitle && !sourceMediaId) return null;
+  return {
+    provider: provider || "web",
+    providerLabel: providerLabel || "Source",
+    sourceUrl: /^https?:\/\//i.test(sourceUrl) ? sourceUrl : "",
+    sourceTitle,
+    sourceArtist,
+    sourceMediaId,
+    selectionStart,
+    selectionEnd,
+    capturedAt,
+  };
+}
+
 function serializeProjectRow(row) {
   const sections = safeJsonParse(row.sections_json, []);
   return {
@@ -721,6 +746,7 @@ function serializeProjectRow(row) {
     sourceName: row.source_name || "",
     sourceMediaId: row.source_media_id || null,
     sourceMediaUrl: row.source_media_id ? `/api/media/${row.source_media_id}` : null,
+    originDna: sanitizeOriginDna(safeJsonParse(row.origin_dna_json, null)),
     selectionStart: Number(row.selection_start) || 0,
     selectionEnd: Number(row.selection_end) || 0,
     preserveMode: row.preserve_mode || "",
@@ -840,8 +866,10 @@ async function ensureAuthTables(db) {
     "ALTER TABLE users ADD COLUMN avatar_media_id TEXT",
     "ALTER TABLE users ADD COLUMN theme_preference TEXT NOT NULL DEFAULT 'auto'",
     "ALTER TABLE library_tracks ADD COLUMN user_id TEXT",
+    "ALTER TABLE library_tracks ADD COLUMN origin_dna_json TEXT",
     "ALTER TABLE projects ADD COLUMN latest_song_id TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE projects ADD COLUMN rendered_sections_json TEXT",
+    "ALTER TABLE projects ADD COLUMN origin_dna_json TEXT",
   ];
   for (const sql of alterStatements) {
     try {
@@ -2436,7 +2464,9 @@ export default {
       const { results } = await env.DB.prepare(
         `SELECT lt.id, lt.title, lt.filename, lt.mime_type, lt.size_bytes, lt.duration_sec,
           lt.source_kind, lt.media_id, lt.thumb_media_id, lt.project_id, lt.user_id, lt.created_at,
-          p.lyrics, p.lyric_language, p.sections_json, p.composition_plan_json
+          lt.origin_dna_json,
+          p.lyrics, p.lyric_language, p.sections_json, p.composition_plan_json,
+          p.origin_dna_json AS project_origin_dna_json
         FROM library_tracks lt
         LEFT JOIN projects p ON p.id = lt.project_id
         ORDER BY lt.created_at DESC
@@ -2479,6 +2509,8 @@ export default {
             thumbMediaId: row.thumb_media_id || null,
             thumbUrl: row.thumb_media_id ? `/api/media/${row.thumb_media_id}` : null,
             projectId: row.project_id,
+            originDna: sanitizeOriginDna(safeJsonParse(row.origin_dna_json, null))
+              || sanitizeOriginDna(safeJsonParse(row.project_origin_dna_json, null)),
             lyrics: row.lyrics || "",
             lyricLanguage: row.lyric_language || "",
             lyricSections,
@@ -2502,6 +2534,7 @@ export default {
         let sourceKind = "uploaded";
         let durationSec = null;
         let projectId = null;
+        let originDna = null;
 
         if (contentType.includes("multipart/form-data")) {
           const form = await request.formData();
@@ -2541,6 +2574,8 @@ export default {
           sourceKind = String(form.get("sourceKind") || "uploaded").slice(0, 32);
           durationSec = Number(form.get("durationSec")) || null;
           projectId = form.get("projectId") ? String(form.get("projectId")) : null;
+          const rawOriginForm = form.get("originDna");
+          originDna = rawOriginForm ? sanitizeOriginDna(safeJsonParse(String(rawOriginForm), null)) : null;
         } else {
           const input = await request.json();
           if (!input.mediaId) return jsonResponse({ error: "mediaId is required." }, 400);
@@ -2585,6 +2620,7 @@ export default {
           sourceKind = String(input.sourceKind || "generated").slice(0, 32);
           durationSec = Number(input.durationSec) || null;
           projectId = input.projectId ? String(input.projectId) : null;
+          originDna = sanitizeOriginDna(input.originDna);
         }
 
         const id = crypto.randomUUID();
@@ -2592,8 +2628,8 @@ export default {
         const ownerUserId = sessionUser?.id || null;
         const thumbMediaId = await generateTrackThumbnail(env, media.filename || title);
         await env.DB.prepare(
-          "INSERT INTO library_tracks (id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(id, title, media.filename, media.mimeType, media.sizeBytes, durationSec, sourceKind, media.id, thumbMediaId, projectId, ownerUserId, createdAt).run();
+          "INSERT INTO library_tracks (id, title, filename, mime_type, size_bytes, duration_sec, source_kind, media_id, thumb_media_id, project_id, user_id, origin_dna_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(id, title, media.filename, media.mimeType, media.sizeBytes, durationSec, sourceKind, media.id, thumbMediaId, projectId, ownerUserId, originDna ? JSON.stringify(originDna) : null, createdAt).run();
 
         return jsonResponse({
           id,
@@ -2607,6 +2643,7 @@ export default {
           thumbMediaId,
           thumbUrl: thumbMediaId ? `/api/media/${thumbMediaId}` : null,
           projectId,
+          originDna,
           userId: ownerUserId,
           url: `/api/media/${media.id}`,
           downloadUrl: `/api/media/${media.id}?download=1`,
@@ -2731,14 +2768,16 @@ export default {
     // --- Persistent Music Projects ---
     if (pathname === "/api/projects" && request.method === "GET") {
       if (!env.DB) return jsonResponse({ projects: [] });
+      await ensureAuthTables(env.DB);
       const { results } = await env.DB.prepare(
-        "SELECT id, title, source_name, duration_sec, vocal_mode, vocalist_gender, sections_json, latest_media_id, latest_provider, updated_at, created_at FROM projects ORDER BY updated_at DESC LIMIT 100"
+        "SELECT id, title, source_name, origin_dna_json, duration_sec, vocal_mode, vocalist_gender, sections_json, latest_media_id, latest_provider, updated_at, created_at FROM projects ORDER BY updated_at DESC LIMIT 100"
       ).all();
       return jsonResponse({
         projects: (results || []).map((row) => ({
           id: row.id,
           title: row.title,
           sourceName: row.source_name || "",
+          originDna: sanitizeOriginDna(safeJsonParse(row.origin_dna_json, null)),
           durationSec: Number(row.duration_sec) || 60,
           vocalMode: row.vocal_mode || "instrumental",
           vocalistGender: row.vocalist_gender || "any",
@@ -2763,18 +2802,21 @@ export default {
         const createdAt = existing?.created_at || now;
         const title = String(input.title || input.theme || input.sourceName || "Untitled project").trim().slice(0, 120) || "Untitled project";
 
+        const originDnaClean = sanitizeOriginDna(input.originDna);
+
         await env.DB.prepare(`
           INSERT INTO projects (
-            id, title, source_name, source_media_id, selection_start, selection_end,
+            id, title, source_name, source_media_id, origin_dna_json, selection_start, selection_end,
             preserve_mode, theme, vocal_mode, vocalist_gender, lyric_language, lyrics,
             duration_sec, instruments_json, sections_json, local_analysis_json,
             composition_plan_json, latest_media_id, latest_song_id, rendered_sections_json,
             latest_provider, latest_summary, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             source_name = excluded.source_name,
             source_media_id = excluded.source_media_id,
+            origin_dna_json = excluded.origin_dna_json,
             selection_start = excluded.selection_start,
             selection_end = excluded.selection_end,
             preserve_mode = excluded.preserve_mode,
@@ -2799,6 +2841,7 @@ export default {
           title,
           String(input.sourceName || ""),
           input.sourceMediaId || null,
+          originDnaClean ? JSON.stringify(originDnaClean) : null,
           Number(input.selectionStart) || 0,
           Number(input.selectionEnd) || 0,
           String(input.preserveMode || ""),
