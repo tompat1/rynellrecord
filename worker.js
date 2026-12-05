@@ -2917,14 +2917,27 @@ export default {
           if (!text || text.length < 4) return "";
           const stripped = text.replace(/\[[^\]]*\]|\([^)]*\)|♪|♫/g, "").trim();
           if (!stripped || stripped.length < 4) return "";
-          // Filter common Whisper hallucinations on pure instrumental clips
-          if (/^(thank you\.?|thanks for watching\.?|thanks\.?|you\.?|bye\.?|music\.?|instrumental\.?|subtitles by.*|amara\.org.*)$/i.test(stripped)) {
+          // Filter common Whisper subtitle/outro hallucinations (English, Swedish, Nordic, etc.)
+          if (/^(thank you\.?|thanks for watching\.?|thanks\.?|you\.?|bye\.?|music\.?|instrumental\.?|subtitles by.*|amara\.org.*|svensktextning\.?nu.*|undertexter.*|textning.*|www\.[^\s]+)$/i.test(stripped)) {
+            return "";
+          }
+          if (/\b(svensktextning|amara\.org|subtitles by|undertexter\.se|textning av|svt text)\b/i.test(stripped)) {
             return "";
           }
           const words = stripped.split(/\s+/).filter(Boolean);
           if (words.length < 2 && stripped.length < 8) return "";
           return stripped.slice(0, 600);
         };
+
+        const decodeHeader = (name) => {
+          const raw = request.headers.get(name) || "";
+          if (!raw) return "";
+          try { return decodeURIComponent(raw).trim(); } catch { return raw.trim(); }
+        };
+        const audioFilename = decodeHeader("X-Audio-Filename");
+        const audioTitle = decodeHeader("X-Audio-Title");
+        const audioArtist = decodeHeader("X-Audio-Artist");
+        const audioMetrics = safeJsonParse(decodeHeader("X-Audio-Metrics"), null);
 
         const runEleven = async () => {
           if (!env.ELEVENLABS_API_KEY) return null;
@@ -2950,13 +2963,16 @@ export default {
               audio: audioB64,
               task: "transcribe",
             });
-            const text = cleanWhisperLyrics(res?.text || "");
+            const rawText = String(res?.text || "").trim();
+            const text = cleanWhisperLyrics(rawText);
             const rawLang = String(res?.transcription_info?.language || res?.language || "").toLowerCase().trim();
             const language = langNameMap[rawLang] || (rawLang ? rawLang.charAt(0).toUpperCase() + rawLang.slice(1) : "");
+            const heardVoiceSignal = Boolean(text || (rawText.length >= 3 && rawLang && rawLang !== "unknown"));
             return {
               text,
-              language: text ? (language || "English") : "",
+              language: heardVoiceSignal ? (language || "English") : "",
               hasVocals: Boolean(text),
+              heardVoiceSignal,
               model: "@cf/openai/whisper-large-v3-turbo",
             };
           } catch {
@@ -2964,20 +2980,120 @@ export default {
           }
         };
 
+        let elevenNotice = "";
         const [elevenResult, transcription] = await Promise.all([
           runEleven().catch((err) => {
             if (!env.AI) throw err;
+            const msg = String(err?.message || "").toLowerCase();
+            if (msg.includes("copyright") || msg.includes("protected") || msg.includes("restricted") || msg.includes("400") || msg.includes("403") || msg.includes("422")) {
+              elevenNotice = "Direct audio-reference upload was declined by ElevenLabs (protected commercial audio). Switched automatically to Workers AI Musical DNA + Deep FX modeling — ElevenLabs will still render at full studio quality.";
+            } else {
+              elevenNotice = "Direct audio-reference upload was unavailable for this clip. Switched automatically to Workers AI Musical DNA + Deep FX modeling — ElevenLabs will still render at full studio quality.";
+            }
             return null;
           }),
           runWhisper(),
         ]);
 
+        const elevenStyles = Array.isArray(elevenResult?.composition_plan?.positive_global_styles)
+          ? elevenResult.composition_plan.positive_global_styles.filter(Boolean)
+          : [];
+
+        // Musical DNA classifier via Workers AI whenever ElevenLabs did not return rich style/instrument tags
+        let musicalDna = null;
+        let finalPlan = elevenResult?.composition_plan || null;
+        if (env.AI && elevenStyles.length < 3) {
+          try {
+            const dnaPrompt = [
+              "You are a master musicologist and studio engineer analyzing an audio clip so a music composer can recreate its authentic genre, instruments, and vocal identity.",
+              "Given the clip metadata, Whisper vocal language/transcript, and acoustic measurements below, return ONLY valid JSON with this exact schema:",
+              `{"genreFamily":"jazz|folk|rock|pop|hiphop|cinematic|lofi|electronic","styles":["6-10 concise genre, instrument, vocal, and room tags"],"instruments":["4-7 concrete instruments/effects heard in this style, e.g. upright contrabass, brushed jazz drums, acoustic grand piano, muted jazz trumpet, warm vintage room reverb"],"vocal":{"present":true,"gender":"female|male|duet|none","tone":"darker|warm|balanced|lighter|raspy|airy","manner":"calm|intimate|happy|excited|passionate|angry|melancholic|whispered","language":"English","description":"short natural phrase describing the voice timbre"},"suggestedBpm":null}`,
+              "Rules:",
+              "- Be accurate to the real musical tradition of the track/artist when recognized (e.g. Monica Zetterlund / Bill Evans / Swedish jazz standards = jazz with upright contrabass, brushed jazz drums, jazz piano, muted trumpet/brass, warm deep female Swedish vocals — NEVER electronic/synth).",
+              "- If a vintage mono or acoustic recording has dark spectral balance and low grit, treat it as acoustic/jazz/folk/classic, NOT electronic.",
+              "- If the estimated BPM looks double-time for a slow jazz waltz or ballad (e.g. 140-165 BPM when the song is ~70-82 BPM), set suggestedBpm to the true felt tempo.",
+              "- Never mention the copyrighted song title or artist name inside styles, instruments, or vocal.description.",
+              "",
+              `Title: ${audioTitle || audioFilename || "Unknown"}`,
+              `Artist: ${audioArtist || "Unknown"}`,
+              `Whisper language: ${transcription?.language || "none"}`,
+              `Whisper lyrics snippet: ${transcription?.text ? transcription.text.slice(0, 180) : "none"}`,
+              `Whisper heard voice signal: ${Boolean(transcription?.heardVoiceSignal)}`,
+              `Acoustic metrics: ${audioMetrics ? JSON.stringify(audioMetrics) : "not provided"}`,
+            ].join("\n");
+
+            const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+              messages: [
+                { role: "system", content: "Output strict JSON only. No markdown fences or prose." },
+                { role: "user", content: dnaPrompt },
+              ],
+              max_tokens: 450,
+              temperature: 0.2,
+            });
+            const rawOut = typeof aiRes?.response === "string" ? aiRes.response : JSON.stringify(aiRes?.response || "");
+            const jsonMatch = rawOut.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+              const parsed = JSON.parse(jsonMatch[0]);
+              if (parsed && typeof parsed === "object") {
+                const styles = Array.isArray(parsed.styles) ? parsed.styles.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 12) : [];
+                const instruments = Array.isArray(parsed.instruments) ? parsed.instruments.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 8) : [];
+                const vocal = parsed.vocal && typeof parsed.vocal === "object" ? {
+                  present: Boolean(parsed.vocal.present),
+                  gender: ["female", "male", "duet", "none"].includes(String(parsed.vocal.gender || "").toLowerCase())
+                    ? String(parsed.vocal.gender).toLowerCase()
+                    : "any",
+                  tone: ["darker", "warm", "balanced", "lighter", "raspy", "airy"].includes(String(parsed.vocal.tone || "").toLowerCase())
+                    ? String(parsed.vocal.tone).toLowerCase()
+                    : "balanced",
+                  manner: ["calm", "intimate", "happy", "excited", "passionate", "angry", "melancholic", "whispered"].includes(String(parsed.vocal.manner || "").toLowerCase())
+                    ? String(parsed.vocal.manner).toLowerCase()
+                    : "calm",
+                  language: String(parsed.vocal.language || transcription?.language || "").trim(),
+                  description: String(parsed.vocal.description || "").trim().slice(0, 140),
+                } : null;
+                musicalDna = {
+                  genreFamily: String(parsed.genreFamily || "").toLowerCase().trim(),
+                  styles,
+                  instruments,
+                  vocal,
+                  suggestedBpm: Number(parsed.suggestedBpm) >= 40 && Number(parsed.suggestedBpm) <= 220
+                    ? Math.round(Number(parsed.suggestedBpm))
+                    : null,
+                };
+                const mergedStyles = [...new Set([...elevenStyles, ...styles, ...instruments])];
+                if (vocal?.present && vocal.description) {
+                  mergedStyles.push(vocal.description);
+                } else if (vocal?.present && vocal.gender && vocal.gender !== "none") {
+                  mergedStyles.push(`${vocal.gender} vocals`);
+                }
+                if (!finalPlan) {
+                  finalPlan = {
+                    positive_global_styles: mergedStyles.slice(0, 14),
+                    negative_global_styles: [],
+                    sections: [],
+                  };
+                } else {
+                  finalPlan = {
+                    ...finalPlan,
+                    positive_global_styles: mergedStyles.slice(0, 14),
+                  };
+                }
+              }
+            }
+          } catch {
+            // Non-fatal: continue with local + Whisper analysis.
+          }
+        }
+
         return jsonResponse({
           song_id: elevenResult?.song_id || null,
-          composition_plan: elevenResult?.composition_plan || null,
+          composition_plan: finalPlan,
           words_timestamps: elevenResult?.words_timestamps || null,
           waveform_visual: elevenResult?.waveform_visual || null,
           transcription,
+          musical_dna: musicalDna,
+          reference_blocked: Boolean(elevenNotice),
+          reference_notice: elevenNotice || null,
         });
       } catch (error) {
         return jsonResponse({ error: error.message || "The cloud listening pass failed." }, 502);

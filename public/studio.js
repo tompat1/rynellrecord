@@ -236,6 +236,7 @@ const studioState = {
   latestSongId: "",
   renderedBaselineSections: [],
   originDna: null,
+  musicalDna: null,
 };
 
 function inferOriginProvider(url = "", fallbackProvider = "", fallbackLabel = "") {
@@ -985,15 +986,15 @@ const GENRE_PROFILES = {
     ],
   },
   jazz: {
-    keywords: ["jazz", "blues", "swing", "bebop", "bossa", "fusion", "lounge", "funk", "disco", "saxophone", "trumpet", "upright bass", "rhodes"],
+    keywords: ["jazz", "blues", "swing", "bebop", "bossa", "fusion", "lounge", "funk", "disco", "saxophone", "trumpet", "upright bass", "contrabass", "double bass", "brushed", "rhodes", "nordic jazz", "swedish jazz", "jazz waltz", "standard"],
     label: "jazz / groove",
     adjective: "jazz",
     productionNote: "Keep the pocket fluid, warm, resonant, and alive with natural room acoustics.",
     complementary: [
-      { label: "Upright bass", value: "warm walking upright bass" },
-      { label: "Brushed drums", value: "expressive brushed jazz drum kit" },
+      { label: "Upright contrabass", value: "warm deep walking upright contrabass" },
+      { label: "Brushed jazz drums", value: "expressive brushed acoustic jazz drum kit" },
       { label: "Grand piano", value: "warm acoustic jazz grand piano" },
-      { label: "Muted trumpet", value: "velvety muted trumpet" },
+      { label: "Jazz trumpet", value: "velvety warm jazz trumpet" },
       { label: "Tenor saxophone", value: "smoky tenor saxophone" },
       { label: "Warm room reverb", value: "intimate jazz club room reverb" },
     ],
@@ -1062,10 +1063,10 @@ const GENRE_PROFILES = {
 };
 
 const INSTRUMENT_OR_EFFECT_PATTERNS = [
-  /\b(synth|synthesizer|pad|pads|arp|arpeggio|arpeggiated|bass|sub|808|lead|keys|keyboard|piano|rhodes|organ|mellotron|electric piano)\b/i,
-  /\b(drum|drums|beat|beats|percussion|kick|snare|hi-?hat|hat|cymbal|clap|shaker|tambourine|taiko|timpani|rhythm|groove|pulse|breakbeat)\b/i,
-  /\b(guitar|fiddle|violin|viola|cello|strings|nyckelharpa|accordion|flute|whistle|clarinet|oboe|horn|brass|trumpet|sax|saxophone|trombone|harp|banjo|mandolin|ukulele|sitar|koto)\b/i,
-  /\b(reverb|delay|echo|chorus|flanger|phaser|distortion|overdrive|fuzz|saturation|tape|vinyl|crackle|sidechain|filter|sweep|shimmer|ambient|atmospheric|drone|texture|textures|lush|gated|lo-?fi|glitch)\b/i,
+  /\b(synth|synthesizer|pad|pads|arp|arpeggio|arpeggiated|bass|contrabass|double bass|upright|sub|808|lead|keys|keyboard|piano|rhodes|organ|mellotron|electric piano)\b/i,
+  /\b(drum|drums|brushed|brush|beat|beats|percussion|kick|snare|hi-?hat|hat|cymbal|clap|shaker|tambourine|taiko|timpani|rhythm|groove|pulse|breakbeat)\b/i,
+  /\b(guitar|fiddle|violin|viola|cello|strings|nyckelharpa|accordion|flute|whistle|clarinet|oboe|horn|brass|trumpet|flugelhorn|sax|saxophone|trombone|harp|banjo|mandolin|ukulele|sitar|koto)\b/i,
+  /\b(reverb|delay|echo|chorus|flanger|phaser|distortion|overdrive|fuzz|saturation|tape|vinyl|crackle|sidechain|filter|sweep|shimmer|ambient|atmospheric|drone|texture|textures|lush|gated|lo-?fi|glitch|room|vintage)\b/i,
 ];
 
 const VOCAL_TAG_PATTERNS = {
@@ -1076,8 +1077,12 @@ const VOCAL_TAG_PATTERNS = {
   instrumental: /\b(instrumental|no vocals|without vocals|non-vocal)\b/i,
 };
 
-function detectGenreFamily(allTags, sourceName = "") {
-  const haystack = `${allTags.join(" ")} ${sourceName}`.toLowerCase();
+function detectGenreFamily(allTags, sourceName = "", analysis = null, musicalDna = null) {
+  if (musicalDna?.genreFamily && GENRE_PROFILES[musicalDna.genreFamily]) {
+    return musicalDna.genreFamily;
+  }
+  const originHint = `${studioState.originDna?.sourceTitle || ""} ${studioState.originDna?.sourceArtist || ""}`;
+  const haystack = `${allTags.join(" ")} ${sourceName} ${originHint}`.toLowerCase();
   const scores = Object.entries(GENRE_PROFILES).map(([family, profile]) => {
     let score = 0;
     profile.keywords.forEach((kw) => {
@@ -1089,7 +1094,11 @@ function detectGenreFamily(allTags, sourceName = "") {
   });
   scores.sort((a, b) => b.score - a.score);
   if (scores[0] && scores[0].score > 0) return scores[0].family;
-  return "electronic";
+  // Acoustic fallback when no explicit style tags exist (avoid blindly classifying warm/acoustic clips as electronic)
+  if (analysis?.brightness === "dark" && analysis?.energy !== "strong") {
+    return "jazz";
+  }
+  return "folk";
 }
 
 function normalizeChipKey(text) {
@@ -1153,9 +1162,44 @@ function extractAnalyzedInstrumentsAndEffects(allTags, profile) {
   };
 }
 
-function detectVoiceFromStudy(allTags, hasLyrics, analysis, profile) {
+function detectVoiceFromStudy(allTags, hasLyrics, analysis, profile, { musicalDna = null, transcription = null } = {}) {
   const joined = allTags.join(", ");
-  const explicitlyInstrumental = VOCAL_TAG_PATTERNS.instrumental.test(joined);
+  const explicitlyInstrumental = VOCAL_TAG_PATTERNS.instrumental.test(joined) && !musicalDna?.vocal?.present && !transcription?.hasVocals;
+
+  // 1. Prefer structured Musical DNA vocal reading when available
+  if (musicalDna?.vocal) {
+    if (musicalDna.vocal.present && musicalDna.vocal.gender !== "none") {
+      const gender = ["female", "male", "duet"].includes(musicalDna.vocal.gender) ? musicalDna.vocal.gender : "any";
+      const tone = musicalDna.vocal.tone || "warm";
+      const manner = musicalDna.vocal.manner || "intimate";
+      const language = musicalDna.vocal.language || transcription?.language || "";
+      const character = musicalDna.vocal.description || `${tone} ${manner} ${gender === "any" ? "" : `${gender} `}lead vocals`.replace(/\s+/g, " ").trim();
+      return {
+        detectedInClip: true,
+        mode: "generated",
+        gender,
+        tone,
+        manner,
+        language,
+        character,
+        note: `Voice detected in clip (${character}${language ? ` · ${language}` : ""}) — matched automatically.`,
+      };
+    }
+    if (musicalDna.vocal.present === false && !transcription?.hasVocals) {
+      const created = profile.defaultVoice(analysis);
+      return {
+        detectedInClip: false,
+        mode: "generated",
+        gender: created.gender,
+        tone: "balanced",
+        manner: "calm",
+        language: "",
+        character: created.character,
+        note: `Instrumental clip — created a ${created.label} to fit this ${profile.label} scene (switch Voice to Instrumental anytime).`,
+      };
+    }
+  }
+
   const matchingVocalTags = allTags.filter((tag) => (
     !VOCAL_TAG_PATTERNS.instrumental.test(tag)
     && (
@@ -1166,17 +1210,20 @@ function detectVoiceFromStudy(allTags, hasLyrics, analysis, profile) {
     )
   ));
 
-  const hasDetectedVoice = !explicitlyInstrumental && (matchingVocalTags.length > 0 || hasLyrics);
+  const whisperHeardVocals = Boolean(transcription?.hasVocals || transcription?.heardVoiceSignal);
+  const hasDetectedVoice = !explicitlyInstrumental && (matchingVocalTags.length > 0 || hasLyrics || whisperHeardVocals);
 
   if (hasDetectedVoice) {
     let gender = "any";
     if (VOCAL_TAG_PATTERNS.duet.test(joined)) gender = "duet";
     else if (VOCAL_TAG_PATTERNS.female.test(joined)) gender = "female";
     else if (VOCAL_TAG_PATTERNS.male.test(joined)) gender = "male";
+    else if (profile.defaultVoice) gender = profile.defaultVoice(analysis)?.gender || "any";
 
+    const language = transcription?.language || "";
     const character = matchingVocalTags.length
       ? matchingVocalTags.slice(0, 2).join(", ")
-      : (gender === "female" ? "expressive female lead vocals"
+      : (gender === "female" ? "warm expressive female lead vocals"
         : gender === "male" ? "expressive male lead vocals"
           : gender === "duet" ? "male and female duet vocals"
             : "expressive lead vocals");
@@ -1185,8 +1232,11 @@ function detectVoiceFromStudy(allTags, hasLyrics, analysis, profile) {
       detectedInClip: true,
       mode: "generated",
       gender,
+      tone: analysis?.brightness === "dark" ? "warm" : "balanced",
+      manner: analysis?.energy === "strong" ? "passionate" : "intimate",
+      language,
       character,
-      note: `Voice detected in clip (${character}) — matched automatically.`,
+      note: `Voice detected in clip (${character}${language ? ` · ${language}` : ""}) — matched automatically.`,
     };
   }
 
@@ -1195,6 +1245,9 @@ function detectVoiceFromStudy(allTags, hasLyrics, analysis, profile) {
     detectedInClip: false,
     mode: "generated",
     gender: created.gender,
+    tone: "balanced",
+    manner: "calm",
+    language: "",
     character: created.character,
     note: `No vocals detected in clip — created a new ${created.label} to fit this ${profile.label} scene (switch Voice to Instrumental anytime).`,
   };
@@ -1219,12 +1272,20 @@ function inferPreserveModeFromStudy(allTags, analysis) {
 
 function buildStudyProfile(analysis, plan, sourceName) {
   const planDetails = extractPlanDetails(plan);
-  const allTags = planDetails.allStyles;
-  const family = detectGenreFamily(allTags, sourceName);
-  const profile = GENRE_PROFILES[family] || GENRE_PROFILES.electronic;
+  const dna = studioState.musicalDna || null;
+  const allTags = [...new Set([
+    ...planDetails.allStyles,
+    ...(Array.isArray(dna?.styles) ? dna.styles : []),
+    ...(Array.isArray(dna?.instruments) ? dna.instruments : []),
+  ])];
+  const family = detectGenreFamily(allTags, sourceName, analysis, dna);
+  const profile = GENRE_PROFILES[family] || GENRE_PROFILES.folk;
 
   const { items: instruments, checkedValues } = extractAnalyzedInstrumentsAndEffects(allTags, profile);
-  const vocal = detectVoiceFromStudy(allTags, planDetails.hasLyrics, analysis, profile);
+  const vocal = detectVoiceFromStudy(allTags, planDetails.hasLyrics, analysis, profile, {
+    musicalDna: dna,
+    transcription: studioState.transcription,
+  });
   const preserveMode = inferPreserveModeFromStudy(allTags, analysis);
 
   const primaryGenreTags = allTags
@@ -1655,18 +1716,19 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
   studioState.defaultVocalDirection = normalizeVocalDirection({
     ...studioState.defaultVocalDirection,
     gender: profile.vocal.gender,
+    ...(profile.vocal.tone ? { tone: profile.vocal.tone } : {}),
+    ...(profile.vocal.manner ? { manner: profile.vocal.manner } : {}),
   });
   window.syncSceneVocalPillsUi?.();
   studioState.vocalCharacter = profile.vocal.character;
   const whisper = studioState.transcription;
-  const whisperWords = String(whisper?.text || "").trim().split(/\s+/).filter(Boolean).length;
-  const trustWhisperVocals = Boolean(whisper?.hasVocals && (profile.vocal.detectedInClip || whisperWords >= 5));
-  if (trustWhisperVocals && whisper.language) {
-    setSelectLanguageValue(whisper.language);
+  const detectedLang = profile.vocal.language || (whisper?.heardVoiceSignal || whisper?.hasVocals ? whisper?.language : "");
+  if (detectedLang) {
+    setSelectLanguageValue(detectedLang);
   }
   if (studio.voiceAnalysisNote) {
-    const whisperSuffix = trustWhisperVocals
-      ? ` Whisper detected ${whisper.language || "sung"} lyrics in the clip.`
+    const whisperSuffix = whisper?.hasVocals && whisper?.text
+      ? ` Whisper transcribed ${whisper.language || "sung"} lyrics in the clip.`
       : "";
     studio.voiceAnalysisNote.textContent = `${profile.vocal.note}${whisperSuffix}`;
     studio.voiceAnalysisNote.hidden = false;
@@ -1979,11 +2041,26 @@ async function enrichAnalysisWithAi() {
       studioState.selectionStart,
       studioState.selectionEnd,
     );
+    const metricsPayload = {
+      tempo: studioState.localAnalysis?.tempo || 0,
+      brightness: studioState.localAnalysis?.brightness || "",
+      energy: studioState.localAnalysis?.energy || "",
+      dynamics: studioState.localAnalysis?.dynamics || "",
+      ...(deepMetrics ? {
+        stereoWidth: deepMetrics.stereoWidth,
+        reverbTail: deepMetrics.reverbTail,
+        grit: deepMetrics.grit,
+        punch: deepMetrics.punch,
+      } : {}),
+    };
     const analyzePromise = fetch("/api/analyze", {
       method: "POST",
       headers: {
         "Content-Type": "audio/wav",
         "X-Audio-Filename": encodeURIComponent(studioState.sourceName || "reference.wav"),
+        "X-Audio-Title": encodeURIComponent(studioState.originDna?.sourceTitle || studioState.sourceName || ""),
+        "X-Audio-Artist": encodeURIComponent(studioState.originDna?.sourceArtist || ""),
+        "X-Audio-Metrics": encodeURIComponent(JSON.stringify(metricsPayload)),
       },
       body: audioSelectionToWav(),
     }).then(async (response) => {
@@ -2011,6 +2088,9 @@ async function enrichAnalysisWithAi() {
       songId: payload.song_id || "",
       compositionPlan: payload.composition_plan || null,
       transcription: payload.transcription || null,
+      musicalDna: payload.musical_dna || null,
+      referenceBlocked: Boolean(payload.reference_blocked),
+      referenceNotice: payload.reference_notice || "",
       fxFingerprint: fxFingerprint || null,
     };
   } catch (error) {
@@ -2040,15 +2120,26 @@ async function analyzeSelection() {
     const analysis = analyzeSignal();
     studioState.localAnalysis = analysis;
     studioState.transcription = null;
+    studioState.musicalDna = null;
     renderAnalysis(analysis);
     const enriched = await enrichAnalysisWithAi();
     if (enriched) {
       studioState.referenceSongId = enriched.songId || "";
       studioState.compositionPlan = enriched.compositionPlan || null;
       studioState.transcription = enriched.transcription || null;
+      studioState.musicalDna = enriched.musicalDna || null;
       studioState.fxFingerprint = enriched.fxFingerprint || null;
+      if (enriched.musicalDna?.suggestedBpm && analysis.tempo) {
+        analysis.tempo = enriched.musicalDna.suggestedBpm;
+      }
       renderAnalysis(analysis, studioState.compositionPlan);
       renderFxFingerprintUi();
+      if (enriched.referenceBlocked && enriched.referenceNotice) {
+        studioToast(enriched.referenceNotice);
+        if (studio.interpreted && !studio.interpreted.textContent.includes("Musical DNA")) {
+          studio.interpreted.textContent = `${studio.interpreted.textContent} (Audio-reference upload declined — modeled via Musical DNA + Deep FX for full-quality rendering.)`;
+        }
+      }
     }
     applyStudyToCompose({ force: true, silent: true });
     studio.sheet.scrollIntoView({ behavior: "smooth", block: "start" });
