@@ -237,7 +237,41 @@ const studioState = {
   renderedBaselineSections: [],
   originDna: null,
   musicalDna: null,
+  targetTempo: 96,
 };
+
+function tempoFeelLabel(bpm) {
+  const n = Math.round(Number(bpm) || 96);
+  if (n < 76) return "Slow ballad";
+  if (n < 98) return "Relaxed groove";
+  if (n < 122) return "Midtempo";
+  if (n < 146) return "Driving";
+  return "Fast · energetic";
+}
+
+function getActiveTrackBpm() {
+  const n = Math.round(Number(studioState.targetTempo || studioState.localAnalysis?.tempo || 96));
+  return Math.max(45, Math.min(200, Number.isFinite(n) ? n : 96));
+}
+
+function setTrackBpm(rawBpm, { updateBrief = true } = {}) {
+  const clamped = Math.max(45, Math.min(200, Math.round(Number(rawBpm) || 96)));
+  studioState.targetTempo = clamped;
+  if (studioState.localAnalysis && typeof studioState.localAnalysis === "object") {
+    studioState.localAnalysis.tempo = clamped;
+  }
+  const rangeEl = document.querySelector("#trackTempoRange");
+  const inputEl = document.querySelector("#trackTempoInput");
+  const feelEl = document.querySelector("#trackTempoFeel");
+  if (rangeEl && Number(rangeEl.value) !== clamped) rangeEl.value = String(clamped);
+  if (inputEl && Number(inputEl.value) !== clamped) inputEl.value = String(clamped);
+  if (feelEl) feelEl.textContent = tempoFeelLabel(clamped);
+  if (studio.studyCarryBadge && !studio.studyCarryBadge.hidden && studioState.studyProfile) {
+    const brightness = studioState.localAnalysis?.brightness || "balanced";
+    studio.studyCarryBadge.textContent = `From study · ${studioState.studyProfile.genreLabel} · ${clamped} BPM · ${brightness}`;
+  }
+  if (updateBrief) updatePromptPreview();
+}
 
 function inferOriginProvider(url = "", fallbackProvider = "", fallbackLabel = "") {
   const lowerUrl = String(url || "").toLowerCase();
@@ -1759,9 +1793,12 @@ function applyStudyToCompose({ force = false, silent = false } = {}) {
   // 2. Dynamic Main instruments & effects from Study
   renderInstrumentGrid(profile.instruments, profile.checkedValues);
 
-  // 3. Study summary badge in "The starting point"
+  // 3. Study summary badge & editable BPM in "The starting point"
+  if (analysis.tempo) {
+    setTrackBpm(analysis.tempo, { updateBrief: false });
+  }
   if (studio.studyCarryBadge) {
-    const bpmText = analysis.tempo ? `${analysis.tempo} BPM` : "free tempo";
+    const bpmText = `${getActiveTrackBpm()} BPM`;
     studio.studyCarryBadge.textContent = `From study · ${profile.genreLabel} · ${bpmText} · ${analysis.brightness}`;
     studio.studyCarryBadge.hidden = false;
   }
@@ -2254,9 +2291,10 @@ function buildCompositionPrompt() {
   const singer = vocalistPhrase();
   const defaultVoiceDirection = vocalDirectionPhrase(studioState.defaultVocalDirection);
   const theme = studio.theme.value.trim() || "a journey whose emotional meaning changes as the landscape opens";
+  const activeBpm = getActiveTrackBpm();
   const sourceEvidence = analysis
-    ? `Extend the studied ${analysis.duration.toFixed(1)}-second fragment into a full original track using its measured character: approximately ${analysis.tempo || "an organic"} BPM, ${analysis.brightness} spectral balance, ${analysis.dynamics} dynamics, and ${analysis.energy} energy.`
-    : "Use an expressive, cohesive performance with natural timing.";
+    ? `Extend the studied ${analysis.duration.toFixed(1)}-second fragment into a full original track using its measured character: target tempo ${activeBpm} BPM (${tempoFeelLabel(activeBpm).toLowerCase()}), ${analysis.brightness} spectral balance, ${analysis.dynamics} dynamics, and ${analysis.energy} energy.`
+    : `Target tempo ${activeBpm} BPM (${tempoFeelLabel(activeBpm).toLowerCase()}). Use an expressive, cohesive performance with natural timing.`;
   const planEvidence = details.styles.length ? `Analyzed style, instrument, and production cues: ${details.styles.slice(0, 10).join(", ")}.` : "";
   const voiceInstruction = voiceMode === "instrumental"
     ? "Make it fully instrumental, with no sung or spoken voice."
@@ -2652,7 +2690,8 @@ function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurat
   const isInstrumental = studio.vocalMode.value === "instrumental";
   const singer = vocalistPhrase();
   const lang = studio.language.value.trim() || "English";
-  const tempoTag = analysis?.tempo ? `${analysis.tempo} BPM` : null;
+  const activeBpm = getActiveTrackBpm();
+  const tempoTag = `${activeBpm} BPM`;
   const globalCues = (profile?.analyzedTags || [])
     .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
     .slice(0, 4);
@@ -5396,8 +5435,11 @@ async function loadSavedProject(projectId) {
       studioState.studyProfile = buildStudyProfile(studioState.localAnalysis, studioState.compositionPlan, project.sourceName || "");
       studioState.lastAppliedStudyKey = studioState.studyProfile.studyKey;
       renderAnalysis(studioState.localAnalysis, studioState.compositionPlan);
+      if (studioState.localAnalysis.tempo) {
+        setTrackBpm(studioState.localAnalysis.tempo, { updateBrief: false });
+      }
       if (studio.studyCarryBadge) {
-        const bpmText = studioState.localAnalysis.tempo ? `${studioState.localAnalysis.tempo} BPM` : "free tempo";
+        const bpmText = `${getActiveTrackBpm()} BPM`;
         studio.studyCarryBadge.textContent = `From study · ${studioState.studyProfile.genreLabel} · ${bpmText} · ${studioState.localAnalysis.brightness}`;
         studio.studyCarryBadge.hidden = false;
       }
@@ -5544,7 +5586,7 @@ async function generateLocalTrack() {
   }));
   const result = await window.RynellRenderer.render({
     duration,
-    tempo: analysis?.tempo || 96,
+    tempo: getActiveTrackBpm(),
     dynamics: analysis?.dynamics || "balanced",
     brightness: analysis?.brightness || "balanced",
     instruments: mergedInstruments,
@@ -7222,6 +7264,22 @@ studio.duration.addEventListener("input", () => {
   scaleArrangementToDuration(Number(studio.duration.value));
   updatePromptPreview();
 });
+
+(() => {
+  const rangeEl = document.querySelector("#trackTempoRange");
+  const inputEl = document.querySelector("#trackTempoInput");
+  const downBtn = document.querySelector("#tempoDownBtn");
+  const upBtn = document.querySelector("#tempoUpBtn");
+  const halfBtn = document.querySelector("#tempoHalfBtn");
+  const doubleBtn = document.querySelector("#tempoDoubleBtn");
+  rangeEl?.addEventListener("input", () => setTrackBpm(rangeEl.value));
+  inputEl?.addEventListener("change", () => setTrackBpm(inputEl.value));
+  downBtn?.addEventListener("click", () => setTrackBpm(getActiveTrackBpm() - 5));
+  upBtn?.addEventListener("click", () => setTrackBpm(getActiveTrackBpm() + 5));
+  halfBtn?.addEventListener("click", () => setTrackBpm(Math.round(getActiveTrackBpm() / 2)));
+  doubleBtn?.addEventListener("click", () => setTrackBpm(Math.round(getActiveTrackBpm() * 2)));
+  setTrackBpm(getActiveTrackBpm(), { updateBrief: false });
+})();
 studio.buildArrangementButton.addEventListener("click", () => {
   document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
   if (studioState.studyProfile) {

@@ -920,6 +920,24 @@
                     </details>
                   </fieldset>
 
+                  <div class="tempo-control" id="tempoControl">
+                    <div class="tempo-head">
+                      <label class="tempo-label" for="trackTempoInput">Tempo</label>
+                      <span class="tempo-feel-badge" id="trackTempoFeel">Midtempo</span>
+                      <div class="tempo-stepper" role="group" aria-label="Adjust BPM">
+                        <button class="tempo-step-btn" id="tempoHalfBtn" type="button" title="Half-time (÷ 2)">½×</button>
+                        <button class="tempo-step-btn" id="tempoDownBtn" type="button" title="Slower (−5 BPM)">−5</button>
+                        <div class="tempo-input-wrap">
+                          <input id="trackTempoInput" type="number" min="45" max="200" step="1" value="96" aria-label="Beats per minute" />
+                          <span>BPM</span>
+                        </div>
+                        <button class="tempo-step-btn" id="tempoUpBtn" type="button" title="Faster (+5 BPM)">+5</button>
+                        <button class="tempo-step-btn" id="tempoDoubleBtn" type="button" title="Double-time (× 2)">2×</button>
+                      </div>
+                    </div>
+                    <input class="tempo-slider" id="trackTempoRange" type="range" min="45" max="200" step="1" value="96" aria-label="Tempo slider (BPM)" />
+                  </div>
+
                   <div class="duration-control">
                     <label class="duration-field" for="trackDuration">
                       <span>Total length</span>
