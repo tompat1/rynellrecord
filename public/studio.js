@@ -422,6 +422,15 @@ const VOCAL_DIRECTION_VALUES = {
   gender: new Set(["male", "female", "duet", "any"]),
   tone: new Set(["darker", "warm", "balanced", "lighter", "raspy", "airy"]),
   manner: new Set(["calm", "intimate", "happy", "excited", "passionate", "angry", "melancholic", "whispered"]),
+  pace: new Set(["slow", "laid-back", "match", "brisk", "fast"]),
+};
+
+const VOCAL_PACE_PROMPTS = {
+  slow: "slow lingering unhurried vocal phrasing with long sustained notes",
+  "laid-back": "laid-back relaxed behind-the-beat vocal phrasing",
+  match: "",
+  brisk: "brisk agile rhythmic vocal phrasing",
+  fast: "fast double-time energetic vocal phrasing",
 };
 
 function parseVocalTraitList(raw, allowedSet, fallback, maxItems = 3) {
@@ -466,6 +475,7 @@ function normalizeVocalDirection(value = {}) {
     gender: VOCAL_DIRECTION_VALUES.gender.has(direction.gender) ? direction.gender : DEFAULT_VOCAL_DIRECTION.gender,
     tone: toneList.join(", "),
     manner: mannerList.join(", "),
+    pace: VOCAL_DIRECTION_VALUES.pace.has(direction.pace) ? direction.pace : "match",
     personaName: typeof direction.personaName === "string" ? direction.personaName : "",
   };
 }
@@ -475,7 +485,10 @@ function vocalDirectionPhrase(value) {
   const gender = direction.gender === "any" ? "versatile voice" : `${direction.gender} voice`;
   const toneText = formatVocalTraits(direction.tone, VOCAL_DIRECTION_VALUES.tone, DEFAULT_VOCAL_DIRECTION.tone);
   const mannerText = formatVocalTraits(direction.manner, VOCAL_DIRECTION_VALUES.manner, DEFAULT_VOCAL_DIRECTION.manner);
-  return `${gender}, ${toneText} tone, ${mannerText} delivery`;
+  const paceCue = VOCAL_PACE_PROMPTS[direction.pace] || "";
+  return paceCue
+    ? `${gender}, ${toneText} tone, ${mannerText} delivery, ${paceCue}`
+    : `${gender}, ${toneText} tone, ${mannerText} delivery`;
 }
 
 const DEFAULT_INSTRUMENTS = [

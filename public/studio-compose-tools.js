@@ -2007,6 +2007,7 @@ function initLyricsVocalsStudio() {
   const sceneGenderPills = [...document.querySelectorAll("#sceneVocalGenderPills [data-vocal-gender]")];
   const sceneTonePills = [...document.querySelectorAll("#sceneVocalTonePills [data-vocal-tone]")];
   const sceneMannerPills = [...document.querySelectorAll("#sceneVocalMannerPills [data-vocal-manner]")];
+  const scenePacePills = [...document.querySelectorAll("#sceneVocalPacePills [data-vocal-pace]")];
   const applyAllBtn = document.querySelector("#applyVocalToAllBlocksButton");
   const personasListEl = document.querySelector("#vocalPersonasList");
   const personaNameInput = document.querySelector("#vocalPersonaNameInput");
@@ -2035,6 +2036,8 @@ function initLyricsVocalsStudio() {
     parts.push(v.gender === "any" ? "versatile voice" : `${v.gender} voice`);
     parts.push(`${formatVocalTraits(v.tone, VOCAL_DIRECTION_VALUES.tone, "balanced")} tone`);
     parts.push(`${formatVocalTraits(v.manner, VOCAL_DIRECTION_VALUES.manner, "calm")} delivery`);
+    const paceCue = VOCAL_PACE_PROMPTS?.[v.pace] || "";
+    if (paceCue) parts.push(paceCue);
     return parts.join(", ");
   };
 
@@ -2058,6 +2061,11 @@ function initLyricsVocalsStudio() {
     });
     sceneMannerPills.forEach((btn) => {
       const on = activeManners.includes(btn.dataset.vocalManner);
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    scenePacePills.forEach((btn) => {
+      const on = btn.dataset.vocalPace === (direction.pace || "match");
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
@@ -2173,6 +2181,11 @@ function initLyricsVocalsStudio() {
         3,
       );
       applySceneVocalDirection({ manner: nextManner });
+    });
+  });
+  scenePacePills.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applySceneVocalDirection({ pace: btn.dataset.vocalPace || "match" });
     });
   });
   studio.vocalistGender?.addEventListener("change", () => {
