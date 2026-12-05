@@ -7439,35 +7439,38 @@ body.is-drag-deleting * {
 }
 
 /* Artist / Band Persona Roster Bar & Studio Modal */
+.artist-roster-bar [hidden],
+.artist-studio-dialog [hidden] {
+  display: none !important;
+}
 .artist-roster-bar {
-  margin-bottom: 16px;
-  padding: 13px 16px;
+  margin-bottom: 18px;
+  padding: 16px 20px;
   border-radius: var(--radius-card);
-  border: 1px solid rgba(255, 116, 46, 0.34);
-  background: linear-gradient(135deg, rgba(255, 116, 46, 0.08) 0%, var(--surface) 60%);
+  border: 1px solid rgba(255, 116, 46, 0.32);
+  background: linear-gradient(135deg, rgba(255, 116, 46, 0.075) 0%, var(--surface) 58%);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 16px 20px;
 }
 .artist-roster-identity {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
-  flex: 1 1 300px;
+  flex: 1 1 320px;
 }
 .artist-roster-thumb-wrap {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
   overflow: hidden;
   border: 1px solid rgba(255, 116, 46, 0.45);
   flex-shrink: 0;
   background: var(--canvas);
 }
-.artist-roster-thumb-wrap[hidden] { display: none !important; }
 .artist-roster-thumb {
   width: 100%;
   height: 100%;
@@ -7477,7 +7480,7 @@ body.is-drag-deleting * {
 .artist-roster-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 .artist-roster-title-row {
@@ -7487,56 +7490,101 @@ body.is-drag-deleting * {
   flex-wrap: wrap;
 }
 .artist-lock-pill {
-  padding: 1px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(145, 189, 181, 0.2);
-  border: 1px solid rgba(145, 189, 181, 0.45);
+  background: rgba(145, 189, 181, 0.18);
+  border: 1px solid rgba(145, 189, 181, 0.42);
   color: var(--teal);
-  font: 600 10px var(--font-mono);
+  font: 600 10.5px/1.3 var(--font-mono);
 }
-.artist-lock-pill[hidden] { display: none !important; }
 .artist-roster-meta strong {
-  font: 700 15px/1.25 var(--font-editorial, Georgia, serif);
+  font: 700 16px/1.25 var(--font-editorial, Georgia, serif);
   color: var(--ink);
 }
 .artist-roster-sub {
-  font: 400 12px/1.35 var(--font-ui);
+  font: 400 12.5px/1.45 var(--font-ui);
   color: var(--muted);
 }
 .artist-roster-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 10px;
+  flex-shrink: 0;
 }
 .artist-roster-controls select {
-  min-width: 190px;
-  max-width: 240px;
-  padding: 6px 10px;
+  height: 38px;
+  min-width: 210px;
+  max-width: 250px;
+  padding: 0 32px 0 12px;
   border-radius: var(--radius-control);
   border: 1px solid var(--line);
   background: var(--canvas);
   color: var(--ink);
-  font: 600 12px var(--font-ui);
+  font: 600 12.5px var(--font-ui);
+}
+.artist-roster-controls .field-action-button {
+  min-height: 38px;
+  padding: 0 14px;
+  white-space: nowrap;
 }
 
-.artist-studio-drawer {
-  width: min(780px, 94vw);
+/* Centered Spacious Artist Studio Modal (overrides side-drawer .merch-bag-dialog) */
+dialog.artist-studio-dialog {
+  margin: auto;
+  inset: 0;
+  width: min(840px, 94vw);
+  max-width: 840px;
+  height: auto;
   max-height: 90dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.62);
+  overflow: hidden;
+}
+dialog.artist-studio-dialog::backdrop {
+  background: rgba(10, 7, 5, 0.72);
+  backdrop-filter: blur(6px);
+}
+.artist-studio-drawer {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: 90dvh;
+  padding: 0;
+  background: transparent;
+  border: 0;
   display: flex;
   flex-direction: column;
 }
+.artist-studio-drawer .bag-head {
+  padding: 20px 26px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.artist-studio-drawer .bag-head h2 {
+  margin: 3px 0 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
 .artist-modal-body {
   display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
-  gap: 20px;
-  padding: 18px 20px;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 28px;
+  padding: 24px 26px;
   overflow-y: auto;
+  align-items: start;
 }
 .artist-modal-portrait-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 .artist-modal-thumb-frame {
   width: 100%;
@@ -7547,6 +7595,7 @@ body.is-drag-deleting * {
   overflow: hidden;
   display: grid;
   place-items: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .artist-modal-thumb-frame img {
   width: 100%;
@@ -7554,81 +7603,116 @@ body.is-drag-deleting * {
   object-fit: cover;
   display: block;
 }
-.artist-modal-thumb-frame img[hidden],
-.artist-modal-thumb-placeholder[hidden] { display: none !important; }
 .artist-modal-thumb-placeholder {
   font: 600 12px var(--font-mono);
   color: var(--muted);
+  letter-spacing: 0.04em;
 }
 .artist-modal-thumb-actions {
-  display: flex;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 .artist-modal-thumb-actions .field-action-button {
-  flex: 1 1 0;
+  min-height: 36px;
+  padding: 0 10px;
   justify-content: center;
+  font-size: 12px;
 }
 .artist-dna-summary-box {
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: var(--radius-control);
   border: 1px solid rgba(145, 189, 181, 0.35);
   background: rgba(145, 189, 181, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 .artist-dna-summary-box p {
   margin: 0;
-  font: 400 11.5px/1.45 var(--font-ui);
+  font: 400 12px/1.5 var(--font-ui);
   color: var(--muted);
 }
 .artist-modal-fields-col {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 16px;
   min-width: 0;
+}
+.artist-modal-fields-col .field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: -8px;
+}
+.artist-modal-fields-col .field-head label {
+  font: 600 12.5px var(--font-ui);
+  color: var(--ink);
+}
+.artist-modal-fields-col .field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.artist-modal-fields-col .field-label > span {
+  font: 600 12.5px var(--font-ui);
+  color: var(--ink);
 }
 .artist-modal-fields-col input,
 .artist-modal-fields-col textarea,
 .artist-modal-fields-col select {
   width: 100%;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-control);
   border: 1px solid var(--line);
   background: var(--canvas);
   color: var(--ink);
-  font: 400 13px/1.45 var(--font-ui);
+  font: 400 13.5px/1.5 var(--font-ui);
   box-sizing: border-box;
+  transition: border-color var(--duration-fast), box-shadow var(--duration-fast);
+}
+.artist-modal-fields-col input:focus,
+.artist-modal-fields-col textarea:focus,
+.artist-modal-fields-col select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(255, 116, 46, 0.18);
 }
 .artist-anchor-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.6fr;
-  gap: 8px;
+  grid-template-columns: 120px 120px minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
 }
 .artist-modal-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 14px 20px;
+  gap: 12px;
+  padding: 16px 26px;
   border-top: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.12);
 }
 .artist-modal-footer-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-left: auto;
 }
 .artist-save-btn {
-  padding: 8px 16px;
-  font-size: 13px;
+  min-height: 40px;
+  padding: 0 20px;
+  font-size: 13.5px;
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .artist-modal-body {
     grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 18px;
   }
   .artist-modal-thumb-frame {
-    max-width: 180px;
+    max-width: 190px;
   }
   .artist-anchor-grid {
     grid-template-columns: 1fr;
