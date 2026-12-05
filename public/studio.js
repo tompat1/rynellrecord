@@ -390,12 +390,48 @@ const VOCAL_DIRECTION_VALUES = {
   manner: new Set(["calm", "intimate", "happy", "excited", "passionate", "angry", "melancholic", "whispered"]),
 };
 
+function parseVocalTraitList(raw, allowedSet, fallback, maxItems = 3) {
+  const parts = Array.isArray(raw)
+    ? raw
+    : String(raw || "").split(/[,&+/|]+/);
+  const list = [];
+  for (const part of parts) {
+    const clean = String(part || "").trim().toLowerCase();
+    if (clean && allowedSet.has(clean) && !list.includes(clean)) {
+      list.push(clean);
+      if (list.length >= maxItems) break;
+    }
+  }
+  return list.length ? list : [fallback];
+}
+
+function toggleVocalTrait(raw, trait, allowedSet, fallback, maxItems = 3) {
+  const clean = String(trait || "").trim().toLowerCase();
+  const current = parseVocalTraitList(raw, allowedSet, fallback, maxItems);
+  if (!allowedSet.has(clean)) return current.join(", ");
+  if (current.includes(clean)) {
+    if (current.length <= 1) return current.join(", ");
+    return current.filter((item) => item !== clean).join(", ");
+  }
+  const next = current.length >= maxItems ? [...current.slice(1), clean] : [...current, clean];
+  return next.join(", ");
+}
+
+function formatVocalTraits(raw, allowedSet, fallback) {
+  const list = parseVocalTraitList(raw, allowedSet, fallback, 3);
+  if (list.length === 1) return list[0];
+  if (list.length === 2) return `${list[0]} & ${list[1]}`;
+  return `${list.slice(0, -1).join(", ")} & ${list[list.length - 1]}`;
+}
+
 function normalizeVocalDirection(value = {}) {
   const direction = value && typeof value === "object" ? value : {};
+  const toneList = parseVocalTraitList(direction.tone, VOCAL_DIRECTION_VALUES.tone, DEFAULT_VOCAL_DIRECTION.tone, 3);
+  const mannerList = parseVocalTraitList(direction.manner, VOCAL_DIRECTION_VALUES.manner, DEFAULT_VOCAL_DIRECTION.manner, 3);
   return {
     gender: VOCAL_DIRECTION_VALUES.gender.has(direction.gender) ? direction.gender : DEFAULT_VOCAL_DIRECTION.gender,
-    tone: VOCAL_DIRECTION_VALUES.tone.has(direction.tone) ? direction.tone : DEFAULT_VOCAL_DIRECTION.tone,
-    manner: VOCAL_DIRECTION_VALUES.manner.has(direction.manner) ? direction.manner : DEFAULT_VOCAL_DIRECTION.manner,
+    tone: toneList.join(", "),
+    manner: mannerList.join(", "),
     personaName: typeof direction.personaName === "string" ? direction.personaName : "",
   };
 }
@@ -403,7 +439,9 @@ function normalizeVocalDirection(value = {}) {
 function vocalDirectionPhrase(value) {
   const direction = normalizeVocalDirection(value);
   const gender = direction.gender === "any" ? "versatile voice" : `${direction.gender} voice`;
-  return `${gender}, ${direction.tone} tone, ${direction.manner} delivery`;
+  const toneText = formatVocalTraits(direction.tone, VOCAL_DIRECTION_VALUES.tone, DEFAULT_VOCAL_DIRECTION.tone);
+  const mannerText = formatVocalTraits(direction.manner, VOCAL_DIRECTION_VALUES.manner, DEFAULT_VOCAL_DIRECTION.manner);
+  return `${gender}, ${toneText} tone, ${mannerText} delivery`;
 }
 
 const DEFAULT_INSTRUMENTS = [

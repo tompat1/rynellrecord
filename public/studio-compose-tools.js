@@ -2006,8 +2006,8 @@ function initLyricsVocalsStudio() {
     const parts = [];
     if (v.personaName) parts.push(`persona "${v.personaName}"`);
     parts.push(v.gender === "any" ? "versatile voice" : `${v.gender} voice`);
-    parts.push(`${v.tone || "balanced"} tone`);
-    parts.push(`${v.manner || "calm"} delivery`);
+    parts.push(`${formatVocalTraits(v.tone, VOCAL_DIRECTION_VALUES.tone, "balanced")} tone`);
+    parts.push(`${formatVocalTraits(v.manner, VOCAL_DIRECTION_VALUES.manner, "calm")} delivery`);
     return parts.join(", ");
   };
 
@@ -2017,18 +2017,20 @@ function initLyricsVocalsStudio() {
   const syncSceneVocalPillsUi = () => {
     const direction = normalizeVocalDirection(studioState.defaultVocalDirection);
     studioState.defaultVocalDirection = direction;
+    const activeTones = parseVocalTraitList(direction.tone, VOCAL_DIRECTION_VALUES.tone, DEFAULT_VOCAL_DIRECTION.tone, 3);
+    const activeManners = parseVocalTraitList(direction.manner, VOCAL_DIRECTION_VALUES.manner, DEFAULT_VOCAL_DIRECTION.manner, 3);
     sceneGenderPills.forEach((btn) => {
       const on = btn.dataset.vocalGender === direction.gender;
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
     sceneTonePills.forEach((btn) => {
-      const on = btn.dataset.vocalTone === direction.tone;
+      const on = activeTones.includes(btn.dataset.vocalTone);
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
     sceneMannerPills.forEach((btn) => {
-      const on = btn.dataset.vocalManner === direction.manner;
+      const on = activeManners.includes(btn.dataset.vocalManner);
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
@@ -2078,18 +2080,20 @@ function initLyricsVocalsStudio() {
   const syncVocalPillsUi = () => {
     const sec = activeSection();
     const v = ensureSectionVocal(sec);
+    const activeTones = parseVocalTraitList(v.tone, VOCAL_DIRECTION_VALUES.tone, DEFAULT_VOCAL_DIRECTION.tone, 3);
+    const activeManners = parseVocalTraitList(v.manner, VOCAL_DIRECTION_VALUES.manner, DEFAULT_VOCAL_DIRECTION.manner, 3);
     genderPills.forEach((btn) => {
       const on = btn.dataset.vocalGender === v.gender;
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
     tonePills.forEach((btn) => {
-      const on = btn.dataset.vocalTone === v.tone;
+      const on = activeTones.includes(btn.dataset.vocalTone);
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
     mannerPills.forEach((btn) => {
-      const on = btn.dataset.vocalManner === v.manner;
+      const on = activeManners.includes(btn.dataset.vocalManner);
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
@@ -2100,10 +2104,12 @@ function initLyricsVocalsStudio() {
     const sec = activeSection();
     if (!sec) return null;
     const current = ensureSectionVocal(sec);
+    const selectedTones = tonePills.filter((btn) => btn.classList.contains("is-active")).map((btn) => btn.dataset.vocalTone).filter(Boolean);
+    const selectedManners = mannerPills.filter((btn) => btn.classList.contains("is-active")).map((btn) => btn.dataset.vocalManner).filter(Boolean);
     const selected = {
       gender: genderPills.find((btn) => btn.classList.contains("is-active"))?.dataset.vocalGender,
-      tone: tonePills.find((btn) => btn.classList.contains("is-active"))?.dataset.vocalTone,
-      manner: mannerPills.find((btn) => btn.classList.contains("is-active"))?.dataset.vocalManner,
+      tone: selectedTones.length ? selectedTones.join(", ") : undefined,
+      manner: selectedManners.length ? selectedManners.join(", ") : undefined,
     };
     const next = normalizeVocalDirection({
       ...current,
@@ -2120,12 +2126,26 @@ function initLyricsVocalsStudio() {
   });
   sceneTonePills.forEach((btn) => {
     btn.addEventListener("click", () => {
-      applySceneVocalDirection({ tone: btn.dataset.vocalTone || DEFAULT_VOCAL_DIRECTION.tone });
+      const nextTone = toggleVocalTrait(
+        studioState.defaultVocalDirection?.tone,
+        btn.dataset.vocalTone,
+        VOCAL_DIRECTION_VALUES.tone,
+        DEFAULT_VOCAL_DIRECTION.tone,
+        3,
+      );
+      applySceneVocalDirection({ tone: nextTone });
     });
   });
   sceneMannerPills.forEach((btn) => {
     btn.addEventListener("click", () => {
-      applySceneVocalDirection({ manner: btn.dataset.vocalManner || DEFAULT_VOCAL_DIRECTION.manner });
+      const nextManner = toggleVocalTrait(
+        studioState.defaultVocalDirection?.manner,
+        btn.dataset.vocalManner,
+        VOCAL_DIRECTION_VALUES.manner,
+        DEFAULT_VOCAL_DIRECTION.manner,
+        3,
+      );
+      applySceneVocalDirection({ manner: nextManner });
     });
   });
   studio.vocalistGender?.addEventListener("change", () => {
@@ -2153,7 +2173,7 @@ function initLyricsVocalsStudio() {
       const sec = activeSection();
       if (!sec) return;
       const v = ensureSectionVocal(sec);
-      v.tone = btn.dataset.vocalTone || "balanced";
+      v.tone = toggleVocalTrait(v.tone, btn.dataset.vocalTone, VOCAL_DIRECTION_VALUES.tone, "balanced", 3);
       v.personaName = "";
       syncVocalPillsUi();
       window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
@@ -2166,7 +2186,7 @@ function initLyricsVocalsStudio() {
       const sec = activeSection();
       if (!sec) return;
       const v = ensureSectionVocal(sec);
-      v.manner = btn.dataset.vocalManner || "calm";
+      v.manner = toggleVocalTrait(v.manner, btn.dataset.vocalManner, VOCAL_DIRECTION_VALUES.manner, "calm", 3);
       v.personaName = "";
       syncVocalPillsUi();
       window.stopBlockPreview?.({ preserveRealTrackBaseline: true });
