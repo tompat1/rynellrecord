@@ -15,6 +15,7 @@ const JS_FILES = [
   "public/studio.js",
   "public/studio-stage.js",
   "public/studio-compose-tools.js",
+  "public/studio-artists.js",
 ];
 
 const TEXT_FILES = [

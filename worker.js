@@ -808,6 +808,30 @@ async function ensureAuthTables(db) {
       duration_sec INTEGER NOT NULL DEFAULT 6,
       created_at TEXT NOT NULL
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS artist_personas (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      name TEXT NOT NULL,
+      tagline TEXT NOT NULL DEFAULT '',
+      background TEXT NOT NULL DEFAULT '',
+      thumb_media_id TEXT,
+      anchor_media_id TEXT,
+      anchor_song_id TEXT NOT NULL DEFAULT '',
+      anchor_start_ms INTEGER NOT NULL DEFAULT 0,
+      anchor_end_ms INTEGER NOT NULL DEFAULT 30000,
+      match_strength TEXT NOT NULL DEFAULT 'high',
+      voice_gender TEXT NOT NULL DEFAULT 'any',
+      voice_tone TEXT NOT NULL DEFAULT 'balanced',
+      voice_manner TEXT NOT NULL DEFAULT 'calm',
+      voice_signature TEXT NOT NULL DEFAULT '',
+      style_tags_json TEXT,
+      instruments_json TEXT,
+      bed_instruments_json TEXT,
+      fx_fingerprint_json TEXT,
+      language TEXT NOT NULL DEFAULT 'English',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
   ]);
   // Idempotent column migrations for existing D1 databases
   const alterStatements = [
@@ -1651,6 +1675,216 @@ export default {
       }
       await env.DB.prepare("DELETE FROM vocal_personas WHERE id = ?").bind(personaId).run();
       return jsonResponse({ deleted: true, id: personaId });
+    }
+
+    // --- Full Artist / Band Personas (Identity, Portrait, Anchor Audio DNA & Locked Voice/Style) ---
+    const serializeArtistRow = (row) => ({
+      id: row.id,
+      userId: row.user_id || null,
+      name: row.name,
+      tagline: row.tagline || "",
+      background: row.background || "",
+      thumbMediaId: row.thumb_media_id || null,
+      thumbUrl: row.thumb_media_id ? `/api/media/${row.thumb_media_id}` : null,
+      anchorMediaId: row.anchor_media_id || null,
+      anchorMediaUrl: row.anchor_media_id ? `/api/media/${row.anchor_media_id}` : null,
+      anchorSongId: row.anchor_song_id || "",
+      anchorStartMs: Number(row.anchor_start_ms) || 0,
+      anchorEndMs: Number(row.anchor_end_ms) || 30000,
+      matchStrength: row.match_strength || "high",
+      voiceGender: row.voice_gender || "any",
+      voiceTone: row.voice_tone || "balanced",
+      voiceManner: row.voice_manner || "calm",
+      voiceSignature: row.voice_signature || "",
+      styleTags: safeJsonParse(row.style_tags_json, []),
+      instruments: safeJsonParse(row.instruments_json, []),
+      bedInstruments: safeJsonParse(row.bed_instruments_json, []),
+      fxFingerprint: safeJsonParse(row.fx_fingerprint_json, null),
+      language: row.language || "English",
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    });
+
+    if (pathname === "/api/artists" && request.method === "GET") {
+      if (!env.DB) return jsonResponse({ artists: [] });
+      await ensureAuthTables(env.DB);
+      const { results } = await env.DB.prepare(
+        "SELECT * FROM artist_personas ORDER BY updated_at DESC LIMIT 60"
+      ).all();
+      return jsonResponse({ artists: (results || []).map(serializeArtistRow) });
+    }
+
+    if (pathname === "/api/artists/draft-bio" && request.method === "POST") {
+      const input = await request.json().catch(() => ({}));
+      const hintName = String(input.name || "").trim().slice(0, 80);
+      const genre = String(input.genre || "atmospheric electronic / rock").trim().slice(0, 120);
+      const instruments = Array.isArray(input.instruments) ? input.instruments.slice(0, 8).join(", ") : "";
+      const voiceDesc = String(input.voiceDesc || "expressive lead vocal").trim().slice(0, 160);
+      const language = String(input.language || "English").trim().slice(0, 40);
+      const fallback = {
+        name: hintName || "Northern Signal",
+        tagline: `${genre} · ${voiceDesc}`,
+        background: `Born in a late-night analog studio, ${hintName || "Northern Signal"} pairs ${instruments || "layered synths and live percussion"} with ${voiceDesc} in ${language}.`,
+        voiceSignature: `${voiceDesc}, consistent close-mic studio presence, recognizable phrasing and emotional tone across every release`,
+      };
+      if (!env.AI) return jsonResponse(fallback);
+      try {
+        const raw = await runWorkersText(env, {
+          messages: [
+            {
+              role: "system",
+              content:
+                'You create original band/artist identities for an independent music studio app. Return ONLY valid JSON with keys: "name" (2-3 word original band/artist name, no real celebrity names), "tagline" (short 6-12 word sonic identity), "background" (2-3 atmospheric sentences about their origin, sound, and live room vibe), and "voiceSignature" (15-25 word production-grade vocal timbre & delivery lock description for consistent vocals across an album).',
+            },
+            {
+              role: "user",
+              content: `Preferred name: ${hintName || "invent one"}. Genre/mood: ${genre}. Instruments: ${instruments || "studio ensemble"}. Voice: ${voiceDesc}. Language: ${language}.`,
+            },
+          ],
+          maxTokens: 260,
+        });
+        const match = raw.match(/\{[\s\S]*\}/);
+        if (match) {
+          const parsed = JSON.parse(match[0]);
+          return jsonResponse({
+            name: String(parsed.name || fallback.name).trim().slice(0, 80),
+            tagline: String(parsed.tagline || fallback.tagline).trim().slice(0, 160),
+            background: String(parsed.background || fallback.background).trim().slice(0, 600),
+            voiceSignature: String(parsed.voiceSignature || fallback.voiceSignature).trim().slice(0, 260),
+          });
+        }
+      } catch {}
+      return jsonResponse(fallback);
+    }
+
+    if (pathname === "/api/artists" && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const user = await getSessionUser(request, env);
+      const input = await request.json().catch(() => ({}));
+      const name = String(input.name || "").trim().slice(0, 80);
+      if (!name) return jsonResponse({ error: "Artist or band name is required." }, 400);
+
+      const id = typeof input.id === "string" && input.id.trim() ? input.id.trim().slice(0, 64) : crypto.randomUUID();
+      const existing = await env.DB.prepare("SELECT * FROM artist_personas WHERE id = ?").bind(id).first();
+      const now = new Date().toISOString();
+      const createdAt = existing?.created_at || now;
+      const tagline = String(input.tagline || "").trim().slice(0, 180);
+      const background = String(input.background || "").trim().slice(0, 1200);
+      let thumbMediaId = input.thumbMediaId !== undefined ? (input.thumbMediaId || null) : (existing?.thumb_media_id || null);
+
+      if (!thumbMediaId && input.generateThumb !== false && env.AI) {
+        thumbMediaId = await generateTrackThumbnail(
+          env,
+          `${name} ${tagline || "indie studio band portrait"} editorial band press photography, moody warm studio lighting`,
+          `artist-${id.slice(0, 8)}.jpg`,
+          false,
+        );
+      }
+
+      const anchorMediaId = input.anchorMediaId !== undefined ? (input.anchorMediaId || null) : (existing?.anchor_media_id || null);
+      const anchorSongId = String(input.anchorSongId ?? existing?.anchor_song_id ?? "").trim().slice(0, 120);
+      const anchorStartMs = Math.max(0, Math.round(Number(input.anchorStartMs ?? existing?.anchor_start_ms ?? 0)));
+      const anchorEndMs = Math.max(anchorStartMs + 3000, Math.min(anchorStartMs + 30000, Math.round(Number(input.anchorEndMs ?? existing?.anchor_end_ms ?? 30000))));
+      const matchStrength = ["low", "medium", "high", "xhigh"].includes(input.matchStrength) ? input.matchStrength : (existing?.match_strength || "high");
+      const voiceGender = String(input.voiceGender || existing?.voice_gender || "any").trim().slice(0, 24);
+      const voiceTone = String(input.voiceTone || existing?.voice_tone || "balanced").trim().slice(0, 24);
+      const voiceManner = String(input.voiceManner || existing?.voice_manner || "calm").trim().slice(0, 24);
+      const voiceSignature = String(input.voiceSignature ?? existing?.voice_signature ?? "").trim().slice(0, 320);
+      const styleTags = Array.isArray(input.styleTags) ? input.styleTags.slice(0, 16) : safeJsonParse(existing?.style_tags_json, []);
+      const instruments = Array.isArray(input.instruments) ? input.instruments.slice(0, 16) : safeJsonParse(existing?.instruments_json, []);
+      const bedInstruments = Array.isArray(input.bedInstruments) ? input.bedInstruments.slice(0, 8) : safeJsonParse(existing?.bed_instruments_json, []);
+      const fxFingerprint = input.fxFingerprint !== undefined ? input.fxFingerprint : safeJsonParse(existing?.fx_fingerprint_json, null);
+      const language = String(input.language || existing?.language || "English").trim().slice(0, 40);
+
+      await env.DB.prepare(`
+        INSERT INTO artist_personas (
+          id, user_id, name, tagline, background, thumb_media_id,
+          anchor_media_id, anchor_song_id, anchor_start_ms, anchor_end_ms, match_strength,
+          voice_gender, voice_tone, voice_manner, voice_signature,
+          style_tags_json, instruments_json, bed_instruments_json, fx_fingerprint_json,
+          language, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          tagline = excluded.tagline,
+          background = excluded.background,
+          thumb_media_id = excluded.thumb_media_id,
+          anchor_media_id = excluded.anchor_media_id,
+          anchor_song_id = excluded.anchor_song_id,
+          anchor_start_ms = excluded.anchor_start_ms,
+          anchor_end_ms = excluded.anchor_end_ms,
+          match_strength = excluded.match_strength,
+          voice_gender = excluded.voice_gender,
+          voice_tone = excluded.voice_tone,
+          voice_manner = excluded.voice_manner,
+          voice_signature = excluded.voice_signature,
+          style_tags_json = excluded.style_tags_json,
+          instruments_json = excluded.instruments_json,
+          bed_instruments_json = excluded.bed_instruments_json,
+          fx_fingerprint_json = excluded.fx_fingerprint_json,
+          language = excluded.language,
+          updated_at = excluded.updated_at
+      `).bind(
+        id, user?.id || existing?.user_id || null, name, tagline, background, thumbMediaId,
+        anchorMediaId, anchorSongId, anchorStartMs, anchorEndMs, matchStrength,
+        voiceGender, voiceTone, voiceManner, voiceSignature,
+        JSON.stringify(styleTags), JSON.stringify(instruments), JSON.stringify(bedInstruments),
+        fxFingerprint ? JSON.stringify(fxFingerprint) : null,
+        language, createdAt, now,
+      ).run();
+
+      const saved = await env.DB.prepare("SELECT * FROM artist_personas WHERE id = ?").bind(id).first();
+      return jsonResponse({ artist: serializeArtistRow(saved) }, existing ? 200 : 201);
+    }
+
+    if (pathname.startsWith("/api/artists/") && pathname.endsWith("/thumb") && request.method === "POST") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const artistId = pathname.slice("/api/artists/".length, -"/thumb".length);
+      const existing = await env.DB.prepare("SELECT * FROM artist_personas WHERE id = ?").bind(artistId).first();
+      const ct = request.headers.get("content-type") || "";
+      let thumbMediaId = null;
+
+      if (ct.includes("multipart/form-data")) {
+        const form = await request.formData();
+        const file = form.get("file");
+        if (!(file instanceof File)) return jsonResponse({ error: "Image file is required." }, 400);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!bytes.byteLength || bytes.byteLength > 4 * 1024 * 1024) {
+          return jsonResponse({ error: "Image must be under 4 MB." }, 400);
+        }
+        const stored = await storeMediaBytes(env.DB, bytes, file.name || "artist-thumb.jpg", file.type || "image/jpeg");
+        thumbMediaId = stored.id;
+      } else {
+        const body = await request.json().catch(() => ({}));
+        const label = String(body.name || existing?.name || "Independent studio artist").trim();
+        const style = String(body.tagline || existing?.tagline || "atmospheric music band").trim();
+        thumbMediaId = await generateTrackThumbnail(
+          env,
+          `${label} — ${style}, editorial band press portrait photography, analog 35mm film grain`,
+          `artist-${artistId.slice(0, 8)}-${Date.now()}.jpg`,
+          true,
+        );
+      }
+
+      if (!thumbMediaId) return jsonResponse({ error: "Could not create artist portrait." }, 502);
+      if (existing) {
+        await env.DB.prepare("UPDATE artist_personas SET thumb_media_id = ?, updated_at = ? WHERE id = ?")
+          .bind(thumbMediaId, new Date().toISOString(), artistId)
+          .run();
+      }
+      return jsonResponse({ thumbMediaId, thumbUrl: `/api/media/${thumbMediaId}` });
+    }
+
+    if (pathname.startsWith("/api/artists/") && request.method === "DELETE") {
+      if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured." }, 503);
+      await ensureAuthTables(env.DB);
+      const artistId = pathname.slice("/api/artists/".length);
+      const existing = await env.DB.prepare("SELECT id FROM artist_personas WHERE id = ?").bind(artistId).first();
+      if (!existing) return jsonResponse({ error: "Artist persona not found." }, 404);
+      await env.DB.prepare("DELETE FROM artist_personas WHERE id = ?").bind(artistId).run();
+      return jsonResponse({ deleted: true, id: artistId });
     }
 
     if (pathname === "/api/compose/detect-lyrics-language" && request.method === "POST") {
@@ -3152,12 +3386,36 @@ export default {
             }
           }
 
-          const referenceSongId = typeof input.referenceSongId === "string" ? input.referenceSongId.trim().slice(0, 120) : "";
+          let referenceSongId = typeof input.referenceSongId === "string" ? input.referenceSongId.trim().slice(0, 120) : "";
+          const referenceMediaId = typeof input.referenceMediaId === "string" ? input.referenceMediaId.trim().slice(0, 120) : "";
           const refStrength = ["low", "medium", "high", "xhigh"].includes(input.referenceMatchStrength)
             ? input.referenceMatchStrength
             : "off";
           const refStartMs = Math.max(0, Math.round(Number(input.referenceStartMs) || 0));
           const refEndMs = Math.max(refStartMs + 3000, Math.min(refStartMs + 30000, Math.round(Number(input.referenceEndMs) || 30000)));
+
+          // Auto-hydrate Artist Persona anchor audio from D1 if referenceSongId is missing
+          if (!hasAudioRefChunks && !referenceSongId && referenceMediaId && refStrength !== "off" && env.DB) {
+            setStage("Loading artist anchor audio DNA…");
+            try {
+              const loaded = await loadMediaBytes(env.DB, referenceMediaId);
+              if (loaded?.bytes?.byteLength) {
+                const upForm = new FormData();
+                upForm.append("file", new Blob([loaded.bytes], { type: loaded.meta.mime_type || "audio/mpeg" }), loaded.meta.filename || "artist-anchor.mp3");
+                const upRes = await fetch(`${ELEVENLABS_ORIGIN}/music/upload`, {
+                  method: "POST",
+                  headers: { "xi-api-key": elevenKey },
+                  body: upForm,
+                });
+                if (upRes.ok) {
+                  const upData = await upRes.json().catch(() => ({}));
+                  referenceSongId = String(upData?.song_id || "").trim();
+                }
+              }
+            } catch {
+              referenceSongId = "";
+            }
+          }
 
           const baseMusicBody = {
             composition_plan: compositionPlan,

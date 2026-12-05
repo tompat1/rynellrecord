@@ -226,7 +226,11 @@ const studioState = {
   },
   lastAppliedStudyKey: "",
   referenceSongId: "",
+  referenceMediaId: "",
+  referenceStartMs: 0,
+  referenceEndMs: 30000,
   referenceMatchStrength: "high",
+  activeArtist: null,
   fxFingerprint: null,
   extractedStems: [],
   latestSongId: "",
@@ -1961,7 +1965,12 @@ function buildCompositionPrompt() {
     ? `${preserveList.slice(0, -1).join(", ")}, and ${preserveList[preserveList.length - 1]}`
     : (preserveList[0] || "the atmosphere, pacing, and instrumental character");
 
+  const artistIdentity = studioState.activeArtist
+    ? `Perform strictly as the recurring artist/band "${studioState.activeArtist.name}"${studioState.activeArtist.tagline ? ` (${studioState.activeArtist.tagline})` : ""}${studioState.activeArtist.voiceSignature ? `, keeping this exact signature vocal identity: ${studioState.activeArtist.voiceSignature}` : ""}.`
+    : "";
+
   return [
+    artistIdentity ? `ARTIST IDENTITY: ${artistIdentity}` : "",
     `SCENE: Create a wholly original ${genreLabel} composition extending the analyzed fragment, centered on this scene: ${theme}.`,
     `CLIP DNA: ${sourceEvidence}${planEvidence ? ` ${planEvidence}` : ""}`,
     `CARRY FORWARD: Carry forward ${preserveSummary}, building a clearly new motif rather than copying the source recording.`,
@@ -2336,12 +2345,19 @@ function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurat
   const bedCues = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments)
     ? studioState.bedInstruments
     : [];
+  const artistStyleCues = Array.isArray(studioState.activeArtist?.styleTags)
+    ? studioState.activeArtist.styleTags.slice(0, 6)
+    : [];
+  const artistVoiceSig = studioState.activeArtist?.voiceSignature
+    ? String(studioState.activeArtist.voiceSignature).trim()
+    : "";
 
   const totalSec = Math.max(3, Number(overrideDurationSec || section.duration) || 12);
   const totalMs = Math.round(totalSec * 1000);
   const baseStyles = new Set();
   if (tempoTag && section.role !== "slower") baseStyles.add(tempoTag);
   globalCues.forEach((cue) => baseStyles.add(cue));
+  artistStyleCues.forEach((cue) => baseStyles.add(cue));
   fxCues.forEach((cue) => baseStyles.add(cue));
   carryCues.forEach((cue) => baseStyles.add(cue));
   bedCues.forEach((inst) => baseStyles.add(inst));
@@ -2369,6 +2385,7 @@ function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurat
   if (!isSectionInstrumental) {
     baseStyles.add(`${lang} ${singer}`);
     baseStyles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
+    if (artistVoiceSig) baseStyles.add(artistVoiceSig);
     baseStyles.add("unhurried vocal phrasing with clear natural breathing room");
     if (hasVocal(prevSec)) baseStyles.add("2-second instrumental pause before vocals enter");
     if (hasVocal(nextSec)) baseStyles.add("clean vocal tail-off with 2-second instrumental breath before next section");
@@ -5297,9 +5314,12 @@ async function generateCloudTrack(provider = "elevenlabs") {
       inpaintSourceMediaId: surgicalInpaint && studioState.latestMediaId ? studioState.latestMediaId : undefined,
       sourceCompositionPlan: isEleven ? (previewCompositionPlan || studioState.compositionPlan) : null,
       referenceSongId: isEleven && !surgicalInpaint && studioState.referenceSongId ? studioState.referenceSongId : undefined,
+      referenceMediaId: isEleven && !surgicalInpaint && studioState.referenceMediaId ? studioState.referenceMediaId : undefined,
       referenceMatchStrength: isEleven && !surgicalInpaint ? (studioState.referenceMatchStrength || "high") : "off",
-      referenceStartMs: 0,
-      referenceEndMs: Math.max(3000, Math.min(30000, Math.round(((studioState.selectionEnd || 30) - (studioState.selectionStart || 0)) * 1000))),
+      referenceStartMs: studioState.activeArtist ? (Number(studioState.referenceStartMs) || 0) : 0,
+      referenceEndMs: studioState.activeArtist
+        ? Math.max(3000, Number(studioState.referenceEndMs) || 30000)
+        : Math.max(3000, Math.min(30000, Math.round(((studioState.selectionEnd || 30) - (studioState.selectionStart || 0)) * 1000))),
     }),
   });
   if (!response.ok) {

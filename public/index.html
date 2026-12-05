@@ -23,6 +23,7 @@
     <script src="studio.js" defer></script>
     <script src="studio-stage.js" defer></script>
     <script src="studio-compose-tools.js" defer></script>
+    <script src="studio-artists.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#mainWorkspace">Skip to workspace</a>
@@ -808,6 +809,30 @@
             </section>
 
             <form id="compositionForm" aria-labelledby="composition-title">
+              <section class="artist-roster-bar" id="artistRosterBar" aria-label="Active Artist or Band Persona">
+                <div class="artist-roster-identity">
+                  <div class="artist-roster-thumb-wrap" id="activeArtistThumbWrap" hidden>
+                    <img class="artist-roster-thumb" id="activeArtistThumb" src="" alt="Artist portrait" width="44" height="44" />
+                  </div>
+                  <div class="artist-roster-meta">
+                    <div class="artist-roster-title-row">
+                      <span class="micro-label">✦ Artist / Band Persona</span>
+                      <span class="artist-lock-pill" id="activeArtistLockPill" hidden>Voice &amp; Sound DNA Locked</span>
+                    </div>
+                    <strong id="activeArtistName">No artist selected — standalone track</strong>
+                    <span class="artist-roster-sub" id="activeArtistSummary">Save your current track’s voice, instruments &amp; FX as a reusable band to build an album in the same sound.</span>
+                  </div>
+                </div>
+                <div class="artist-roster-controls">
+                  <select id="activeArtistSelect" aria-label="Choose saved artist or band">
+                    <option value="">Standalone track (no band)</option>
+                  </select>
+                  <button class="field-action-button" id="editArtistButton" type="button" hidden>Edit</button>
+                  <button class="field-action-button" id="clearArtistButton" type="button" hidden>Clear</button>
+                  <button class="field-action-button is-accent" id="openCreateArtistButton" type="button">+ Save as Artist / Band</button>
+                </div>
+              </section>
+
               <div class="compose-grid">
                 <div class="compose-card">
                   <div class="compose-card-head">
@@ -1451,6 +1476,7 @@
                   <div class="generated-actions">
                     <a class="download-button" id="downloadGenerated" href="#" download="rynell-new-composition.mp3">Download new track</a>
                     <button class="secondary-action" id="saveGeneratedToLibraryButton" type="button">Save to library</button>
+                    <button class="secondary-action" id="saveTakeAsArtistButton" type="button" title="Lock this track’s voice, band instruments, FX &amp; chorus DNA as a reusable Artist / Band">✦ Save as Artist / Band</button>
                   </div>
                 </div>
               </section>
@@ -2344,6 +2370,86 @@
         </div>
       </div>
     </div>
+
+    <dialog class="merch-bag-dialog artist-studio-dialog" id="artistStudioDialog" aria-labelledby="artistModalTitle">
+      <div class="bag-drawer artist-studio-drawer">
+        <div class="bag-head">
+          <div>
+            <span class="eyebrow">Recorder · Artist &amp; Band Persona</span>
+            <h2 id="artistModalTitle">Create Artist / Band</h2>
+          </div>
+          <button class="field-action-button" id="closeArtistModalButton" type="button" aria-label="Close artist studio">Close ✕</button>
+        </div>
+
+        <div class="artist-modal-body">
+          <div class="artist-modal-portrait-col">
+            <div class="artist-modal-thumb-frame">
+              <img id="artistModalThumb" src="" alt="Artist portrait preview" hidden />
+              <span class="artist-modal-thumb-placeholder" id="artistModalThumbPlaceholder">✦ Band Portrait</span>
+            </div>
+            <div class="artist-modal-thumb-actions">
+              <button class="field-action-button is-accent" id="artistGenThumbButton" type="button">✦ AI Portrait</button>
+              <button class="field-action-button" id="artistUploadThumbButton" type="button">Upload photo</button>
+              <input id="artistThumbFileInput" type="file" accept="image/*" hidden />
+            </div>
+            <div class="artist-dna-summary-box" id="artistDnaSummaryBox">
+              <span class="micro-label">Locked Sonic DNA</span>
+              <p id="artistDnaSummaryText">Captures your active audio anchor, instruments, full-track layer, and Deep FX fingerprint.</p>
+            </div>
+          </div>
+
+          <div class="artist-modal-fields-col">
+            <div class="field-head">
+              <label for="artistNameInput">Artist or Band Name</label>
+              <button class="field-action-button is-accent" id="artistDraftIdentityButton" type="button" title="Draft a cohesive artist name, tagline, background, and vocal signature with AI">✦ AI Draft Identity</button>
+            </div>
+            <input id="artistNameInput" type="text" maxlength="80" placeholder="e.g. Northern Ember, The Harbor Wire…" autocomplete="off" />
+
+            <label class="field-label" for="artistTaglineInput">
+              <span>Sonic tagline / genre identity</span>
+              <input id="artistTaglineInput" type="text" maxlength="160" placeholder="e.g. Dark Nordic post-punk with baritone vocals &amp; analog synths" autocomplete="off" />
+            </label>
+
+            <label class="field-label" for="artistBackgroundInput">
+              <span>Artist background &amp; story</span>
+              <textarea id="artistBackgroundInput" rows="3" maxlength="1200" placeholder="Origin story, influences, era, live room vibe…"></textarea>
+            </label>
+
+            <label class="field-label" for="artistVoiceSignatureInput">
+              <span>Locked vocal signature (timbre, phrasing &amp; manner)</span>
+              <textarea id="artistVoiceSignatureInput" rows="2" maxlength="320" placeholder="e.g. Gritty baritone male vocal, close-mic intimacy, emotional rasp on choruses, unhurried phrasing…"></textarea>
+            </label>
+
+            <div class="artist-anchor-grid">
+              <label class="field-label" for="artistAnchorStartInput">
+                <span>Anchor chorus start (s)</span>
+                <input id="artistAnchorStartInput" type="number" min="0" max="570" step="1" value="20" />
+              </label>
+              <label class="field-label" for="artistAnchorEndInput">
+                <span>Anchor chorus end (s)</span>
+                <input id="artistAnchorEndInput" type="number" min="5" max="600" step="1" value="50" />
+              </label>
+              <label class="field-label" for="artistMatchStrengthSelect">
+                <span>DNA Lock Strength</span>
+                <select id="artistMatchStrengthSelect">
+                  <option value="high" selected>Faithful (same band, fresh songs)</option>
+                  <option value="xhigh">Exact DNA (tightest voice &amp; mix lock)</option>
+                  <option value="medium">Balanced (looser evolution)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="artist-modal-footer">
+          <button class="field-action-button is-danger" id="deleteArtistButton" type="button" hidden>Delete artist</button>
+          <div class="artist-modal-footer-right">
+            <button class="field-action-button" id="cancelArtistButton" type="button">Cancel</button>
+            <button class="generate-button artist-save-btn" id="saveArtistButton" type="button">Save &amp; Lock Artist →</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   </body>
