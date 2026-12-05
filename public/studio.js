@@ -2697,6 +2697,103 @@ function buildSurgicalInpaintingPlan() {
   };
 }
 
+const ROOM_OR_FX_RE = /\b(reverb|delay|echo|room|tape|vinyl|crackle|saturation|filter|sidechain|compression|shimmer|plate|hall)\b/i;
+const ELECTRONIC_ONLY_FX_RE = /\b(sidechain|lo-?fi|high-?cut|glitch|gated|bitcrush|808|sub-?bass|synth|modular|arpeggio|edm|club)\b/i;
+
+function isRoomOrFxCue(text) {
+  return ROOM_OR_FX_RE.test(String(text || ""));
+}
+
+function classifyInstrumentRole(text) {
+  const s = String(text || "").toLowerCase();
+  if (ROOM_OR_FX_RE.test(s) && !/\b(bass|drum|piano|guitar|trumpet|sax|fiddle|violin|cello|synth|organ)\b/.test(s)) {
+    return "fx";
+  }
+  if (/\b(bass|contrabass|double bass|upright|808|sub|drum|drums|brushed|kick|snare|percussion|cymbal|kit)\b/.test(s)) {
+    return "foundation";
+  }
+  if (/\b(trumpet|sax|saxophone|fiddle|violin|flute|whistle|horn|trombone|clarinet|oboe|solo|lead|nyckelharpa)\b/.test(s)) {
+    return "spotlight";
+  }
+  return "harmony";
+}
+
+function balanceEnsembleAcrossBlocks({ silent = false } = {}) {
+  if (!studioState.sections.length) return;
+  const chosen = selectedInstruments();
+  if (!chosen.length) {
+    if (!silent) studioToast("Select at least 2 instruments in Main instruments & effects first.");
+    return;
+  }
+  const bedSet = new Set(
+    studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments)
+      ? studioState.bedInstruments.map((i) => normalizeChipKey(i))
+      : [],
+  );
+
+  const foundation = [];
+  const harmony = [];
+  const spotlight = [];
+  const fx = [];
+  chosen.forEach((inst) => {
+    const role = classifyInstrumentRole(inst);
+    if (role === "fx") fx.push(inst);
+    else if (role === "foundation") foundation.push(inst);
+    else if (role === "spotlight") spotlight.push(inst);
+    else harmony.push(inst);
+  });
+  const roomCue = fx[0] ? [fx[0]] : [];
+  const nonBed = (list) => list.filter((i) => !bedSet.has(normalizeChipKey(i)));
+  const maxPerBlock = bedSet.size >= 2 ? 2 : (bedSet.size === 1 ? 3 : 4);
+
+  let soloCursor = 0;
+  studioState.sections.forEach((sec) => {
+    const pick = [];
+    const addUnique = (arr, limit = maxPerBlock) => {
+      for (const item of arr) {
+        if (pick.length >= limit) break;
+        if (!pick.includes(item)) pick.push(item);
+      }
+    };
+
+    if (sec.role === "breath") {
+      addUnique(nonBed(harmony), 1);
+      if (!pick.length) addUnique(nonBed(foundation), 1);
+    } else if (sec.role === "intro" || sec.role === "outro") {
+      addUnique(nonBed(harmony), 1);
+      addUnique(nonBed(foundation), Math.min(2, maxPerBlock));
+    } else if (sec.role === "verse" || sec.role === "slower" || sec.role === "breakdown") {
+      // Rhythm core + comping — keeps clear space for lead vocals
+      addUnique(nonBed(foundation), Math.min(2, maxPerBlock));
+      addUnique(nonBed(harmony), Math.min(3, maxPerBlock));
+      if (pick.length < 2) addUnique(nonBed(spotlight), Math.min(2, maxPerBlock));
+    } else if (sec.role === "solo") {
+      // Rhythm core + 1 rotating spotlight soloist
+      addUnique(nonBed(foundation), Math.min(2, maxPerBlock));
+      const spotPool = nonBed(spotlight);
+      if (spotPool.length) {
+        addUnique([spotPool[soloCursor % spotPool.length]], maxPerBlock);
+        soloCursor += 1;
+      }
+      addUnique(nonBed(harmony), maxPerBlock);
+    } else {
+      // Chorus / Build-up / Peak: full focused quartet (foundation + harmony + 1 spotlight)
+      addUnique(nonBed(foundation), Math.min(2, maxPerBlock));
+      addUnique(nonBed(harmony), Math.min(3, maxPerBlock));
+      addUnique(nonBed(spotlight), maxPerBlock);
+    }
+
+    if (!pick.length) addUnique(chosen, Math.min(3, maxPerBlock));
+    sec.instruments = [...pick, ...roomCue];
+  });
+
+  renderArrangementSuite();
+  updatePromptPreview();
+  if (!silent) {
+    studioToast("Balanced ensemble across all blocks (2–4 focused instruments per block so every part plays clearly).");
+  }
+}
+
 function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurationSec = null) {
   const analysis = studioState.localAnalysis;
   const profile = studioState.studyProfile;
@@ -2705,16 +2802,26 @@ function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurat
   const lang = studio.language.value.trim() || "English";
   const activeBpm = getActiveTrackBpm();
   const tempoTag = `${activeBpm} BPM`;
-  const globalCues = (profile?.analyzedTags || [])
-    .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag))
-    .slice(0, 4);
-  const fxCues = (studioState.fxFingerprint?.fxTags || []).slice(0, 5);
-  const carryCues = getSelectedPreserveModes();
+  const isAcousticGenre = ["jazz", "folk", "cinematic"].includes(profile?.family)
+    || /\b(jazz|acoustic|folk|classical|orchestral|ballad|standard)\b/i.test(
+      `${profile?.genreLabel || ""} ${(profile?.analyzedTags || []).join(" ")}`,
+    );
+
+  // Core genre tags (max 2, avoiding duplicate instrument clutter)
+  const genreCues = (profile?.analyzedTags || [])
+    .filter((tag) => !VOCAL_TAG_PATTERNS.instrumental.test(tag) && !isRoomOrFxCue(tag))
+    .slice(0, 2);
+
+  // Compatible room/production cues only (strip conflicting electronic FX from acoustic/jazz/folk)
+  const fxCues = (studioState.fxFingerprint?.fxTags || [])
+    .filter((tag) => !(isAcousticGenre && ELECTRONIC_ONLY_FX_RE.test(tag)))
+    .slice(0, 2);
+
   const bedCues = studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments)
     ? studioState.bedInstruments
     : [];
   const artistStyleCues = Array.isArray(studioState.activeArtist?.styleTags)
-    ? studioState.activeArtist.styleTags.slice(0, 6)
+    ? studioState.activeArtist.styleTags.slice(0, 3)
     : [];
   const artistVoiceSig = studioState.activeArtist?.voiceSignature
     ? String(studioState.activeArtist.voiceSignature).trim()
@@ -2723,14 +2830,29 @@ function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurat
   const totalSec = Math.max(3, Number(overrideDurationSec || section.duration) || 12);
   const totalMs = Math.round(totalSec * 1000);
   const baseStyles = new Set();
+
+  // 1. Genre & Tempo anchor
+  genreCues.forEach((cue) => baseStyles.add(cue));
   if (tempoTag && section.role !== "slower") baseStyles.add(tempoTag);
-  globalCues.forEach((cue) => baseStyles.add(cue));
   artistStyleCues.forEach((cue) => baseStyles.add(cue));
-  fxCues.forEach((cue) => baseStyles.add(cue));
-  carryCues.forEach((cue) => baseStyles.add(cue));
-  bedCues.forEach((inst) => baseStyles.add(inst));
-  section.instruments.forEach((instrument) => baseStyles.add(instrument));
-  if (section.carryForward) baseStyles.add(section.carryForward);
+
+  // 2. Deduplicated focused ensemble (band instruments first, max 1 room/reverb cue)
+  const seenInstKeys = new Set();
+  const bandInstruments = [];
+  const roomCues = [];
+  [...bedCues, ...section.instruments].forEach((inst) => {
+    const clean = String(inst || "").trim();
+    if (!clean) return;
+    const key = normalizeChipKey(clean);
+    if (!key || seenInstKeys.has(key)) return;
+    seenInstKeys.add(key);
+    if (isRoomOrFxCue(clean) && classifyInstrumentRole(clean) === "fx") {
+      if (roomCues.length < 1) roomCues.push(clean);
+    } else {
+      bandInstruments.push(clean);
+    }
+  });
+  bandInstruments.slice(0, 5).forEach((inst) => baseStyles.add(inst));
 
   const isSectionInstrumental = isInstrumental
     || section.role === "solo"
@@ -2750,17 +2872,22 @@ function buildChunksForSection(section, idx, extraChunkBudget = 0, overrideDurat
     && (sec.lyrics || "").trim()
   );
 
+  // 3. Concise vocal direction (2-3 crisp cues instead of 6 verbose sentences)
   if (!isSectionInstrumental) {
     baseStyles.add(`${lang} ${singer}`);
     baseStyles.add(vocalDirectionPhrase(section.vocalDirection || studioState.defaultVocalDirection));
     if (artistVoiceSig) baseStyles.add(artistVoiceSig);
-    baseStyles.add("unhurried vocal phrasing with clear natural breathing room");
-    if (hasVocal(prevSec)) baseStyles.add("2-second instrumental pause before vocals enter");
-    if (hasVocal(nextSec)) baseStyles.add("clean vocal tail-off with 2-second instrumental breath before next section");
+    if (hasVocal(prevSec) || hasVocal(nextSec)) {
+      baseStyles.add("natural breathing room between vocal phrases");
+    }
   } else if (section.role === "breath") {
     baseStyles.add("strictly instrumental");
   }
-  section.positiveStyles.forEach((tag) => baseStyles.add(tag));
+
+  // 4. Section energy + compatible room/production cues (compact budget so ElevenLabs honors every instrument)
+  section.positiveStyles.slice(0, 3).forEach((tag) => baseStyles.add(tag));
+  roomCues.forEach((cue) => baseStyles.add(cue));
+  fxCues.forEach((cue) => baseStyles.add(cue));
 
   const negative = new Set(section.negativeStyles);
   if (isSectionInstrumental) {
@@ -2946,13 +3073,27 @@ function renderSectionInspector() {
   studio.duplicateSectionButton.disabled = studioState.sections.length >= MAX_SECTIONS || totalArrangementSeconds() + section.duration > MAX_SONG_SECONDS;
   studio.removeSectionButton.disabled = studioState.sections.length <= 1;
 
+  const bedActiveKeys = new Set(
+    studioState.bedLayerEnabled && Array.isArray(studioState.bedInstruments)
+      ? studioState.bedInstruments.map((i) => normalizeChipKey(i))
+      : [],
+  );
+
   studio.sectionInstrumentChips.replaceChildren(...studioState.availableInstruments.map(({ label, value }) => {
     const chip = document.createElement("button");
     chip.type = "button";
     const active = section.instruments.includes(value);
-    chip.className = `instrument-chip${active ? " is-active" : ""}`;
+    const inBed = bedActiveKeys.has(normalizeChipKey(value)) || bedActiveKeys.has(normalizeChipKey(label));
+    chip.className = `instrument-chip${active ? " is-active" : ""}${inBed ? " is-in-bed" : ""}`;
     chip.setAttribute("aria-pressed", String(active));
     chip.textContent = label;
+    if (inBed) {
+      const layerTag = document.createElement("span");
+      layerTag.className = "instrument-chip-layer-tag";
+      layerTag.textContent = "Layer";
+      layerTag.title = "Already running continuously in the Full-Track Layer";
+      chip.append(layerTag);
+    }
     chip.addEventListener("click", () => {
       if (section.instruments.includes(value)) {
         section.instruments = section.instruments.filter((item) => item !== value);
@@ -2964,6 +3105,26 @@ function renderSectionInspector() {
     });
     return chip;
   }));
+
+  const densityBadge = document.querySelector("#sectionInstrumentDensityBadge");
+  if (densityBadge) {
+    const combinedBand = new Set();
+    [...(studioState.bedLayerEnabled ? (studioState.bedInstruments || []) : []), ...section.instruments].forEach((inst) => {
+      if (classifyInstrumentRole(inst) !== "fx") combinedBand.add(normalizeChipKey(inst));
+    });
+    const count = combinedBand.size;
+    densityBadge.classList.remove("is-optimal", "is-full", "is-crowded");
+    if (count <= 4) {
+      densityBadge.classList.add("is-optimal");
+      densityBadge.textContent = `${count} active · Optimal clarity`;
+    } else if (count === 5) {
+      densityBadge.classList.add("is-full");
+      densityBadge.textContent = `${count} active · Full band`;
+    } else {
+      densityBadge.classList.add("is-crowded");
+      densityBadge.textContent = `${count} active · Crowded — try ✦ Balance ensemble`;
+    }
+  }
 
   renderTagChips(studio.sectionPositiveTags, section.positiveStyles, false, (tagIndex) => {
     section.positiveStyles.splice(tagIndex, 1);
@@ -7293,6 +7454,9 @@ studio.duration.addEventListener("input", () => {
   doubleBtn?.addEventListener("click", () => setTrackBpm(Math.round(getActiveTrackBpm() * 2)));
   setTrackBpm(getActiveTrackBpm(), { updateBrief: false });
 })();
+document.querySelector("#balanceEnsembleButton")?.addEventListener("click", () => {
+  balanceEnsembleAcrossBlocks({ silent: false });
+});
 studio.buildArrangementButton.addEventListener("click", () => {
   document.querySelectorAll(".track-row").forEach(bindTrackRowPlayback);
   if (studioState.studyProfile) {

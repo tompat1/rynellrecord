@@ -1168,6 +1168,7 @@
                         <span id="arrangementCount">5 sections · max 10:00</span>
                       </div>
                       <div class="arrangement-header-actions">
+                        <button class="field-action-button" id="balanceEnsembleButton" type="button" title="Distribute selected instruments cleanly across blocks (2–4 per block) so every part plays clearly">✦ Balance ensemble</button>
                         <button class="field-action-button is-quiet" id="buildArrangementButton" type="button" title="Reset timeline to a fresh default block layout">Reset blocks</button>
                       </div>
                     </div>
@@ -1320,7 +1321,10 @@
                     </div>
 
                     <div class="inspector-instruments">
-                      <span class="micro-label">Instruments active in this block</span>
+                      <div class="inspector-instruments-head">
+                        <span class="micro-label">Instruments active in this block</span>
+                        <span class="instrument-density-badge" id="sectionInstrumentDensityBadge"></span>
+                      </div>
                       <div class="inspector-instrument-chips" id="sectionInstrumentChips"></div>
                     </div>
 
