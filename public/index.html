@@ -464,12 +464,20 @@
                     Play fragment
                   </button>
                   <span id="selectionReadout">Select between 3 and 30 seconds.</span>
-                  <button class="secondary-action" id="studyScanInstrumentButton" type="button" disabled title="Scan this fragment as a synth, bass, or effect base for Compose">
-                    ✦ Scan as instrument
-                  </button>
-                  <button class="secondary-action" id="extractStemsButton" type="button" disabled title="Split this fragment into 6 real isolated stems: Synths & FX, Bass, Drums, Vocals, Guitar, Piano">
-                    ✦ Extract 6 stems
-                  </button>
+                  <div class="stems-action-wrap">
+                    <button class="secondary-action" id="extractStemsButton" type="button" disabled aria-describedby="extractStemsTip">
+                      ✦ Extract 6 stems
+                    </button>
+                    <div class="stems-info-popover" id="extractStemsTip" role="tooltip">
+                      <strong>When to use ✦ Extract 6 stems</strong>
+                      <p>Splits your clip into 6 real audio files: <em>Vocals, Drums, Bass, Guitar, Piano &amp; Synths/FX</em>.</p>
+                      <ul>
+                        <li><strong>Solo &amp; download</strong> an isolated vocal, bassline, or drum groove.</li>
+                        <li><strong>Scan one clean instrument</strong> into Compose without the rest of the mix bleeding in.</li>
+                      </ul>
+                      <span class="stems-info-foot">Uses ElevenLabs stem credits · Use <strong>Analyze fragment →</strong> for normal song study.</span>
+                    </div>
+                  </div>
                   <button class="primary-action" id="analyzeSelectionButton" type="button" disabled>
                     Analyze fragment →
                   </button>
@@ -525,8 +533,8 @@
                 <div class="stems-drawer-card" id="stemsDrawerCard" hidden>
                   <div class="stems-drawer-head">
                     <div>
-                      <span class="micro-label">✦ 6 Isolated Stems</span>
-                      <p class="stems-drawer-note">Real separated audio from your clip — audition, download, or scan any stem (like Synths &amp; Sound FX) straight into Compose.</p>
+                      <span class="micro-label">✦ 6 Isolated Stems · ElevenLabs Six-Stem Separation</span>
+                      <p class="stems-drawer-note">Separated into 6 real playable tracks — solo any layer, download it as WAV/MP3, or scan one clean stem (like isolated Bass or Synths) into Compose without drums or vocals bleeding in.</p>
                     </div>
                   </div>
                   <div class="stems-list" id="stemsList"></div>

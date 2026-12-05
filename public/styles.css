@@ -8028,3 +8028,60 @@ a.origin-dna-chip:hover {
   background: rgba(109, 40, 217, 0.08);
   border-color: rgba(109, 40, 217, 0.3);
 }
+
+/* Study ✦ Extract 6 Stems Use-Case Popover */
+.stems-action-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.stems-info-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 80;
+  width: min(330px, calc(100vw - 48px));
+  padding: 13px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+  color: var(--ink);
+  font: 400 12px/1.45 var(--font-ui);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms ease;
+}
+.stems-action-wrap:hover .stems-info-popover,
+.stems-action-wrap:focus-within .stems-info-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.stems-info-popover strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.stems-info-popover p {
+  margin: 0;
+  color: var(--muted);
+}
+.stems-info-popover ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink);
+}
+.stems-info-foot {
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font: 500 11px/1.35 var(--font-mono);
+}
