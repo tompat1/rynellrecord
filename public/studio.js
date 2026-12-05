@@ -1414,13 +1414,31 @@ function renderInstrumentGrid(items, checkedValues = null) {
     input.value = value;
     input.checked = checkedSet.has(value);
     const span = document.createElement("span");
-    span.textContent = label;
+    span.className = "instrument-chip-body";
+    const textSpan = document.createElement("span");
+    textSpan.className = "instrument-chip-text";
+    textSpan.textContent = label;
+    const slug = `inst-${normalizeChipKey(label || value).replace(/\s+/g, "-").slice(0, 48) || "sound"}`;
+    const previewBtn = document.createElement("button");
+    previewBtn.type = "button";
+    previewBtn.className = "instrument-preview-btn";
+    previewBtn.dataset.previewSlug = slug;
+    previewBtn.title = `Preview 6s studio audition of ${label} (Shift+Click to re-render)`;
+    previewBtn.setAttribute("aria-label", `Preview ${label}`);
+    previewBtn.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.1 10 6 3 9.9Z" fill="currentColor"/></svg>';
+    previewBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      window.playVaultPreviewItem?.({ slug, label, value }, { force: event.shiftKey });
+    });
+    span.append(textSpan, previewBtn);
     wrapper.append(input, span);
     return wrapper;
   }));
 
   const emptyHint = document.querySelector("#instrumentEmptyHint");
   if (emptyHint) emptyHint.hidden = studioState.availableInstruments.length > 0;
+  window.syncMainInstrumentPreviewButtons?.();
   renderSectionInspector();
   window.syncTimelinePlayheadUi?.();
 }

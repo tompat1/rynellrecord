@@ -1713,8 +1713,29 @@ function initSynthVault() {
   const refreshSynthVaultUi = () => {
     renderVaultInto(composeContainer, "compose");
     renderVaultInto(bedContainer, "bed");
+    window.syncMainInstrumentPreviewButtons?.();
   };
   window.refreshSynthVaultUi = refreshSynthVaultUi;
+
+  const PLAY_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.1 10 6 3 9.9Z" fill="currentColor"/></svg>';
+  const PAUSE_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.6" y="2.2" width="2.4" height="7.6" rx="0.6" fill="currentColor"/><rect x="7" y="2.2" width="2.4" height="7.6" rx="0.6" fill="currentColor"/></svg>';
+
+  const syncMainInstrumentPreviewButtons = () => {
+    const buttons = document.querySelectorAll("#instrumentGrid .instrument-preview-btn[data-preview-slug]");
+    buttons.forEach((btn) => {
+      const slug = btn.dataset.previewSlug || "";
+      const isPlaying = playingVaultSlug === slug;
+      const isRendering = renderingVaultSlug === slug;
+      const isCached = Boolean(vaultPreviewMap[slug]?.url);
+      btn.classList.toggle("is-playing", isPlaying);
+      btn.classList.toggle("is-loading", isRendering);
+      btn.classList.toggle("is-ready", isCached);
+      btn.innerHTML = isPlaying ? PAUSE_SVG : PLAY_SVG;
+      btn.setAttribute("aria-pressed", String(isPlaying));
+    });
+  };
+  window.syncMainInstrumentPreviewButtons = syncMainInstrumentPreviewButtons;
+  window.playVaultPreviewItem = playVaultPreview;
 
   const loadVaultPreviews = async () => {
     try {
@@ -1724,12 +1745,18 @@ function initSynthVault() {
       if (payload?.previews && typeof payload.previews === "object") {
         vaultPreviewMap = payload.previews;
         refreshSynthVaultUi();
+        syncMainInstrumentPreviewButtons();
       }
     } catch {}
   };
 
-  studio.instrumentGrid?.addEventListener("change", refreshSynthVaultUi);
-  refreshSynthVaultUi();
+  const origRefreshVault = refreshSynthVaultUi;
+  const wrappedRefreshVault = () => {
+    origRefreshVault();
+    syncMainInstrumentPreviewButtons();
+  };
+  studio.instrumentGrid?.addEventListener("change", wrappedRefreshVault);
+  wrappedRefreshVault();
   loadVaultPreviews();
 }
 
