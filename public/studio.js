@@ -572,9 +572,22 @@ function getAudioContext() {
 }
 
 function stopSelectionPreview() {
-  if (!studioState.playingSource) return;
-  try { studioState.playingSource.stop(); } catch { /* It already ended. */ }
-  studioState.playingSource = null;
+  if (studioState.playingPreviewAudio) {
+    try {
+      studioState.playingPreviewAudio.pause();
+      studioState.playingPreviewAudio.removeAttribute("src");
+      studioState.playingPreviewAudio.load();
+    } catch { /* ignore */ }
+    studioState.playingPreviewAudio = null;
+  }
+  if (studioState.playingPreviewUrl) {
+    try { URL.revokeObjectURL(studioState.playingPreviewUrl); } catch { /* ignore */ }
+    studioState.playingPreviewUrl = null;
+  }
+  if (studioState.playingSource) {
+    try { studioState.playingSource.stop(); } catch { /* It already ended. */ }
+    studioState.playingSource = null;
+  }
   studio.preview.innerHTML = '<span class="play-triangle" aria-hidden="true"></span> Hear selection';
 }
 
@@ -7077,19 +7090,52 @@ studio.end.addEventListener("input", () => {
 });
 
 studio.preview.addEventListener("click", async () => {
-  if (studioState.playingSource) {
+  if (studioState.playingPreviewAudio || studioState.playingSource) {
     stopSelectionPreview();
     return;
   }
-  const context = getAudioContext();
-  if (context.state === "suspended") await context.resume();
-  const source = context.createBufferSource();
-  source.buffer = studioState.audioBuffer;
-  source.connect(context.destination);
-  source.addEventListener("ended", stopSelectionPreview, { once: true });
-  source.start(0, studioState.selectionStart, studioState.selectionEnd - studioState.selectionStart);
-  studioState.playingSource = source;
-  studio.preview.textContent = "Stop listening";
+  if (!studioState.audioBuffer) return;
+
+  // Pause shared library deck if active so the marked clip is clearly heard
+  try {
+    studio.libraryMasterPlayer?.pause?.();
+    studio.libraryDeckB?.pause?.();
+  } catch { /* ignore */ }
+
+  // Primary: native HTML5 <audio> on the exact WAV slice (reliable in Safari & routes to AirPlay/speakers)
+  try {
+    const wavBlob = audioSelectionToWav();
+    const previewUrl = URL.createObjectURL(wavBlob);
+    const audioEl = new Audio();
+    audioEl.preload = "auto";
+    audioEl.src = previewUrl;
+    audioEl.addEventListener("ended", stopSelectionPreview, { once: true });
+    audioEl.addEventListener("error", () => stopSelectionPreview(), { once: true });
+    studioState.playingPreviewAudio = audioEl;
+    studioState.playingPreviewUrl = previewUrl;
+    studio.preview.textContent = "Stop listening";
+    await audioEl.play();
+    return;
+  } catch {
+    stopSelectionPreview();
+  }
+
+  // Fallback: WebAudio AudioContext (handling both "suspended" and Safari's "interrupted" state)
+  try {
+    const context = getAudioContext();
+    if (context.state !== "running") await context.resume();
+    const source = context.createBufferSource();
+    source.buffer = studioState.audioBuffer;
+    source.connect(context.destination);
+    source.addEventListener("ended", stopSelectionPreview, { once: true });
+    const dur = Math.max(0.05, studioState.selectionEnd - studioState.selectionStart);
+    source.start(0, studioState.selectionStart, dur);
+    studioState.playingSource = source;
+    studio.preview.textContent = "Stop listening";
+  } catch (err) {
+    stopSelectionPreview();
+    studioToast(`Could not play selection: ${err?.message || "audio output blocked"}`);
+  }
 });
 
 studio.analyze.addEventListener("click", analyzeSelection);
