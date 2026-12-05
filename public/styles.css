@@ -7124,13 +7124,16 @@ body.is-drag-deleting * {
 /* Lyrics Directive Orange Highlight Backdrop & Autocomplete Menu */
 .lyrics-editor-wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   border-radius: var(--radius-control);
   background: var(--canvas);
 }
 .lyrics-highlight-backdrop {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   margin: 0;
   overflow: hidden;
   pointer-events: none;
@@ -7145,6 +7148,10 @@ body.is-drag-deleting * {
 }
 .lyrics-editor-wrap textarea.has-directive-overlay {
   position: relative;
+  display: block;
+  width: 100%;
+  flex: 1 1 auto;
+  box-sizing: border-box;
   z-index: 2;
   background: transparent !important;
   color: transparent !important;
@@ -7163,16 +7170,15 @@ body.is-drag-deleting * {
 .lyric-hl-directive {
   color: var(--accent);
   background: rgba(255, 116, 46, 0.16);
-  border-radius: 4px;
-  font-weight: 700;
+  border-radius: 3px;
 }
 .lyric-hl-emphasis {
   color: var(--accent);
-  font-weight: 700;
+  background: rgba(255, 116, 46, 0.1);
+  border-radius: 3px;
 }
 .lyric-hl-section {
   color: var(--teal);
-  font-weight: 600;
 }
 .lyric-autocomplete-menu {
   position: absolute;

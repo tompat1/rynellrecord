@@ -2772,21 +2772,43 @@ function initLyricsDirectiveEditor() {
 
     const syncTypography = () => {
       const cs = window.getComputedStyle(textarea);
-      backdrop.style.font = cs.font;
       backdrop.style.fontFamily = cs.fontFamily;
       backdrop.style.fontSize = cs.fontSize;
       backdrop.style.fontWeight = cs.fontWeight;
+      backdrop.style.fontStyle = cs.fontStyle;
       backdrop.style.lineHeight = cs.lineHeight;
       backdrop.style.letterSpacing = cs.letterSpacing;
-      backdrop.style.padding = cs.padding;
+      backdrop.style.wordSpacing = cs.wordSpacing;
+      backdrop.style.tabSize = cs.tabSize;
+      backdrop.style.paddingTop = cs.paddingTop;
+      backdrop.style.paddingRight = cs.paddingRight;
+      backdrop.style.paddingBottom = cs.paddingBottom;
+      backdrop.style.paddingLeft = cs.paddingLeft;
+      backdrop.style.borderWidth = cs.borderWidth;
       backdrop.style.borderRadius = cs.borderRadius;
+      if (textarea.offsetWidth > 0 && textarea.offsetHeight > 0) {
+        backdrop.style.width = `${textarea.offsetWidth}px`;
+        backdrop.style.height = `${textarea.offsetHeight}px`;
+      }
+      backdrop.scrollTop = textarea.scrollTop;
+      backdrop.scrollLeft = textarea.scrollLeft;
     };
 
     const syncBackdrop = () => {
+      if (textarea.offsetWidth > 0 && textarea.offsetHeight > 0) {
+        if (backdrop.style.width !== `${textarea.offsetWidth}px` || backdrop.style.height !== `${textarea.offsetHeight}px`) {
+          syncTypography();
+        }
+      }
       backdrop.innerHTML = highlightLyricsHtml(textarea.value);
       backdrop.scrollTop = textarea.scrollTop;
       backdrop.scrollLeft = textarea.scrollLeft;
     };
+
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => syncTypography());
+      ro.observe(textarea);
+    }
 
     // Intercept programmatic textarea.value = ... so highlights always stay in sync
     const protoDesc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
@@ -2979,21 +3001,43 @@ function initLyricsDirectiveEditor() {
 
     const syncBriefTypography = () => {
       const cs = window.getComputedStyle(briefEl);
-      backdrop.style.font = cs.font;
       backdrop.style.fontFamily = cs.fontFamily;
       backdrop.style.fontSize = cs.fontSize;
       backdrop.style.fontWeight = cs.fontWeight;
+      backdrop.style.fontStyle = cs.fontStyle;
       backdrop.style.lineHeight = cs.lineHeight;
       backdrop.style.letterSpacing = cs.letterSpacing;
-      backdrop.style.padding = cs.padding;
+      backdrop.style.wordSpacing = cs.wordSpacing;
+      backdrop.style.tabSize = cs.tabSize;
+      backdrop.style.paddingTop = cs.paddingTop;
+      backdrop.style.paddingRight = cs.paddingRight;
+      backdrop.style.paddingBottom = cs.paddingBottom;
+      backdrop.style.paddingLeft = cs.paddingLeft;
+      backdrop.style.borderWidth = cs.borderWidth;
       backdrop.style.borderRadius = cs.borderRadius;
+      if (briefEl.offsetWidth > 0 && briefEl.offsetHeight > 0) {
+        backdrop.style.width = `${briefEl.offsetWidth}px`;
+        backdrop.style.height = `${briefEl.offsetHeight}px`;
+      }
+      backdrop.scrollTop = briefEl.scrollTop;
+      backdrop.scrollLeft = briefEl.scrollLeft;
     };
 
     const syncBriefBackdrop = () => {
+      if (briefEl.offsetWidth > 0 && briefEl.offsetHeight > 0) {
+        if (backdrop.style.width !== `${briefEl.offsetWidth}px` || backdrop.style.height !== `${briefEl.offsetHeight}px`) {
+          syncBriefTypography();
+        }
+      }
       backdrop.innerHTML = highlightBriefHtml(briefEl.value);
       backdrop.scrollTop = briefEl.scrollTop;
       backdrop.scrollLeft = briefEl.scrollLeft;
     };
+
+    if (typeof ResizeObserver === "function") {
+      const briefRo = new ResizeObserver(() => syncBriefTypography());
+      briefRo.observe(briefEl);
+    }
 
     const protoDesc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
     if (protoDesc?.get && protoDesc?.set) {
