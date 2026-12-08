@@ -7122,9 +7122,13 @@ studio.librarySelect.addEventListener("change", () => {
     loadLibraryTrack(value);
   }
 });
+document.querySelector("#quickUploadAudioButton")?.addEventListener("click", () => {
+  studio.upload?.click();
+});
 studio.upload.addEventListener("change", async () => {
   const file = studio.upload.files?.[0];
   if (!file) return;
+  window.recorderSwitchMode?.("study");
   studio.librarySelect.value = "";
   studioState.sourceMediaId = null;
   await loadAudioBlob(file, file.name, {
@@ -7132,6 +7136,7 @@ studio.upload.addEventListener("change", async () => {
     providerLabel: "Uploaded file",
     sourceTitle: file.name.replace(/\.[^.]+$/, ""),
   });
+  studio.upload.value = "";
   if (studioState.dbAvailable) {
     try {
       const saved = await addFileToSavedLibrary(file, "uploaded");
