@@ -3287,7 +3287,8 @@ export default {
             });
           }
 
-          if (provider === "lyria" && !headerKey && !input.providerEndpoint && env.AI) {
+          const lyriaServerKey = (env.GOOGLE_LYRIA_API_KEY || "").trim() || (env.GEMINI_API_KEY || "").trim();
+          if (provider === "lyria" && !headerKey && !lyriaServerKey && !input.providerEndpoint && env.AI) {
             const lyriaPrompt = (instrumental ? `${prompt} (instrumental, no vocals)` : prompt).slice(0, 1800);
             let aiRes;
             try {
@@ -3321,8 +3322,8 @@ export default {
               defaultEndpoint: "https://api.mureka.ai/v1/song/generate",
             },
             lyria: {
-              name: "Google Lyria / Flow Music",
-              envKey: env.GOOGLE_LYRIA_API_KEY || env.GEMINI_API_KEY,
+              name: "Google Lyria",
+              envKey: lyriaServerKey,
               defaultEndpoint: "https://generativelanguage.googleapis.com/v1beta/interactions",
             },
             treblo: {
@@ -3340,19 +3341,26 @@ export default {
           }
 
           const endpoint = safeEndpoint(input.providerEndpoint, providerMeta.defaultEndpoint);
+          const endpointUrl = new URL(endpoint);
+          const isGoogleLyria = provider === "lyria" && endpointUrl.hostname === "generativelanguage.googleapis.com";
+          const isLyriaInteractions = isGoogleLyria && !endpointUrl.pathname.endsWith(":predict");
 
           const headers = { "Content-Type": "application/json", Accept: "application/json, audio/*" };
           let bodyPayload;
-          let targetUrl = endpoint;
 
           if (provider === "lyria") {
-            if (targetUrl.includes("generativelanguage.googleapis.com")) {
+            if (isGoogleLyria) {
               headers["x-goog-api-key"] = apiKey;
-              bodyPayload = targetUrl.includes(":predict")
-                ? { instances: [{ prompt, negative_prompt: instrumental ? "vocals, singing" : "" }], parameters: { sample_count: 1 } }
-                : { model: "lyria-3-clip-preview", input: instrumental ? `${prompt} (instrumental, no vocals)` : prompt };
             } else {
               headers.Authorization = `Bearer ${apiKey}`;
+            }
+            if (isLyriaInteractions) {
+              headers["Api-Revision"] = "2026-05-20";
+              bodyPayload = {
+                model: "lyria-3.5",
+                input: instrumental ? `${prompt}\n\nInstrumental only, no vocals.` : prompt,
+              };
+            } else {
               bodyPayload = { instances: [{ prompt, negative_prompt: instrumental ? "vocals, singing" : "" }], parameters: { sample_count: 1 } };
             }
           } else if (provider === "mureka") {
@@ -3370,7 +3378,7 @@ export default {
             };
           }
 
-          const upstream = await fetch(targetUrl, {
+          const upstream = await fetch(endpoint, {
             method: "POST",
             headers,
             body: JSON.stringify(bodyPayload),
@@ -3426,7 +3434,13 @@ export default {
               }
             }
 
-            const b64 = data?.output_audio?.data
+            const lyriaAudio = isLyriaInteractions && Array.isArray(data?.steps)
+              ? data.steps.filter((step) => step.type === "model_output")
+                .flatMap((step) => step.content || [])
+                .find((block) => block.type === "audio" && typeof block.data === "string" && block.data)
+              : null;
+            const outputAudio = lyriaAudio || data?.output_audio;
+            const b64 = outputAudio?.data
               || data?.predictions?.[0]?.bytesBase64Encoded
               || data?.predictions?.[0]?.audioContent
               || data?.audioBase64
@@ -3439,16 +3453,15 @@ export default {
               || data?.url
               || "";
             if (b64) {
-              const bin = atob(b64);
-              audioBytes = new Uint8Array(bin.length);
-              for (let i = 0; i < bin.length; i += 1) audioBytes[i] = bin.charCodeAt(i);
-              mimeType = data?.output_audio?.mime_type || data?.predictions?.[0]?.mimeType || (provider === "lyria" ? "audio/mp3" : "audio/mpeg");
+              audioBytes = base64ToBytes(b64);
+              mimeType = outputAudio?.mime_type || data?.predictions?.[0]?.mimeType || "audio/mpeg";
             } else if (audioUrl) {
               const dl = await fetch(audioUrl);
               if (!dl.ok) throw new Error(`${providerMeta.name} audio download failed (${dl.status}).`);
               audioBytes = new Uint8Array(await dl.arrayBuffer());
               mimeType = (dl.headers.get("content-type") || "audio/mpeg").split(";")[0];
             } else {
+              if (isLyriaInteractions) throw new Error("Google Lyria 3.5 returned no playable audio.");
               throw new Error(`${providerMeta.name} is still processing or returned no audio URL. Try again or verify your API key.`);
             }
           }
@@ -3465,7 +3478,7 @@ export default {
           return jsonResponse({
             audioBase64: bytesToBase64(audioBytes),
             mimeType,
-            provider: providerMeta.name,
+            provider: isLyriaInteractions ? "Google Lyria 3.5 (Gemini API)" : providerMeta.name,
             mediaId: media?.id || null,
             mediaUrl: media?.url || null,
           });
