@@ -2702,6 +2702,7 @@ function initRenderCreditsPanel() {
   const subEl = document.querySelector("#renderCreditsSub");
   const minEl = document.querySelector("#renderCreditsMinutes");
   const rendersEl = document.querySelector("#renderCreditsRenders");
+  const refillEl = document.querySelector("#renderCreditsRefill");
   const fillEl = document.querySelector("#renderCreditsMeterFill");
   const refreshBtn = document.querySelector("#refreshCreditsButton");
   if (!panel) return;
@@ -2721,6 +2722,7 @@ function initRenderCreditsPanel() {
           : String(lastCreditsData.error).slice(0, 110);
         if (minEl) minEl.textContent = "—";
         if (rendersEl) rendersEl.textContent = "of music rendering left";
+        if (refillEl) refillEl.hidden = true;
         if (fillEl) fillEl.style.width = "0%";
         return;
       }
@@ -2737,10 +2739,18 @@ function initRenderCreditsPanel() {
     }
     if (countEl) countEl.textContent = `${fmt(remaining)} credits left`;
     if (subEl) {
-      const resetStr = nextResetUnix
-        ? ` · resets ${new Date(nextResetUnix * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
-        : "";
-      subEl.textContent = `of ${fmt(limit)} (${pctRemaining}%)${resetStr}`;
+      subEl.textContent = `of ${fmt(limit)} (${pctRemaining}%)`;
+    }
+    if (refillEl) {
+      const resetDate = Number(nextResetUnix) > 0 ? new Date(Number(nextResetUnix) * 1000) : null;
+      refillEl.hidden = !resetDate || Number.isNaN(resetDate.getTime());
+      if (!refillEl.hidden) {
+        const when = resetDate.toLocaleString(undefined, {
+          year: "numeric", month: "short", day: "numeric",
+          hour: "numeric", minute: "2-digit", timeZoneName: "short",
+        });
+        refillEl.textContent = `Next credit refill: ${when}`;
+      }
     }
     if (minEl) {
       minEl.textContent = estMinutesLeft >= 10

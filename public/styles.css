@@ -6974,6 +6974,14 @@ body.is-drag-deleting * {
   font: 11px var(--font-mono);
   color: var(--muted);
 }
+.render-credits-refill {
+  margin: 0;
+  font: 11px var(--font-mono);
+  color: var(--muted);
+}
+.render-credits-refill[hidden] {
+  display: none;
+}
 .render-credits-refresh {
   min-width: 28px;
   padding: 3px 7px;
