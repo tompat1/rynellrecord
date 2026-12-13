@@ -2720,14 +2720,14 @@ function initRenderCreditsPanel() {
           ? "Enable user_read permission on your ElevenLabs API key to view live credits"
           : String(lastCreditsData.error).slice(0, 110);
         if (minEl) minEl.textContent = "—";
-        if (rendersEl) rendersEl.textContent = "est. render audio";
+        if (rendersEl) rendersEl.textContent = "of music rendering left";
         if (fillEl) fillEl.style.width = "0%";
         return;
       }
       panel.hidden = true;
       return;
     }
-    const { tier, remaining, limit, pctRemaining, estMinutesLeft, nextResetUnix } = lastCreditsData;
+    const { tier, remaining, limit, pctRemaining, creditsPerMin, estMinutesLeft, nextResetUnix } = lastCreditsData;
     const fmt = (n) => Number(n || 0).toLocaleString();
     panel.hidden = false;
     panel.classList.toggle("is-low", pctRemaining <= 15);
@@ -2747,12 +2747,7 @@ function initRenderCreditsPanel() {
         ? `~${Math.round(estMinutesLeft)} min`
         : `~${estMinutesLeft.toFixed(1)} min`;
     }
-    if (rendersEl) {
-      const curTrackMin = Math.max(0.25, (totalArrangementSeconds() || Number(studio.duration?.value) || 60) / 60);
-      const estTracks = Math.floor(estMinutesLeft / curTrackMin);
-      const curLabel = formatSongLength(Math.round(curTrackMin * 60));
-      rendersEl.textContent = `est. audio left (~${estTracks} × ${curLabel} render${estTracks === 1 ? "" : "s"})`;
-    }
+    if (rendersEl) rendersEl.textContent = `of music rendering left · ~${fmt(creditsPerMin || 900)} credits/min`;
     if (fillEl) {
       fillEl.style.width = `${Math.max(0, Math.min(100, pctRemaining))}%`;
     }
